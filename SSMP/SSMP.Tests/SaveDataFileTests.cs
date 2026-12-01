@@ -64,4 +64,18 @@ public class SaveDataFileTests {
         Assert.True(item.GetProperty("Value").GetProperty("Sync").GetBoolean());
         Assert.True(item.GetProperty("Value").GetProperty("IgnoreSceneHost").GetBoolean());
     }
+
+    // (0.5) Library_04's One Way Wall saves as Top Shortcut (Found persistent bool in scene: (Top Shortcut,
+    // Library_04)); save-data.json listed it as One Way Wall, an id nothing in Library_04 saves as. So an opened
+    // wall was never sent ("Not in persistent bool save data values") and the friend's game lost it at a bench
+    // save, quit and rejoin (World B's Act 2 bench pass, all four orders: None for the friend, was True)
+    [Fact]
+    public void The_library_one_way_wall_is_synced_under_the_id_the_game_saves_it_as() {
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "save-data.json")));
+        var item = Assert.Single(json.RootElement.GetProperty("persistentBoolItems").EnumerateArray().Where(e =>
+            e.GetProperty("Key").GetProperty("id").GetString() == "Top Shortcut" &&
+            e.GetProperty("Key").GetProperty("sceneName").GetString() == "Library_04"));
+        Assert.True(item.GetProperty("Value").GetProperty("Sync").GetBoolean());
+        Assert.True(item.GetProperty("Value").GetProperty("IgnoreSceneHost").GetBoolean());
+    }
 }

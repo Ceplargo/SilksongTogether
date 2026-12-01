@@ -17,4 +17,17 @@ public class NativeStartupTests {
     [InlineData("MossBoneCocoon", false, false)]
     public void A_hive_and_an_arena_wave_enemy_keep_their_startup_running(string type, bool inBattleWave, bool expected) =>
         Assert.Equal(expected, NativeStartup.KeepsRunning(System.Enum.Parse<EntityType>(type), inBattleWave));
+
+    [Theory]
+    [InlineData(true, true)]   // Hang_04_boss's Wave 4 Song Handmaiden, its room part loaded after the role was known
+    [InlineData(false, false)] // a late-loaded enemy that is not held running: its own update switches its original off
+    public void A_late_loaded_wave_enemy_in_a_scene_client_learns_its_scene_host(bool keepsRunning, bool expected) =>
+        Assert.Equal(expected, NativeStartup.LateClientKnowsHost(keepsRunning));
+
+    [Theory]
+    [InlineData(true, true, true)]    // Hang_04's Wave 4 Song Handmaiden's copy, hung from its own Rest Pivot by its Init
+    [InlineData(false, true, false)]  // Hang_14's Song Handmaiden, in no wave: its Init hangs it in the game too
+    [InlineData(true, false, false)]  // a wave enemy whose Init leaves it where it was, or moves it elsewhere
+    public void A_wave_copy_is_not_hung_from_its_own_child_by_its_init(bool inBattleWave, bool hungFromOwnChild, bool expected) =>
+        Assert.Equal(expected, NativeStartup.UndoesWaveHang(inBattleWave, hungFromOwnChild));
 }

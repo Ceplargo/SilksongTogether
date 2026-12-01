@@ -29,6 +29,27 @@ public class OwnClocksTests {
     }
 
     [Fact]
+    public void The_understores_steam_vents_are_followed_as_loops() {
+        // 0.5 World B's UNDERSTORE walk: Under_11's vent Damagers up to 17.8 units apart in 40 to 63 of 65 to 73 reads;
+        // each vent's Control is its own loop of Waits (Idle, Antic, Attack, Re-Idle), the short and single ones too
+        Assert.Equal(OwnClocks.Kind.Loop, OwnClocks.KindOf("steam_vent (3)", "Control"));
+        Assert.Equal(OwnClocks.Kind.Loop, OwnClocks.KindOf("steam_vent_short", "Control"));
+        Assert.Equal(OwnClocks.Kind.Loop, OwnClocks.KindOf("steam_vent_single (2)", "Control"));
+        Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("steam_vent", "Screen Shake"));
+        Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("steam_vent", "steam_slash_effect"));
+    }
+
+    [Fact]
+    public void Song_10s_steam_timer_and_columns_are_followed_as_loops() {
+        // 0.5 World A's CITY_OF_SONG walk: Song_10's Steam Column Damagers up to 29 units apart in 20 of 1010 to 1060
+        // reads, both orders; probe_organ_steam: the timer's Control loop (Steam On, Steam Off, Hero In Range?, Start
+        // Pause) sends STEAM ON and OFF to each column's Control, which only answers them (Organ_01's shape), 0.85 s apart
+        Assert.Equal(OwnClocks.Kind.Loop, OwnClocks.KindOf("Steam Column Timer", "Control"));
+        Assert.Equal(OwnClocks.Kind.Loop, OwnClocks.KindOf("Steam Column (3)", "Control"));
+        Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("Steam Column Parent", ""));
+    }
+
+    [Fact]
     public void A_loop_with_no_wait_is_apart_by_its_state_alone() {
         Assert.False(OwnClocks.LoopApart("Up On", null, "Up On", 0.4f));  // a lead added to nothing
         Assert.True(OwnClocks.LoopApart("Up On", null, "Up Off", 0f));

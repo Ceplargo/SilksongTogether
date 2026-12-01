@@ -22,6 +22,19 @@ public class ChildActivationTests {
         Assert.Equal(send, ChildActivation.NeedsUpdate([before], [after]));
     }
 
+    // (0.5 enemies A) judge_shield under lag: a lost snapshot resent after a newer one put the Judge's shield back off,
+    // and as the server's snapshot gave a later arrival her shield up through her rest
+    [Theory]
+    [InlineData(3u, 7, 3u, 6, false)]  // the next one
+    [InlineData(3u, 5, 3u, 6, true)]  // a resend after a newer one
+    [InlineData(3u, 6, 3u, 6, true)]  // the same one again
+    [InlineData(3u, 2, 0u, -1, false)]  // none taken yet
+    [InlineData(4u, 1, 3u, 500, false)]  // a new scene host counts from its own start
+    [InlineData(2u, 900, 3u, 1, true)]  // the old scene host's, late
+    public void Only_a_newer_snapshot_is_taken(uint epoch, int count, uint takenEpoch, int taken, bool old) {
+        Assert.Equal(old, ChildActivation.IsOld(epoch, (ushort) count, takenEpoch, taken));
+    }
+
     [Fact]
     public void Only_the_Coral_Judge_and_the_Mite_Trap_request_child_activation_snapshots() {
         // (coop, 0.4) the Mite Trap's sprung Phys (MiteTrapRegistryTests)

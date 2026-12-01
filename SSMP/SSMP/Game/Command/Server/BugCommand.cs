@@ -34,6 +34,11 @@ internal class BugCommand : IServerCommand, ICommandWithDescription {
     /// </summary>
     private readonly NetServer _netServer;
 
+    /// <summary>
+    /// How often each player may mark (one every 10 s).
+    /// </summary>
+    private readonly BugLimit _limit = new();
+
     public BugCommand(ConcurrentDictionary<ushort, ServerPlayerData> playerData, NetServer netServer) {
         _playerData = playerData;
         _netServer = netServer;
@@ -41,6 +46,20 @@ internal class BugCommand : IServerCommand, ICommandWithDescription {
 
     /// <inheritdoc />
     public void Execute(ICommandSender commandSender, string[] arguments) {
+        // A player's flood stops at the host; the console's marks are the host's own
+        if (commandSender is IPlayerCommandSender limited) {
+            var now = DateTime.Now;
+            var answer = _limit.Ask(limited.Id, now);
+            if (answer == BugLimit.Answer.Refused) {
+                commandSender.SendMessage(BugLimit.Refusal);
+            }
+
+            if (answer != BugLimit.Answer.Sent) {
+                Logging.Logger.Info($"/bug from player {limited.Id} refused ({answer}): one every {BugLimit.Gap.TotalSeconds:0} s");
+                return;
+            }
+        }
+
         var who = commandSender is IPlayerCommandSender sender && _playerData.TryGetValue(sender.Id, out var data)
             ? data.Username
             : "the host's console";

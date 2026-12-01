@@ -19,7 +19,7 @@ public class BossRulePlugin : BaseUnityPlugin {
     /// server refuses a friend whose version differs, since synced values travel as positions in a list built into
     /// the mod.
     /// </summary>
-    internal const string Version = "0.4.2";
+    internal const string Version = "0.5.0";
 
     private BossRuleClientAddon? _client;
 
@@ -40,6 +40,13 @@ public class BossRulePlugin : BaseUnityPlugin {
         // (coop) the Lava Challenge's door waits up to WaitRule.RoomWaitS for every hero in its room (LavaHold)
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
             prefix: new HarmonyMethod(typeof(LavaHold), nameof(LavaHold.ProcessEventPrefix)));
+        // (0.5 World B) a game that is not its room's scene host leaves the grind platforms' and junk chutes' steps to
+        // the scene host's words (StepFollow)
+        harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
+            prefix: new HarmonyMethod(typeof(StepFollow), nameof(StepFollow.ProcessEventPrefix)));
+        // (0.5 World B, 5d) the Dust Maze controller's trap picks, kept for its layout (MazeFollow)
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetRandomChildSceneSeed), "OnEnter"),
+            postfix: new HarmonyMethod(typeof(MazeFollow), nameof(MazeFollow.PickPostfix)));
         // (coop) an ordinary arena a hero walks into waits up to WaitRule.RoomWaitS for every hero in its room, before the
         // others (ArenaWaves' and ArenaStarts' sends check that it ran)
         harmony.Patch(AccessTools.Method(typeof(BattleScene), nameof(BattleScene.StartBattle)),
@@ -86,6 +93,9 @@ public class BossRulePlugin : BaseUnityPlugin {
             postfix: new HarmonyMethod(typeof(ContactFollow), nameof(ContactFollow.EnterPostfix)));
         harmony.Patch(AccessTools.Method(typeof(TempPressurePlate), "PreActivate"),
             postfix: new HarmonyMethod(typeof(PlateFollow), nameof(PlateFollow.PreActivatePostfix)));
+        harmony.Patch(AccessTools.Method(typeof(TrapPressurePlate), "OnInsideStateChanged"),  // 0.5 world B: Slab_13's spike plates
+            prefix: new HarmonyMethod(typeof(PlateFollow), nameof(PlateFollow.TrapInsidePrefix)),
+            postfix: new HarmonyMethod(typeof(PlateFollow), nameof(PlateFollow.TrapInsidePostfix)));
         harmony.Patch(AccessTools.Method(typeof(BellShrineGateLock), nameof(BellShrineGateLock.StartedPlaying)),
             postfix: new HarmonyMethod(typeof(DoorBells), nameof(DoorBells.StartedPostfix)));
         harmony.Patch(AccessTools.Method(typeof(BellShrineGateLock), nameof(BellShrineGateLock.StoppedPlaying)),

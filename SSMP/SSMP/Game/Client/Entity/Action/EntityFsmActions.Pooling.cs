@@ -108,7 +108,7 @@ internal static partial class EntityFsmActions {
         // managed by the system. Because if so, it means that we have already caught its spawning in the IL hook
         // for the action and sent an EntitySpawn packet instead. So we need not also network this action separately.
         var rigidbody = action.rb2d;
-        if (rigidbody != null && rigidbody.gameObject != null && IsObjectInRegistry(rigidbody.gameObject)) {
+        if (rigidbody != null && rigidbody.gameObject != null && IsFlungEntity(rigidbody.gameObject)) {
             //Logger.Debug(
             //    "Skipping getting network data for FlingObjectsFromGlobalPool, because spawned objects are managed by
             // system"
@@ -227,6 +227,65 @@ internal static partial class EntityFsmActions {
 
     #endregion
 
+    #region SpawnRandomObjectsRadialV2
+
+    /// <summary>
+    /// (coop) Builds network data from the FSM action: the scene host's spawn point, its count and each object's
+    /// angle error (stored by its IL hook as its OnEnter ran). The Crystal Drifter's Crystal Burst spikes come this way,
+    /// and the other games had none: no hurting spikes around a copy that burst (PEAK's enemy sweep rows, Peak_02's 72 of
+    /// 72 damagers).
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, SpawnRandomObjectsRadialV2 action) {
+        if (!RandomActionValues.TryGetValue(action, out var queue)) return false;
+        var point = action.SpawnPoint.GetSafe(action);
+        if (!CopiesRadialSpawns() || point == null || action.Prefab.Value == null || IsEnemyPrefab(action.Prefab.Value) ||
+            queue.Count == 0) {
+            queue.Clear();
+            return false;
+        }
+
+        var count = (int) queue.Dequeue();
+        if (queue.Count < count) {
+            queue.Clear();
+            return false;
+        }
+
+        var position = point.transform.position;
+        data.Packet.Write(position.x);
+        data.Packet.Write(position.y);
+        data.Packet.Write(position.z);
+        data.Packet.Write((byte) count);
+        for (var i = 0; i < count; i++) data.Packet.Write((float) queue.Dequeue());
+        queue.Clear();
+        return true;
+    }
+
+    /// <summary>(coop) Applies network data to the FSM action: the same objects at the same angles round the scene
+    /// host's spawn point, as its OnEnter puts them (parented to the copy's spawn point where it parents them).</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, SpawnRandomObjectsRadialV2 action) {
+        var position = new Vector3(data.Packet.ReadFloat(), data.Packet.ReadFloat(), data.Packet.ReadFloat());
+        var count = data.Packet.ReadByte();
+        var errors = new float[count];
+        for (var i = 0; i < count; i++) errors[i] = data.Packet.ReadFloat();
+        var prefab = action.Prefab.Value;
+        var point = action.SpawnPoint.GetSafe(action);
+        if (prefab == null || CopyGone(action)) return;
+        for (var i = 0; i < count; i++) {
+            var spawned = prefab.Spawn(action.SpawnAsChildren.Value && point != null ? point.transform : null);
+            var angle = Mathf.Lerp(action.MinAngle.Value, action.MaxAngle.Value, (float) i / count) + errors[i];
+            spawned.transform.SetRotation2D(angle);
+            var rad = angle * ((float) System.Math.PI / 180f);
+            spawned.transform.position = position + new Vector3(Mathf.Cos(rad), Mathf.Sin(rad), 0f) *
+                action.SpawnRadius.Value;
+        }
+    }
+
+    /// <summary>(coop) Whether the scene host's SpawnRandomObjectsRadialV2 goes to the other games.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // its check's twin switches it off with a patch
+    private static bool CopiesRadialSpawns() => true;
+
+    #endregion
+
     #region FlingObjectsFromGlobalPoolVel
 
     /// <summary>Builds network data from the FSM action.</summary>
@@ -235,7 +294,7 @@ internal static partial class EntityFsmActions {
         // managed by the system. Because if so, it means that we have already caught its spawning in the IL hook
         // for the action and sent an EntitySpawn packet instead. So we need not also network this action separately.
         var rigidbody = action.rb2d;
-        if (rigidbody != null && rigidbody.gameObject != null && IsObjectInRegistry(rigidbody.gameObject)) {
+        if (rigidbody != null && rigidbody.gameObject != null && IsFlungEntity(rigidbody.gameObject)) {
             //Logger.Debug(
             //    "Skipping getting network data for FlingObjectsFromGlobalPool, because spawned objects are managed by
             // system"

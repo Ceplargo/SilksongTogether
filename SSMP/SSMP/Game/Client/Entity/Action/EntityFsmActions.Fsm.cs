@@ -258,6 +258,38 @@ internal static partial class EntityFsmActions {
 
     #endregion
 
+    #region SendEventByNameV3
+
+    /// <summary>Builds network data from the FSM action: only when it sent its event (GatedEvents), as SendEventByNameV2.
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, SendEventByNameV3 action) {
+        return GatedEvents.Sends(action.activeBool.Value, action.activeBool.IsNone) &&
+               action.eventTarget.gameObject.GameObject.Value != action.Fsm.GameObject.gameObject;
+    }
+
+    /// <summary>Applies network data to the FSM action. The scene host's game checked its active bool; a copy's
+    /// initialization run (no data) checks the copy's own, as the game's OnEnter would.</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, SendEventByNameV3 action) {
+        if (data == null && !GatedEvents.Sends(action.activeBool.Value, action.activeBool.IsNone)) {
+            return;
+        }
+
+        if (action.delay.Value < 1.0 / 1000.0) {
+            SendCopiedEvent(action.Fsm, action.eventTarget, action.sendEvent.Value);
+        } else {
+            // The FSM that we are executing in is not enabled, so the delay is ours (as SendEventByNameV2's)
+            MonoBehaviourUtil.Instance.StartCoroutine(DelayEvent());
+
+            IEnumerator DelayEvent() {
+                yield return new WaitForSeconds(action.delay.Value);
+
+                SendCopiedEvent(action.Fsm, action.eventTarget, action.sendEvent.Value);
+            }
+        }
+    }
+
+    #endregion
+
     #region SendHealthManagerDeathEvent
 
     /// <summary>Builds network data from the FSM action.</summary>

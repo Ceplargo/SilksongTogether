@@ -52,4 +52,12 @@ internal static class WaitRule {
     /// </summary>
     public static string Message(WaitResult result) =>
         $"Waiting for {string.Join(", ", result.Missing)} ({result.Present} of {result.Total} in the arena)";
+
+    /// <summary>
+    /// (coop, 0.5 enemies B) Whether a fight's held start that just went here is told to the scene host: in a game that
+    /// is not the scene host and did not only follow the scene host's start. Grand Mother Silk's challenge pressed by
+    /// the player whose game does not run her started her there (silk_intro's follow), but the scene host's StartGate
+    /// never started: she kept her base health and the server never heard the fight start.
+    /// </summary>
+    public static bool TellsSceneHost(bool sceneHost, bool followed) => !sceneHost && !followed;
 }

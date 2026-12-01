@@ -16,6 +16,10 @@ namespace BossRule;
 /// once the win reaches it through the shared save first: the arena's PlayerData bool (which the arena reads only at its
 /// Start) or its saved object (whose sync completes it with only a BG QUICK OPEN). The catalog's rooms keep
 /// StartGate.EndFollowed.
+/// (0.5 world B Task 6) The scene host's game tells its wins again every second while it stays in the room, so a game
+/// that comes in later ends its arena too: an arena whose win is kept in neither (the Act 2 rescue arenas, whose rescue
+/// keeps it after the fight) ran its fight again in a game that came in after the win (probe_away_win, Arborium_11 and
+/// Song_07; check arena_away).
 /// </summary>
 internal static class ArenaWins {
     /// <summary>A follow message's state that is an arena's win: "Arena Won: " and the arena's path.</summary>
@@ -35,8 +39,12 @@ internal static class ArenaWins {
 
     /// <summary>The paths of the arenas the scene host's game won in this room since this game came in.</summary>
     private static readonly HashSet<string> Won = new();
+
+    /// <summary>The paths of the arenas won or ended in this game since it came into the room: told again every second
+    /// while it runs the room (a game whose arena ended by the follow keeps telling once it takes the room over).</summary>
+    private static readonly HashSet<string> WonHere = new();
     private static string? _room;
-    private static float _nextLook;
+    private static float _nextLook, _nextSend;
     private static readonly RoomCatalog Rooms = new();
 
     /// <summary>
@@ -47,6 +55,8 @@ internal static class ArenaWins {
         var room = GameManager.SilentInstance?.sceneName;
         if (room == null || SceneHost?.Invoke() != true || CatalogRoom?.Invoke(room) != false ||
             StartGate.BattleCompleted(__instance)) return;
+        NewRoom(room);
+        WonHere.Add(PathOf(__instance.transform));
         try {
             Send?.Invoke(room, Prefix + PathOf(__instance.transform));
         } catch (InvalidOperationException e) {
@@ -55,6 +65,9 @@ internal static class ArenaWins {
         }
     }
 
+    /// <summary>Whether this game already has the scene host's win of path in room (a resend, not logged again).</summary>
+    public static bool Told(string room, string path) => _room == room && Won.Contains(path);
+
     /// <summary>The scene host's game won its arena at path in room: this game's ends at the next look.</summary>
     public static void Received(string room, string path) {
         NewRoom(room);
@@ -62,10 +75,23 @@ internal static class ArenaWins {
         _nextLook = 0f;
     }
 
-    /// <summary>Once per frame: every 0.5 s in a game that does not run its room, each of its arenas takes its step.</summary>
+    /// <summary>
+    /// Once per frame: every second the scene host's game tells the room its wins again (a game that comes in later);
+    /// every 0.5 s in a game that does not run its room, each of its arenas takes its step.
+    /// </summary>
     public static void Tick() {
         var room = GameManager.SilentInstance?.sceneName;
         NewRoom(room);
+        if (room != null && WonHere.Count > 0 && Time.unscaledTime >= _nextSend && SceneHost?.Invoke() == true &&
+            ResendsWins()) {
+            _nextSend = Time.unscaledTime + 1f;
+            try {
+                foreach (var path in WonHere) Send?.Invoke(room, Prefix + path);
+            } catch (InvalidOperationException e) {
+                Debug.Log($"[BossRule] The room's arena wins were not sent again: {e.Message}");
+            }
+        }
+
         if (room == null || Time.unscaledTime < _nextLook || NotSceneHost?.Invoke() != true ||
             Rooms.Skipped(room, CatalogRoom)) return;
         _nextLook = Time.unscaledTime + 0.5f;
@@ -84,6 +110,7 @@ internal static class ArenaWins {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     public static void EndHere(BattleScene battle, ArenaStep step) {
+        WonHere.Add(PathOf(battle.transform));
         if (step == ArenaStep.End) {
             battle.DoEndBattle();
         } else {
@@ -92,8 +119,32 @@ internal static class ArenaWins {
             if (EndsRest() && battle.isActiveAndEnabled) battle.StartCoroutine(Rest(battle));
         }
 
-        Debug.Log($"[BossRule] The arena {PathOf(battle.transform)} was won in the room: {step} here");
+        var spent = SpendClosers(battle);
+        Debug.Log($"[BossRule] The arena {PathOf(battle.transform)} was won in the room: {step} here" +
+                  (spent > 0 ? $", {spent} door closers spent" : ""));
     }
+
+    /// <summary>The name of an arena's own door trigger, which shuts its gates on any walk-in (Library_02).</summary>
+    public const string DoorCloser = "Door Closer";
+
+    /// <summary>
+    /// (0.5 world B) An arena that ends here before this game's hero walked in keeps its door closer armed: Library_02's
+    /// Door Closer sends its gates BG CLOSE when anything enters its trigger, with no look at the win, and only the fight
+    /// opens them. The second player, waiting at the door through the host's win, was shut in as it walked in (the world
+    /// sweep's "friend late", local/runs/2026-11-28_222646-world-pair2). The win switches it off here, as the game's own
+    /// fight had spent it. The number switched off. Its live check is that sweep row (the project, 2026-11-29).
+    /// </summary>
+    private static int SpendClosers(BattleScene battle) {
+        var spent = 0;
+        foreach (var t in battle.GetComponentsInChildren<Transform>(true)) {
+            if (t.name != DoorCloser || !t.gameObject.activeSelf) continue;
+            t.gameObject.SetActive(false);
+            spent++;
+        }
+
+        return spent;
+    }
+
 
     /// <summary>
     /// The switch the twin turns off (a skipped bool method returns false): Open runs no more of the arena's end.
@@ -137,6 +188,13 @@ internal static class ArenaWins {
         Debug.Log($"[BossRule] The arena {PathOf(battle.transform)}'s end ran here after its pause");
     }
 
+    /// <summary>
+    /// The scene host's game tells its wins again every second. Not inlined: arena_away's twin skips it (a skipped bool
+    /// method returns false).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool ResendsWins() => true;
+
     /// <summary>Open's rest plays the arena's fanfare. Not inlined: arena_fanfare's twin skips it.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool PlaysFanfare() => true;
@@ -145,6 +203,7 @@ internal static class ArenaWins {
         if (room == _room) return;
         _room = room;
         Won.Clear();
+        WonHere.Clear();
     }
 
     private static string PathOf(Transform t) => t.parent == null ? t.name : PathOf(t.parent) + "/" + t.name;

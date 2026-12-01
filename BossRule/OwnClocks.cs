@@ -55,6 +55,12 @@ internal static class OwnClocks {
         // new state's event: a column left on would hurt a whole cycle long)
         ("Exhaust Column Timer", Kind.Loop, "Control"),
         ("Exhaust Column New", Kind.Loop, "Control"),
+        // the Understore's steam vents (0.5 World B, UNDERSTORE walk: Under_11's Damagers up to 17.8 units apart in 40
+        // to 63 of 65 to 73 reads): each vent's Control is its own loop of Waits; steam_vent_short and _single too
+        ("steam_vent", Kind.Loop, "Control"),
+        // Song_10's steam (0.5 World A, CITY_OF_SONG walk: the columns' Damagers up to 29 units apart, both orders):
+        // Organ_01's shape, its timer's Control loop sending STEAM ON and OFF to the columns ("Steam Column Timer" too)
+        ("Steam Column", Kind.Loop, "Control"),
     ];
 
     /// <summary>Which kind of own-clock hazard an object is (a loop by its FSM's name), or None.</summary>

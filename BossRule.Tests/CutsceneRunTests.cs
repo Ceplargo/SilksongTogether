@@ -48,6 +48,45 @@ public class CutsceneRunTests {
         Assert.False(run.Follows(9, "Bind Ready", "Weaver Dialogue"));  // the leader follows nobody
     }
 
+    // (0.5 enemies B) The First Sinner's intro (Slab_10b): in a game that does not run her she is SSMP's copy of the
+    // scene host's First Weaver, so its own Shoot Down never saw her land and its hero stayed held there. The game that
+    // runs her tells her landing (Intro Land) though it follows, and the leader and every other game follow it, past any
+    // number the leader's run told (the told state's number is the teller's own)
+    private static CutsceneRun Sinner() => new(new[] { "Look Back" }, null, new[] { "Intro Land" });
+
+    [Fact]
+    public void Her_landing_is_told_by_the_game_that_runs_her_and_followed_by_the_leader() {
+        var runner = Sinner();
+        Assert.False(runner.Entered("Look Back", followed: true, runsBoss: true));
+        Assert.False(runner.Entered("Shoot Down", followed: true, runsBoss: true));
+        Assert.True(runner.Entered("Intro Land", followed: false, runsBoss: true));
+        Assert.False(runner.Entered("Set Respawn", followed: false, runsBoss: true));  // the rest is the leader's to tell
+
+        var leader = Sinner();
+        leader.Entered("Look Back", followed: false);
+        leader.Entered("Shoot Down", followed: false);
+        Assert.True(leader.Follows(0, "Intro Land", "Shoot Down"));
+        Assert.False(leader.Follows(1, "Set Respawn", "Shoot Down"));  // the leader follows nothing else
+
+        var other = Sinner();  // a third game, following the leader's numbers
+        other.Entered("Look Back", followed: true);
+        Assert.True(other.Follows(9, "Shoot Down", "Look Back"));
+        other.Entered("Shoot Down", followed: true);
+        Assert.True(other.Follows(0, "Intro Land", "Shoot Down"));
+    }
+
+    [Fact]
+    public void Her_landing_moves_no_game_that_reached_it_and_no_other_game_tells_it() {
+        var leader = Sinner();
+        leader.Entered("Look Back", followed: false);
+        Assert.True(leader.Entered("Intro Land", followed: false, runsBoss: true));  // a leader that runs her, as before
+        Assert.False(leader.Follows(0, "Intro Land", "Set Respawn"));
+        var follower = Sinner();
+        follower.Entered("Look Back", followed: true);
+        Assert.False(follower.Entered("Intro Land", followed: false, runsBoss: false));
+        Assert.False(Sinner().Follows(0, "Intro Land", "Idle"));  // never started: nothing to land in
+    }
+
     // A game that started by a follow tells nothing: its own states (a dialogue it ran on while the leader's had ended)
     // would have sent the leader back to them
     [Fact]

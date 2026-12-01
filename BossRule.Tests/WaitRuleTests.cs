@@ -65,6 +65,13 @@ public class WaitRuleTests {
         Assert.Equal("Waiting for Bob, 1 s", WaitRule.RoomMessage(waiting, 4.9f));
     }
 
+    [Theory]
+    [InlineData(false, false, true)]  // the friend pressed Grand Mother Silk's challenge: the scene host must start too
+    [InlineData(true, false, false)]  // the scene host's own start: it scales the boss and tells the server itself
+    [InlineData(false, true, false)]  // this game only followed the scene host's start: nothing to tell
+    public void A_start_that_went_in_another_game_than_the_scene_hosts_is_told_to_the_scene_host(bool sceneHost,
+        bool followed, bool tells) => Assert.Equal(tells, WaitRule.TellsSceneHost(sceneHost, followed));
+
     [Fact]
     public void An_ordinary_arena_starts_once_every_hero_in_the_room_is_in() =>
         Assert.True(WaitRule.EvaluateRoom(new[] { (P(1, "Ann", true, true), true), (P(2, "Bob", true, true), true) }).Allowed);

@@ -56,6 +56,10 @@ internal class PersistentFsmData {
     /// <summary>(coop, 0.3.21) Whether the game's item is semi-persistent (<see cref="SemiPersistence"/>).</summary>
     public bool Semi { get; init; }
 
+    /// <summary>(coop, 0.5 enemies B) Its last change was held unsent: the game did not save it then (its save
+    /// condition unmet); it goes out once the condition is met (PersistentApply.SendsHeld).</summary>
+    public bool HeldUnsaved { get; set; }
+
     /// <summary>(coop, 0.3.21) For an enemy's bool, how many enemies of the room save under its id (0 for others):
     /// a shared id's kill is held to the room's save (<see cref="SemiPersistence.HoldsKill"/>).</summary>
     public int Enemies { get; init; }

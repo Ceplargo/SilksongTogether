@@ -36,6 +36,42 @@ public class BossCatalogTests {
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
+    // (0.5 enemies B) a refight: the Ant Trapper's Init sends a fight after her encounter to Idle, which waits for her
+    // Start Range's ENTER; the catalog's start is her first fight's bench break only (NOTES 744)
+    private const string RefightJson = """
+        [{"flag": "defeatedAntTrapper", "scene": "Bone_East_18b", "gate": "top1", "boss": "Bone Hunter Trapper",
+          "start": {"kind": "fsm", "object": "Boss Scene", "fsm": "Control", "state": "Wait For Bench Break",
+                    "event": "BENCH BREAK"},
+          "refights": [{"state": "Idle", "event": "ENTER", "set": {"encounteredAntTrapper": true}, "range": "Start Range"}],
+          "area": {"kind": "room"}, "hp": 900}]
+        """;
+
+    [Fact]
+    public void Catalog_loads_a_refight_on_its_start_FSM() {
+        var refight = BossCatalog.Load(RefightJson)[0].Refights!.Single();
+        Assert.Equal(("fsm", "Boss Scene", "Control", "Idle", "ENTER"),
+            (refight.Kind, refight.Object, refight.Fsm, refight.State, refight.Event));
+    }
+
+    [Fact]
+    public void A_refight_is_held_only_with_refights_on_and_only_its_own_event_in_its_own_state() {
+        var e = BossCatalog.Load(RefightJson)[0];
+        Assert.True(e.Holds("Wait For Bench Break", "BENCH BREAK", false));
+        Assert.True(e.Holds("Idle", "ENTER", true));
+        Assert.False(e.Holds("Idle", "ENTER", false));  // the twin: StartGate.HoldsRefights skipped
+        Assert.False(e.Holds("Idle", "BENCH BREAK", true));
+        Assert.False(e.Holds("Wait For Bench Break", "ENTER", true));
+    }
+
+    [Fact]
+    public void A_following_game_sends_the_event_its_state_waits_for() {
+        var e = BossCatalog.Load(RefightJson)[0];
+        Assert.Equal("BENCH BREAK", e.WaitingIn("Wait For Bench Break", true)?.FirstEvent);
+        Assert.Equal("ENTER", e.WaitingIn("Idle", true)?.FirstEvent);
+        Assert.Null(e.WaitingIn("Idle", false));
+        Assert.Null(e.WaitingIn("Start Battle", true));
+    }
+
     [Fact]
     public void Catalog_loads_start_and_area() {
         var e = BossCatalog.Load(SampleJson)[0];

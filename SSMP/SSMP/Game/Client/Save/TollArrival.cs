@@ -9,8 +9,26 @@ namespace SSMP.Game.Client.Save;
 /// it can be tested without the game; the hook is in TollArrival.Hook.cs.
 /// </summary>
 internal static partial class TollArrival {
-    /// <summary>The toll machine's FSM, its value's variable and the state its paid sequence starts at.</summary>
-    public const string Fsm = "Unlock Behaviour", Variable = "Pickup PlayerData Bool", Start = "Sequence Animation";
+    /// <summary>The toll machine's FSM.</summary>
+    public const string Fsm = "Unlock Behaviour";
+
+    /// <summary>
+    /// The variables a toll machine's value can be named by: a Bellway station's "Pickup PlayerData Bool", and (0.5 World
+    /// B, 5b) a Ventrica tube's "Unlocked PD Bool" (Arborium_Tube's UnlockedArboriumTube: the payer's tube unlocked and
+    /// its machine went away, the other game's machine stayed in Inert and its tube locked, in both entry orders).
+    /// </summary>
+    public static readonly string[] Variables = ["Pickup PlayerData Bool", "Unlocked PD Bool"];
+
+    /// <summary>
+    /// The state a machine with that value variable starts its paid sequence at here, or null. A station's Sequence
+    /// Animation (after the payer's Return Control); a tube's After Retract Pause, then Stop's UNLOCK to the City Travel
+    /// Tube and the machine off (Retract Animation before it sets the value and ends the payer's dialogue, the payer's).
+    /// </summary>
+    public static string? StartOf(string variable) => variable switch {
+        "Pickup PlayerData Bool" => "Sequence Animation",
+        "Unlocked PD Bool" => "After Retract Pause",
+        _ => null
+    };
 
     /// <summary>
     /// Whether a value arriving from another player plays this machine's paid sequence here: it arrived set, it is the

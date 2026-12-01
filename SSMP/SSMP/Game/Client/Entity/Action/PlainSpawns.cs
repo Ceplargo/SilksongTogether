@@ -30,4 +30,17 @@ internal static class PlainSpawns {
     /// <summary>A plain spawn is not another entity. Not inlined: stomp_wave's twin skips it.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Counts() => true;
+
+    /// <summary>
+    /// (0.5) Whether a fling's object the registry matched is sent whole (an EntitySpawn), so the fling itself is not
+    /// sent: only one the other games can build. A projectile whose name holds its thrower's matched the thrower's entry
+    /// ("Lightbearer Globe Projectile", "Swamp Muckman Dart", "Song Reed Pin Projectile"): its fling's random values were
+    /// not kept nor the fling sent, and as an entity the other games could not build it, so they had none (Library_04).
+    /// </summary>
+    internal static bool FlingSentWhole(bool registryMatch, bool othersBuild) =>
+        registryMatch && (othersBuild || !FlingsLookAlikes());
+
+    /// <summary>The fix's switch. Not inlined: the enemy sweep's twin skips it (Library_04's Lightbearer).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool FlingsLookAlikes() => true;
 }

@@ -28,6 +28,17 @@ internal static class EntityRegistry {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static bool RegistersFlowerSpikes() => true;
 
+    /// <summary>(coop, 0.5 enemies B) Grand Mother Silk's finger blades as an entity kind (SilkFingerBlade): each game
+    /// ran its own hands and blades, with a random swipe side, targets and waits (NOTES 822). Not inlined: the twin
+    /// skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersSilkBlades() => true;
+
+    /// <summary>(coop, 0.5 enemies B) The First Sinner's pin projectiles as an entity kind (FirstSinnerPin): each game
+    /// picked its own pins, places and angles (NOTES 823). Not inlined: the twin skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersSinnerPins() => true;
+
     /// <summary>
     /// (coop, 0.4) The Mite Trap's own entry, which carries its children's active states (ChildrenActivation): a sprung
     /// trap lies on its child Phys, which only the runner's game switched on, so taken over it came out kinematic with
@@ -128,6 +139,8 @@ internal static class EntityRegistry {
                 entry.ParentName == "Mitefly" && !RegistersMiteflySprite()) continue;
             if (entry.BaseObjectName == "Mite Trap" && !CarriesTrapChildren()) continue;
             if (entry.Type == EntityType.FlowerQueenSpike && !RegistersFlowerSpikes()) continue;
+            if (entry.Type == EntityType.SilkFingerBlade && !RegistersSilkBlades()) continue;
+            if (entry.Type == EntityType.FirstSinnerPin && !RegistersSinnerPins()) continue;
             if (!gameObject.name.Contains(entry.BaseObjectName)) {
                 continue;
             }

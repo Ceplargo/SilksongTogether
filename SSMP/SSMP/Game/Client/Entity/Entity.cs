@@ -85,6 +85,13 @@ internal class Entity {
     private readonly bool _nativeFlock;
     private readonly bool _uninterruptedStartup;
 
+    /// <summary>(coop, 0.5 enemies B) SSMP leaves its original running until its scene host is known
+    /// (NativeStartup.KeepsRunning, or a native flock): a late load's scene client sets it up then.</summary>
+    internal bool KeepsStartupRunning => _uninterruptedStartup;
+
+    /// <summary>(coop, 0.5 enemies B) Its original is in an arena's wave (a BattleWave above it).</summary>
+    private readonly bool _inBattleWave;
+
     /// <summary>
     /// The ID of the entity.
     /// </summary>
@@ -199,6 +206,12 @@ internal class Entity {
     /// </summary>
     private Vector3 _lastPosition;
 
+    /// <summary>(coop, 0.5 enemies A) When the place last went because it changed (unscaled time), and its resends
+    /// since (PlaceResend); none before a first send.</summary>
+    private float _placeSentAt;
+
+    private int _placeResends = PlaceResend.AfterMs.Length;
+
     /// <summary>
     /// The last scale of the entity.
     /// </summary>
@@ -237,8 +250,8 @@ internal class Entity {
 
         Type = type;
         _nativeFlock = type == EntityType.Brushflit && FlockCopies.TracksFlockCopies();
-        _uninterruptedStartup = _nativeFlock ||
-                                NativeStartup.KeepsRunning(type, hostObject.GetComponentInParent<BattleWave>(true) != null);
+        _inBattleWave = hostObject.GetComponentInParent<BattleWave>(true) != null;
+        _uninterruptedStartup = _nativeFlock || NativeStartup.KeepsRunning(type, _inBattleWave);
 
         _isControlled = true;
         _spawnPosition = hostObject.transform.position;
@@ -255,6 +268,10 @@ internal class Entity {
 
             DestroyManagedChildren(Object.Client);
             DropPreMade(Object.Client);
+            // (coop, 0.5 enemies A E7) its own local-space clamp read its root place against the original's local limits
+            foreach (var clamp in Object.Client.GetComponents<ConstrainPosition>()) {
+                if (CopyClamps.Frees(true, clamp.localSpace)) clamp.enabled = false;
+            }
             Originals.Add(Object.Client, hostObject);
 
             _hasParent = false;
@@ -341,6 +358,17 @@ internal class Entity {
         foreach (var fsm in _fsms.Host) {
             ProcessHostFsm(fsm);
         }
+
+        // (coop, 0.5) the game's parts that set the copy's place themselves (the Crystal Drifter's sway) are off: its
+        // place is the scene host's
+        foreach (var mover in Object.Client.GetComponents<MonoBehaviour>()) {
+            if (mover != null && CopyMovers.Placed(mover.GetType().Name)) mover.enabled = false;
+        }
+
+        // (coop, 0.5) the copy's life is the scene host's: it ignores the game's saved deaths, as a BattleWave's own
+        // enemies do (CopySaves)
+        var copyHealth = Object.Client.GetComponent<HealthManager>();
+        if (copyHealth != null && CopySaves.Ignored()) copyHealth.ignorePersistence = true;
 
         // Remove all components that (re-)activate FSMs
         foreach (var fsmActivator in Object.Client.GetComponents<FSMActivator>()) {
@@ -531,7 +559,16 @@ internal class Entity {
     /// <param name="fsm">The Playmaker FSM to process.</param>
     private void ProcessClientFsm(PlayMakerFSM fsm) {
         //Logger.Info($"Processing client FSM: {fsm.Fsm.Name}");
+        var copy = fsm.transform;
+        var parent = copy.parent;
+        var children = _inBattleWave ? new HashSet<Transform>(copy.GetComponentsInChildren<Transform>(true)) : null;
         EntityInitializer.InitializeFsm(fsm);
+        // (coop, 0.5 enemies B) a wave copy's Init does not hang it from its own child, as the game's leaves first
+        if (copy.parent != parent && NativeStartup.UndoesWaveHang(_inBattleWave, children?.Contains(copy.parent) == true)) {
+            Logger.Info($"(coop) {copy.name}'s init hung it from its own {copy.parent.name}: put back (a wave's Init leaves first)");
+            copy.SetParent(parent, true);
+        }
+
         fsm.enabled = false;
     }
 
@@ -554,7 +591,8 @@ internal class Entity {
                 Id,
                 Object,
                 healthManager,
-                SpecialDeath.KindFollows(Type)
+                // (0.5 enemies B) a drifter's copy too keeps the special death its own FSM returns it from
+                SpecialDeath.KindFollows(Type) || SpecialDeath.KindRespawns(Type)
             );
             _components[EntityComponentType.Death] = hmComponent;
             if (SpecialDeath.KindFollows(Type)) {
@@ -867,6 +905,10 @@ internal class Entity {
                     (byte) hookedEntityAction.StateIndex, (byte) hookedEntityAction.ActionIndex) ?? 0);
             }
 
+            // (coop) a replayed turn after its boxes' switch of the same step, not before it (TurnBoxes)
+            var hasBoxes = _components.TryGetValue(EntityComponentType.DamageHero, out var boxes);
+            if (TurnBoxes.SendsFirst(self is SetRotation, hasBoxes)) boxes!.OnUpdate();
+
             _netClient.UpdateManager.AddEntityData(Id, networkData);
         }
     }
@@ -951,6 +993,8 @@ internal class Entity {
                     Id,
                     new Math_Vector2(newPosition.x, newPosition.y)
                 );
+                _placeSentAt = Time.unscaledTime;
+                _placeResends = 0;
             }
 
             var newScale = _hasParent ? transform.localScale : transform.lossyScale;
@@ -967,6 +1011,11 @@ internal class Entity {
             }
 
             transform.hasChanged = false;
+        }
+
+        // (coop, 0.5 enemies A) the place sent again once the enemy stood still: the last update may have been lost
+        if (PlaceResend.Due((long) ((Time.unscaledTime - _placeSentAt) * 1000f), ref _placeResends)) {
+            _netClient.UpdateManager.UpdateEntityPosition(Id, new Math_Vector2(_lastPosition.x, _lastPosition.y));
         }
 
         var newActive = _hasParent ? Object.Host.activeSelf : Object.Host.activeInHierarchy;
@@ -1492,6 +1541,13 @@ internal class Entity {
 
             for (var i = 0; i < snapshot.Vector3s.Length; i++) {
                 fsm.FsmVariables.Vector3Variables[i].Value = snapshot.Vector3s[i];
+            }
+
+            // (coop, 0.5) a GameObject variable is not carried: a Fly Spike's Destination as its Pick Destination sets it
+            if (TakeoverStates.DestinationFrom(fsm.FsmName, TakeoverStates.BaseName(Object.Host.name),
+                    fsm.FsmVariables.GetFsmBool("Returning")?.Value ?? false) is { } from &&
+                fsm.FsmVariables.GetFsmGameObject("Destination") is { Value: null } destination) {
+                destination.Value = fsm.FsmVariables.GetFsmGameObject(from)?.Value;
             }
         }
 

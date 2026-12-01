@@ -56,7 +56,7 @@ internal sealed class CutsceneFollower {
             Reward.Moved(scene);
             if (scene == null) return;
             foreach (var entry in CutsceneCatalog.InRoom(_catalog, scene).Where(e => e.Follow && (!e.KeepsHero || FollowsRides()))) {
-                _watched.Add(new Watched { Entry = entry, Run = new CutsceneRun(entry.Start, entry.Skip) });
+                _watched.Add(new Watched { Entry = entry, Run = new CutsceneRun(entry.Start, entry.Skip, entry.BossTells) });
             }
         }
 
@@ -69,14 +69,16 @@ internal sealed class CutsceneFollower {
             Debug.Log($"[BossRule] The cutscene {w.Entry.Name} is watched ({fsm.ActiveStateName}, its run " +
                       $"{(w.Run.Started ? w.Run.Leads ? "leading" : "following" : "not started")})");
             w.Handler = state => {
-                if (w.Run.Entered(state.Name, _following)) _send(_scene!, w.Entry.Name, state.Name, w.Run.Sent);
+                if (w.Run.Entered(state.Name, _following, _runsBoss() && TellsBossMoves())) {
+                    _send(_scene!, w.Entry.Name, state.Name, w.Run.Sent);
+                }
                 // a following game, or one that does not run the room's boss (whose own start would give it back)
                 // (a crest cancelled by a hit on its setter at the stab ends at Cancel, giving only the setter back)
                 var ends = state.Name == w.Entry.Release || state.Name == w.Entry.Cancel;
                 if (w.Run.Started && (!w.Run.Leads || !_runsBoss()) && ends) Release(w.Entry, state.Name);
                 // the cutscene is over: what its FSM does next (the Seamstress's next talk) is each game's own
                 if (w.Run.Started && ends && EndsAtRelease()) {
-                    w.Run = new CutsceneRun(w.Entry.Start, w.Entry.Skip);
+                    w.Run = new CutsceneRun(w.Entry.Start, w.Entry.Skip, w.Entry.BossTells);
                 }
             };
             fsm.Fsm.StateChanged += w.Handler;
@@ -199,6 +201,11 @@ internal sealed class CutsceneFollower {
     /// <summary>Whether a followed heart's reward is its leader's alone (0.4 world Task 17).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // memory_follow's twin switches it off with a patch (it then reads false)
     public static bool OneReward() => true;
+
+    /// <summary>(0.5 enemies B) Whether the game that runs the room's boss tells the boss_tells states it reached as a
+    /// follower (the First Sinner's landing, which the other games' copies of her never make).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // the cutscene probe's twin (--skip) switches it off (it then reads false)
+    public static bool TellsBossMoves() => true;
 
     /// <summary>Whether the rides (keeps_hero: the Bellway's beast, the caravan) are followed (0.3.21).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // ride_follow's twin switches it off with a patch (it then reads false)

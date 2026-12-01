@@ -246,5 +246,7 @@ internal enum EntityType {
     GrassBall,
     MossBoneCocoon,
     ShellwoodHive,
-    FlowerQueenSpike
+    FlowerQueenSpike,
+    SilkFingerBlade,
+    FirstSinnerPin
 }

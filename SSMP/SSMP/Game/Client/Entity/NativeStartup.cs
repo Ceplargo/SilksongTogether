@@ -22,4 +22,34 @@ internal static class NativeStartup {
     /// before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool KeepsWaveRunning() => true;
+
+    /// <summary>
+    /// (coop, 0.5 enemies B) Whether an entity registered from a room part loaded after this game knew it is a scene
+    /// client (Hang_04_boss, beside Hang_04) is set up as a scene client then: one that SSMP holds running
+    /// (KeepsRunning) skips the switch-off of its original until it knows its scene host, and the late load never told
+    /// it, so in the friend's game Hang_04's wave enemies ran their own moves while their copies stayed hidden (the
+    /// copies 0 of 10 within 3, the Song Handmaiden's "no copy"; probe_hang04_waves). Unity-free, so it is tested without
+    /// the game.
+    /// </summary>
+    internal static bool LateClientKnowsHost(bool keepsRunning) => keepsRunning && LateWavesKnowHost();
+
+    /// <summary>Not inlined: the twin skips it, which gives false (a late-loaded wave enemy left unknowing, as
+    /// before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool LateWavesKnowHost() => true;
+
+    /// <summary>
+    /// (coop, 0.5 enemies B) Whether a copy's initialization that hung it from one of its own children is undone: in an
+    /// arena's wave, the game's Init leaves before it (a wave Song Handmaiden's Init sends BATTLE at its default clip
+    /// "Battle", before its SetParents that hang it from its Rest Pivot), but SSMP runs every supported action of an Init
+    /// on the copy. Hung there, its Battle Ready stored that pivot as its Battle Wave, its Wake kept it there and then
+    /// switched the pivot off, so Hang_04's Handmaiden was hidden in the friend's game (probe_hang04_waves). Unity-free,
+    /// so it is tested without the game.
+    /// </summary>
+    internal static bool UndoesWaveHang(bool inBattleWave, bool hungFromOwnChild) =>
+        inBattleWave && hungFromOwnChild && UndoesWaveHangs();
+
+    /// <summary>Not inlined: the twin skips it, which gives false (the copy left hung, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool UndoesWaveHangs() => true;
 }

@@ -10,6 +10,8 @@
     <ItemGroup>
         <Compile Include="..\BossRule\WaitRule.cs" Link="WaitRule.cs"/>
         <Compile Include="..\BossRule\OwnClocks.cs" Link="OwnClocks.cs"/>
+        <Compile Include="..\BossRule\StepFollows.cs" Link="StepFollows.cs"/>
+        <Compile Include="..\BossRule\MazeLayouts.cs" Link="MazeLayouts.cs"/>
         <Compile Include="..\BossRule\HiddenArea.cs" Link="HiddenArea.cs"/>
         <Compile Include="..\BossRule\DropRule.cs" Link="DropRule.cs"/>
         <Compile Include="..\BossRule\CaravanRule.cs" Link="CaravanRule.cs"/>

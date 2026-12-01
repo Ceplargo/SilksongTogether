@@ -56,6 +56,14 @@ internal static class PreMadeIds {
         }
     }
 
+    /// <summary>(0.5) The z a transform is hashed with: 0 for one the game puts at a random z (SetZRandom, on enable,
+    /// so each game's differs before the scan: Song_27's Song Automaton Fly had no copy in the friend's game).</summary>
+    public static float KeyZ(float z, bool randomZ) => randomZ && FlattensRandomZ() ? 0f : z;
+
+    /// <summary>The enemy sweep's twin skips it (Song_27, Cog_05, Cog_06's Song Automaton Fly): random z is hashed.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool FlattensRandomZ() => true;
+
     /// <summary>The gnat_ids check's twin skips it: a pre-made object is hashed from its own hierarchy.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool KeysByMaker() => true;

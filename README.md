@@ -2,7 +2,7 @@
 
 **Co-op for Hollow Knight: Silksong.** 2 to 4 friends play one shared save: one story, one world, the same enemies and bosses on every screen.
 
-It's an unofficial mod and a work in progress. **Act 1 is playable:** every Act 1 area and boss was played with two players and fixed wherever the two screens played differently. Acts 2 and 3, and groups of three or four, aren't tested yet ([roadmap](#roadmap)).
+It's an unofficial mod and a work in progress. **Acts 1 and 2 are playable:** every Act 1 and Act 2 area was played with two players and fixed wherever the two screens played differently. A few Act 2 bosses and enemies come in 0.5.1; Act 3, and groups of three or four, aren't tested yet ([roadmap](#roadmap)).
 
 **[Download the newest release](https://github.com/Ceplargo/SilksongTogether/releases/latest)**
 
@@ -48,7 +48,8 @@ You need the Steam version of the game, on Windows. Invites go through Steam.
 | Version | What it brings |
 |---|---|
 | 0.4 | Act 1 playable (out) |
-| 0.5 | Act 2 playable |
+| 0.5 | Act 2 playable (out) |
+| 0.5.1 | The Act 2 bosses and enemies 0.5 didn't reach |
 | 0.6 | Act 3 playable |
 | 0.7 | Groups of 3 and 4 tested |
 | 0.8 | Polish: the small differences between screens, a group of areas at a time |

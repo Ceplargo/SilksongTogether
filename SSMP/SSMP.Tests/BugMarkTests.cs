@@ -38,6 +38,32 @@ public class BugMarkTests {
             BugMark.Line(Time, "Host", "x", [("Host", "Tut_01"), ("Client", null)])
         );
 
+    private static readonly DateTime At = new(2026, 11, 28, 4, 0, 0);
+
+    [Fact]
+    public void Two_marks_11_s_apart_are_both_sent() {
+        var limit = new BugLimit();
+        Assert.Equal(BugLimit.Answer.Sent, limit.Ask(2, At));
+        Assert.Equal(BugLimit.Answer.Sent, limit.Ask(2, At.AddSeconds(11)));
+    }
+
+    [Fact]
+    public void A_second_within_10_s_is_refused_and_told_once() {
+        var limit = new BugLimit();
+        Assert.Equal(BugLimit.Answer.Sent, limit.Ask(2, At));
+        Assert.Equal(BugLimit.Answer.Refused, limit.Ask(2, At.AddSeconds(1)));
+        Assert.Equal(BugLimit.Answer.RefusedAgain, limit.Ask(2, At.AddSeconds(2)));
+        Assert.Equal(BugLimit.Answer.Sent, limit.Ask(2, At.AddSeconds(10)));  // counted from the sent one
+        Assert.Equal(BugLimit.Answer.Refused, limit.Ask(2, At.AddSeconds(11)));  // a new gap: told again
+    }
+
+    [Fact]
+    public void Another_players_mark_is_not_refused() {
+        var limit = new BugLimit();
+        Assert.Equal(BugLimit.Answer.Sent, limit.Ask(2, At));
+        Assert.Equal(BugLimit.Answer.Sent, limit.Ask(3, At.AddSeconds(1)));
+    }
+
     [Fact]
     public void Every_line_starts_with_the_prefix() =>
         Assert.StartsWith(BugMark.Prefix, BugMark.Line(Time, "Host", null, []));

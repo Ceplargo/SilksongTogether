@@ -61,6 +61,19 @@ internal static class LocalTraps {
         // BATTLE FLOOR EXPLODE wakes the Rising Lava); left whole in the other game, its lava never rose nor ended, and
         // its entrance door stayed shut after the win (lavadoorend2-p3)
         ("Control", "explode_floor_battle", ["Idle"], [("Strike", "STRIKE")]),
+        // (0.5 enemies B Task 5) Shakra's bell pole (Greymoor_08_mapper, after her final quest): a hit's Send Event
+        // sends MAPPER CALL to the register, which brings her in; hit in one game only, she came on that screen alone
+        // (NOTES 458). Its Hit's sound, ring flash and shake play in every game, as each hit does in the hitter's
+        ("Control", "Mapper Call Pole", ["Idle"], [("Hit", "HIT")]),
+        // (0.5 World A, 5a A) Song_10's chain platform breaker: a hit on its Vine sends its Rope Plat CUT (Idle to
+        // Fall), the weight falls and its Break sends the Collapser Small below it BREAK, opening the floor. Cut in one
+        // game only, the other kept its weight up and its floor shut (the world sweep's Song_10 rows, four orders). Not
+        // the other rooms' Rope Plats (Bone_04's, Under_05's, Under_27's barrels): their saved values keep them
+        ("Rope Plat", "Chain Platform Breaker", ["Idle"], [("Fall", "CUT")]),
+        // (0.5 World B, 5d) the Dust Maze's spike droppers: Idle's alert range sends FALL, and it falls and lands for
+        // good (its Terrain Collider then a solid). Under lag, a copy the other game never saw in range left that
+        // game's dropper up (Dust_Maze_08's Level Set (10), the world sweep's lag rows, two of four orders)
+        ("Control", "Dust Trap Spike Dropper", ["Idle"], [("Fall Antic", "FALL")]),
     ];
 
     /// <summary>(0.3.21) The word a state-told kind ("@") going off in its set state tells the room: the Lech's Wounded

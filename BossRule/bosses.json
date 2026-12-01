@@ -43,6 +43,9 @@
    "state": "Wait For Bench Break",
    "event": "BENCH BREAK"
   },
+  "refights": [
+   {"state": "Idle", "event": "ENTER", "set": {"encounteredAntTrapper": true}, "range": "Start Range"}
+  ],
   "area": {
    "kind": "room"
   },
@@ -195,6 +198,106 @@
   ]
  },
  {
+  "flag": "defeatedFirstWeaver",
+  "scene": "Slab_10b",
+  "gate": "left1",
+  "boss": "First Weaver",
+  "start": {
+   "kind": "fsm",
+   "object": "Shrine First Weaver",
+   "fsm": "Inspection",
+   "state": "Idle",
+   "event": "INTERACT"
+  },
+  "area": {
+   "kind": "room"
+  },
+  "needs": {},
+  "end": {
+   "object": "Shrine First Weaver",
+   "fsm": "Inspection",
+   "state": "Battle End",
+   "from": "Set Respawn"
+  },
+  "hp": 1300,
+  "phases": [
+   {
+    "object": "First Weaver",
+    "fsm": "Control",
+    "var": "Can Bind HP",
+    "value": 1105
+   },
+   {
+    "object": "First Weaver",
+    "fsm": "Control",
+    "var": "P2 HP",
+    "value": 650
+   },
+   {
+    "object": "First Weaver",
+    "fsm": "Fake Death",
+    "var": "P2 HP",
+    "value": 650
+   }
+  ]
+ },
+ {
+  "flag": "UnlockSilkFinalCutscene",
+  "scene": "Cradle_03",
+  "gate": "left2",
+  "boss": "Silk Boss",
+  "start": {
+   "kind": "fsm",
+   "object": "Challenge Region",
+   "fsm": "Challenge",
+   "state": "Idle|In Region",
+   "event": "INTERACT"
+  },
+  "area": {
+   "kind": "room"
+  },
+  "needs": {},
+  "hp": 100,
+  "phases": [
+   {
+    "object": "Silk Boss",
+    "fsm": "Phase Control",
+    "var": "P1 HP",
+    "value": 100
+   },
+   {
+    "object": "Silk Boss",
+    "fsm": "Phase Control",
+    "var": "P2 HP",
+    "value": 192
+   },
+   {
+    "object": "Silk Boss",
+    "fsm": "Phase Control",
+    "var": "P3 HP",
+    "value": 240
+   },
+   {
+    "object": "Silk Boss",
+    "fsm": "Phase Control",
+    "var": "P4 HP",
+    "value": 110
+   },
+   {
+    "object": "Silk Boss",
+    "fsm": "Phase Control",
+    "var": "P5 HP",
+    "value": 242
+   },
+   {
+    "object": "Silk Boss",
+    "fsm": "Phase Control",
+    "var": "P6 HP",
+    "value": 340
+   }
+  ]
+ },
+ {
   "flag": "defeatedCloverDancers",
   "scene": "Clover_10",
   "gate": "left1",
@@ -230,6 +333,12 @@
    "object": "Start Range"
   },
   "needs": {},
+  "onward": [
+   {"object": "Boss Scene/Battle Gates/Battle Gate Cog", "from": ["bot1"]},
+   {"object": "Boss Scene/Battle Gates/Battle Gate Cog (1)", "from": ["bot1"]},
+   {"object": "Boss Scene/Battle Gates/Battle Gate Cog (2)", "from": ["bot1"]},
+   {"object": "Boss Scene/Battle Gates/Battle Gate Cog (3)", "from": ["bot1"]}
+  ],
   "hp": 190,
   "phases": []
  },
@@ -245,9 +354,12 @@
    "state": "Ready",
    "event": "ENTER"
   },
+  "refights": [
+   {"state": "Restart Ready", "event": "ENTER", "set": {"encounteredCoralDrillers": true}, "range": "Restart Region"}
+  ],
   "area": {
    "kind": "trigger",
-   "object": "Start Region"
+   "object": "Start Region|Restart Region"
   },
   "needs": {},
   "hp": 400,
@@ -419,6 +531,9 @@
    "state": "Sleep",
    "event": "WAKE"
   },
+  "refights": [
+   {"state": "Refight Ready", "event": "WAKE", "set": {"wokeGreyWarrior": true}, "range": "Close Range"}
+  ],
   "area": {
    "kind": "room"
   },
@@ -457,6 +572,9 @@
    "state": "Dormant",
    "event": "ENTER"
   },
+  "refights": [
+   {"state": "Dormant Block|Dormant Blocked Idle", "event": "ENTER", "set": {}, "hit": true}
+  ],
   "area": {
    "kind": "room"
   },
@@ -809,6 +927,12 @@
    "object": "Battle Scene"
   },
   "needs": {},
+  "onward": [
+   {"object": "Battle Scene/Gates/Battle Gate Swamp", "from": ["left1"]},
+   {"object": "Battle Scene/Gates/Battle Gate Swamp (1)", "from": ["left1"]},
+   {"object": "Battle Scene/Gates/Battle Gate Swamp (2)", "from": ["left1"]},
+   {"object": "Battle Scene/Gates/Battle Gate Swamp (3)", "from": ["left1"]}
+  ],
   "hp": 650,
   "phases": [
    {
@@ -866,11 +990,17 @@
    "state": "Wait",
    "event": "ENTER"
   },
+  "refights": [
+   {"state": "Wait Refight", "event": "ENTER", "set": {"encounteredTrobbio": true}, "range": "Start Range"}
+  ],
   "area": {
    "kind": "trigger",
    "object": "Start Range Meet"
   },
   "needs": {},
+  "onward": [
+   {"object": "Grand Stage Scene/Boss Scene Trobbio/Gates/Battle Gate (1)", "from": ["left1"]}
+  ],
   "hp": 700,
   "phases": [
    {
@@ -1053,9 +1183,12 @@
    "state": "State Check",
    "event": "WAKE"
   },
+  "refights": [
+   {"state": "In Roof", "event": "WAKE", "set": {"skullKingAwake": true}, "range": "Rewake Range"}
+  ],
   "area": {
    "kind": "trigger",
-   "object": "Wake Range"
+   "object": "Wake Range|Rewake Range"
   },
   "needs": {},
   "hp": 450,
@@ -1073,9 +1206,12 @@
    "state": "State Check",
    "event": "WAKE"
   },
+  "refights": [
+   {"state": "In Roof", "event": "WAKE", "set": {"skullKingAwake": true}, "range": "Rewake Range"}
+  ],
   "area": {
    "kind": "trigger",
-   "object": "Wake Range"
+   "object": "Wake Range|Rewake Range"
   },
   "needs": {
    "blackThreadWorld": true
@@ -1164,6 +1300,9 @@
    "state": "Invade Ready",
    "event": "BENCHREST"
   },
+  "refights": [
+   {"state": "Invading Idle", "event": "WAKE|TOOK DAMAGE", "set": {"skullKingInvaded": true}, "range": "ReWake Range"}
+  ],
   "area": {
    "kind": "room"
   },

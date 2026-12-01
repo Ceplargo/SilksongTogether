@@ -104,8 +104,6 @@ internal class EntityManager {
         MusicComponent.RegisterHooks();
         // (coop, 0.3.23) a room's random child pick leaves out SSMP's copies (Crawl_03's Crypt Worms)
         RandomChildPicks.Register();
-        // (coop, 0.4 enemies) a pool object whose room unloaded ends at its own recycle (the Widow's lone slash)
-        PoolLeftovers.Register();
 
         EntityFsmActions.EntitySpawnEvent += OnGameObjectSpawned;
         SceneManager.sceneLoaded += OnSceneLoaded;
@@ -127,7 +125,6 @@ internal class EntityManager {
         FsmActionHooks.DeregisterHooks();
         MusicComponent.DeregisterHooks();
         RandomChildPicks.Deregister();
-        PoolLeftovers.Deregister();
 
         EntityFsmActions.EntitySpawnEvent -= OnGameObjectSpawned;
         SceneManager.sceneLoaded -= OnSceneLoaded;

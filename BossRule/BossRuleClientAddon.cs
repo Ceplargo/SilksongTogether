@@ -78,6 +78,7 @@ internal class BossRuleClientAddon : ClientAddon {
         }
 
         _follower = new ArenaFollower(SendFollow);
+        StartGate.TellSceneHost = (scene, flag) => SendFollow(scene, flag, StartGate.StartedPrefix);
         _roomEnd = new RoomEnd(SendFollow);
         DoorBells.Send = state => {
             var scene = GameManager.SilentInstance?.sceneName;
@@ -113,6 +114,9 @@ internal class BossRuleClientAddon : ClientAddon {
         PlateFollow.Send = TrapFollow.Send;  // (0.4) a pressure plate pressed (Dock_15's steam door), to the room's other players
         ClockFollow.Send = TrapFollow.Send;  // (0.4 world Task 16) own-clock hazards' phases, to the room's other players
         ClockFollow.SceneHost = () => _connected && clientApi.ClientManager.IsSceneHost; ClockFollow.Connected = () => _connected;
+        StepFollow.Send = TrapFollow.Send;  // (0.5 World B) the grind platforms' and junk chutes' steps, to the room
+        StepFollow.SceneHost = ClockFollow.SceneHost; StepFollow.Connected = ClockFollow.Connected;
+        MazeFollow.Send = TrapFollow.Send; MazeFollow.SceneHost = ClockFollow.SceneHost;  // (0.5 World B) the Dust Maze's trap layout
         // the players, copied when their count changes and once a second (optimization, fix C: a foreach over the
         // interface allocated each frame, mini PC job 32b)
         var players = new List<IClientPlayer>();
@@ -144,7 +148,10 @@ internal class BossRuleClientAddon : ClientAddon {
         LavaHold.Client = clientApi.ClientManager;
         LavaHold.SendStatus = ArenaHold.SendStatus;
         receiver.RegisterPacketHandler<ArenaFollow>(BossPacketId.ArenaFollow, packet => {
-            Debug.Log($"[BossRule] ArenaFollow received: {packet.State} ({packet.Scene})");
+            // (0.5 world B Task 6) the scene host tells its wins again every second: only the first is logged
+            if (!packet.State.StartsWith(ArenaWins.Prefix) ||
+                !ArenaWins.Told(packet.Scene, packet.State.Substring(ArenaWins.Prefix.Length)))
+                Debug.Log($"[BossRule] ArenaFollow received: {packet.State} ({packet.Scene})");
             // (0.3.21) another player's set state that keeps a game static (the Lech's wound): this game keeps it
             // too, in any room, so it reads it on its next entry; the word goes on to the room's echo below
             if (packet.State.StartsWith(TrapFollow.Prefix)) TrapFollow.KeepStatic(packet.State.Substring(TrapFollow.Prefix.Length));
@@ -203,6 +210,18 @@ internal class BossRuleClientAddon : ClientAddon {
                 return;
             }
 
+            // (0.5 World B) a grind platform's or junk chute's step in the scene host's game
+            if (packet.State.StartsWith(StepFollow.Prefix)) {
+                StepFollow.Echo(packet.State.Substring(StepFollow.Prefix.Length));
+                return;
+            }
+
+            // (0.5 World B, 5d) the scene host's Dust Maze trap layout, or another game's ask for it
+            if (packet.State.StartsWith(MazeFollow.Prefix)) {
+                MazeFollow.Echo(packet.State.Substring(MazeFollow.Prefix.Length));
+                return;
+            }
+
             // another player set off terrain there (a crumble, a boulder): this game's same object goes too
             if (packet.State.StartsWith(TrapFollow.Prefix)) {
                 TrapFollow.Echo(packet.State.Substring(TrapFollow.Prefix.Length));
@@ -255,6 +274,12 @@ internal class BossRuleClientAddon : ClientAddon {
                     RoomEnd.Follow(ended, packet.State.Substring(RoomEnd.Prefix.Length));
                 }
 
+                return;
+            }
+
+            // (0.5 enemies B) a fight's start went in another player's game first: the scene host's starts too
+            if (packet.State == StartGate.StartedPrefix) {
+                if (clientApi.ClientManager.IsSceneHost) _gate?.FollowOtherStart(packet.Scene, packet.Flag);
                 return;
             }
 
@@ -369,6 +394,8 @@ internal class BossRuleClientAddon : ClientAddon {
         if (_connected) FreeStarts.Tick();
         if (_connected) TrapFollow.Tick();
         if (_connected) ClockFollow.Tick();
+        if (_connected) StepFollow.Tick();
+        if (_connected) MazeFollow.Tick();
         if (_connected) BenchBells.Tick();
         HiddenAreas.Tick(_connected);
         if (_connected) TollFollow.Tick();

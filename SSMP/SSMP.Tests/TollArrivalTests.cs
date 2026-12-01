@@ -18,4 +18,15 @@ public class TollArrivalTests {
         bool plays) {
         Assert.Equal(plays, TollArrival.Plays(value, "UnlockedBoneforestEastStation", machineValue, state));
     }
+
+    // (0.5 World B, 5b) Arborium_Tube: the host paid the tube's toll, and the friend's machine stayed out (Inert) with
+    // its tube locked; a tube's machine names its value "Unlocked PD Bool" and plays on from After Retract Pause
+    [Theory]
+    [InlineData("Pickup PlayerData Bool", "Sequence Animation")]
+    [InlineData("Unlocked PD Bool", "After Retract Pause")]
+    [InlineData("Another Variable", null)]
+    public void Each_toll_machine_kind_plays_its_paid_sequence_from_its_own_state(string variable, string? start) {
+        Assert.Equal(start, TollArrival.StartOf(variable));
+        Assert.Equal(start != null, System.Array.IndexOf(TollArrival.Variables, variable) >= 0);
+    }
 }

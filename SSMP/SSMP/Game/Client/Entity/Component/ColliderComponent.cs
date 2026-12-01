@@ -13,10 +13,14 @@ internal class ColliderComponent : EntityComponent {
     /// </summary>
     private readonly HostClientPair<Collider2D> _collider;
 
-    /// <summary>
-    /// Optional bool indicating whether the collider was last enabled.
-    /// </summary>
-    private bool? _lastEnabled;
+    /// <summary>(coop, 0.5 enemies B) Every collider on the root, the first being <see cref="_collider"/>'s, in the same
+    /// order in both objects (RootColliders).</summary>
+    private readonly Collider2D[] _hostAll;
+    private readonly Collider2D[] _clientAll;
+
+    /// <summary>The root colliders' states last sent, and this frame's (kept, so a frame allocates nothing).</summary>
+    private bool[]? _lastSent;
+    private bool[] _now = [];
 
     public ColliderComponent(
         NetClient netClient,
@@ -25,6 +29,8 @@ internal class ColliderComponent : EntityComponent {
         HostClientPair<Collider2D> collider
     ) : base(netClient, entityId, gameObject) {
         _collider = collider;
+        _hostAll = gameObject.Host != null ? gameObject.Host.GetComponents<Collider2D>() : [];
+        _clientAll = gameObject.Client != null ? gameObject.Client.GetComponents<Collider2D>() : [];
     }
 
     /// <summary>
@@ -40,16 +46,22 @@ internal class ColliderComponent : EntityComponent {
             return;
         }
 
-        var newEnabled = _collider.Host.enabled;
-        if (!_lastEnabled.HasValue || newEnabled != _lastEnabled.Value) {
+        var count = System.Math.Max(1, RootColliders.Kept(_hostAll.Length));
+        if (_now.Length != count) _now = new bool[count];
+        _now[0] = _collider.Host.enabled;
+        for (var i = 1; i < count; i++) _now[i] = _hostAll[i] != null && _hostAll[i].enabled;
+        if (RootColliders.Changed(_lastSent, _now)) {
             var hostName = GameObject?.Host != null ? GameObject.Host.name : "Unknown";
-            Logger.Info($"Collider of {hostName} enabled changed to: {newEnabled}");
-            _lastEnabled = newEnabled;
+            Logger.Info($"Collider of {hostName} enabled changed to: {string.Join(",", _now)}");
+            _lastSent = (bool[]) _now.Clone();
 
             var data = new EntityNetworkData {
                 Type = EntityComponentType.Collider
             };
-            data.Packet.Write(newEnabled);
+            // the first as before, then the root's other colliders (the Peaks Drifter's box that hurts heroes)
+            data.Packet.Write(_now[0]);
+            data.Packet.Write((byte) (count - 1));
+            for (var i = 1; i < count; i++) data.Packet.Write(_now[i]);
 
             SendData(data);
         }
@@ -81,6 +93,13 @@ internal class ColliderComponent : EntityComponent {
 
         if (_collider.Client != null) {
             _collider.Client.enabled = enabled;
+        }
+
+        var others = data.Packet.ReadByte();
+        for (var i = 1; i <= others; i++) {
+            var on = data.Packet.ReadBool();
+            if (i < _hostAll.Length && _hostAll[i] != null) _hostAll[i].enabled = on;
+            if (i < _clientAll.Length && _clientAll[i] != null) _clientAll[i].enabled = on;
         }
 
         Logger.Info($"  Enabled: {enabled}");

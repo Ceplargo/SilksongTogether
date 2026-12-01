@@ -14,4 +14,12 @@ internal static class ArenaStart {
     /// </summary>
     public static bool Follows(bool sameRoom, bool catalogRoom, bool started, bool completed) =>
         sameRoom && !catalogRoom && !started && !completed;
+
+    /// <summary>
+    /// The room an arena is in: its own scene, or the room whose additive scene holds it (Hang_04's Battle Scene is in
+    /// Hang_04_boss). Named by its scene, its start went to a room nobody was in, and the friend who walked in alone was
+    /// shut in with no fight to win (0.5 World B, 5b's arena pass: Hang_04 "friend alone").
+    /// </summary>
+    public static string RoomOf(string battleScene, string? here) =>
+        here != null && battleScene.StartsWith(here + "_", System.StringComparison.Ordinal) ? here : battleScene;
 }

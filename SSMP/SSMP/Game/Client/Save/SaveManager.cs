@@ -143,6 +143,10 @@ internal class SaveManager {
     /// </summary>
     private Hook? _resetSemiHook;
 
+    /// <summary>(coop, 0.5 enemies B) The hook that sends the game's FSM writes of a saved bool (<see cref="FsmBoolWrite"/>).
+    /// </summary>
+    private Hook? _fsmBoolWriteHook;
+
     /// <summary>(coop, 0.3.21) The game whose room saves send a shared enemy id's death (<see cref="OnRoomSaved"/>).
     /// </summary>
     private global::GameManager? _roomSaves;
@@ -279,6 +283,16 @@ internal class SaveManager {
         } catch (Exception e) {
             Logger.Error($"Could not hook the game's semi-persistent reset, a death or bench resets this game only:\n{e}");
         }
+        try {
+            _fsmBoolWriteHook ??= new Hook(
+                typeof(HutongGames.PlayMaker.Actions.SetPersistentBoolSaveData).GetMethod(
+                    nameof(HutongGames.PlayMaker.Actions.SetPersistentBoolSaveData.OnEnter)
+                )!,
+                FsmBoolWrite
+            );
+        } catch (Exception e) {
+            Logger.Error($"Could not hook the game's FSM writes of saved bools, a story clear-out stays in its game:\n{e}");
+        }
         MonoBehaviourUtil.Instance.OnUpdateEvent += ClaimHooks.OnUpdate;
         MonoBehaviourUtil.Instance.OnUpdateEvent += OnUpdatePlayerData;
         MonoBehaviourUtil.Instance.OnUpdateEvent += OnUpdatePersistents;
@@ -301,6 +315,8 @@ internal class SaveManager {
         _saveGameHook = null;
         _resetSemiHook?.Dispose();
         _resetSemiHook = null;
+        _fsmBoolWriteHook?.Dispose();
+        _fsmBoolWriteHook = null;
         if (_roomSaves != null) _roomSaves.SavePersistentObjects -= OnRoomSaved;
         _roomSaves = null;
         MonoBehaviourUtil.Instance.OnUpdateEvent -= OnUpdatePlayerData;
@@ -1170,6 +1186,15 @@ internal class SaveManager {
     private void OnRoomSaved() {
         if (!_netClient.IsConnected || SceneData.instance == null) return;
 
+        // (coop, 0.5 enemies B) a held change the game saves now goes out before the room's objects save: a win right
+        // at the leave left no frame's compare to send it (Hang_04's smash_floor (14) under lag 50)
+        foreach (var data in _persistentFsmData.ToList()) {
+            if (data is not { IsInt: false, HeldUnsaved: true } || data.Owner == null ||
+                !PersistentApply.SendsHeld(true, GameSaves(data.Owner as PersistentBoolItem))) continue;
+            Logger.Info($"Now saved by the game, at the room's save: sending the held {data.PersistentItemKey}");
+            SendBoolChange(data, data.LastBoolValue);
+        }
+
         // noted as the room was watched: a killed enemy's own object is gone by its leave (only SSMP's copies were found)
         var shared = new Dictionary<PersistentItemKey, (int n, bool semi)>(_roomShared);
         _roomSaved = (shared, _entityManager.IsSceneHost);
@@ -1200,6 +1225,50 @@ internal class SaveManager {
         }
     }
 
+    private static readonly HarmonyLib.AccessTools.FieldRef<PersistentItem<bool>, PlayerDataTest> SaveConditionRef =
+        HarmonyLib.AccessTools.FieldRefAccess<PersistentItem<bool>, PlayerDataTest>("saveCondition");
+
+    /// <summary>(coop, 0.5 enemies B) Whether the game saves this item on leaving its room (PersistentItem.SaveState):
+    /// its save condition, if it has one, met. A dontSave item still sends: those are copies that show another room's
+    /// value (weaver_lift_power_chamber in eight rooms, Coral10rightsidegate in Song_19_entrance; scan_unsaved_items),
+    /// whose sends may be the only way a change saved some other way reaches the other games.</summary>
+    private static bool GameSaves(PersistentBoolItem? item) {
+        if (!item) return true;
+        var condition = SaveConditionRef(item!);
+        return condition == null || !condition.IsDefined || condition.IsFulfilled;
+    }
+
+    /// <summary>
+    /// (coop, 0.5 enemies B) The game's FSM wrote a saved bool straight to the save (SetPersistentBoolSaveData: a story
+    /// clear-out marks its room's enemies dead): a synced one is sent as this game's change, which SSMP's compare of the
+    /// live items never sees (World A's probe_fsm_saves: each game kept them in its own save only).
+    /// </summary>
+    private void FsmBoolWrite(
+        Action<HutongGames.PlayMaker.Actions.SetPersistentBoolSaveData> orig,
+        HutongGames.PlayMaker.Actions.SetPersistentBoolSaveData self
+    ) {
+        orig(self);
+        if (!_netClient.IsConnected || SceneData.instance == null) return;
+
+        var key = new PersistentItemKey { Id = self.ID.Value, SceneName = self.SceneName.Value };
+        var synced = SaveDataMapping.PersistentBoolVarProperties.TryGetValue(key, out var props) && props.Sync &&
+                     SaveDataMapping.PersistentBoolIndices.TryGetValue(key, out _);
+        if (!PersistentApply.SendsFsmWrite(synced)) return;
+        if (!props!.IgnoreSceneHost && !_entityManager.IsSceneHost) {
+            Logger.Info($"Not scene host, not sending the FSM's write of {key}");
+            return;
+        }
+
+        SaveDataMapping.PersistentBoolIndices.TryGetValue(key, out var index);
+        var semi = SceneData.instance.PersistentBools.TryGetValue(key.SceneName, key.Id, out var stored) &&
+                   stored.IsSemiPersistent;
+        Logger.Info($"The game's FSM wrote {key} = {self.SetValue.Value}: sent");
+        SendSaveUpdate(
+            index, SemiPersistence.Encode((byte) (self.SetValue.Value ? 1 : 0), semi && SemiPersistence.AsAlone()),
+            ClaimHooks.MarkerFor(null, false, $"{key.SceneName}:{key.Id}")
+        );
+    }
+
     /// <summary>A saved bool's new value: logged, kept as the last compared, and sent if it is synced.</summary>
     private void SendBoolChange(PersistentFsmData data, bool value) {
         data.LastBoolValue = value;
@@ -1214,6 +1283,14 @@ internal class SaveManager {
 
         if (SemiPersistence.HoldsKill(data.Enemies)) {
             Logger.Info($"Held to the room's save: {itemData} ({data.Enemies} enemies share the id)");
+            return;
+        }
+
+        // (coop, 0.5 enemies B) one the game itself does not save stays out of the shared save, as the game alone keeps it
+        data.HeldUnsaved = false;
+        if (!PersistentApply.SendsChange(GameSaves(data.Owner as PersistentBoolItem))) {
+            Logger.Info($"Not saved by the game (its save condition): not sending {itemData}");
+            data.HeldUnsaved = true;
             return;
         }
 
@@ -1349,6 +1426,15 @@ internal class SaveManager {
                 }
             } else {
                 var value = persistentFsmData.GetCurrentBool.Invoke();
+                // (coop, 0.5 enemies B) a change held while the game did not save it goes out once it does
+                if (persistentFsmData.HeldUnsaved && value == persistentFsmData.LastBoolValue &&
+                    PersistentApply.SendsHeldEachFrame() &&
+                    PersistentApply.SendsHeld(true, GameSaves(persistentFsmData.Owner as PersistentBoolItem))) {
+                    Logger.Info($"Now saved by the game: sending the held {persistentFsmData.PersistentItemKey}");
+                    SendBoolChange(persistentFsmData, value);
+                    continue;
+                }
+
                 if (value == persistentFsmData.LastBoolValue) {
                     continue;
                 }
@@ -1648,6 +1734,7 @@ internal class SaveManager {
                     pd.SetBool(name, decodedBool);
                     FleaArrival.Apply(name, decodedBool);
                     TollArrival.Apply(name, decodedBool);
+                    GrindleArrival.Apply(name, decodedBool);
                     break;
                 case float decodedFloat:
                     _lastPlayerData?.SetFloat(name, decodedFloat);

@@ -14,14 +14,19 @@ internal static partial class TollArrival {
     /// </summary>
     public static void Apply(string name, bool value) {
         foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None)) {
-            if (fsm.FsmName != Fsm || fsm.Fsm.GetState(Start) == null ||
-                !Plays(value, name, fsm.FsmVariables.FindFsmString(Variable)?.Value, fsm.ActiveStateName)) {
-                continue;
-            }
+            if (fsm.FsmName != Fsm) continue;
+            foreach (var variable in Variables) {
+                var start = StartOf(variable);
+                if (start == null || fsm.Fsm.GetState(start) == null ||
+                    !Plays(value, name, fsm.FsmVariables.FindFsmString(variable)?.Value, fsm.ActiveStateName)) {
+                    continue;
+                }
 
-            Logger.Info($"(coop) {name} arrived set: {fsm.gameObject.name} plays its paid sequence here");
-            fsm.GetComponent<InteractableBase>()?.Deactivate(false);
-            fsm.SetState(Start);
+                Logger.Info($"(coop) {name} arrived set: {fsm.gameObject.name} plays its paid sequence here ({start})");
+                fsm.GetComponent<InteractableBase>()?.Deactivate(false);
+                fsm.SetState(start);
+                break;
+            }
         }
     }
 }

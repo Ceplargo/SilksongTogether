@@ -300,6 +300,48 @@ public class LocalTrapsTests {
     // its TempPressurePlate (a component, no FSM) fires Activated, which opens its TempGate, in the game whose own
     // hero stood on it. A plate tells the room at the end of its drop (PreActivate, gateOpenDelay before Activate,
     // so each game's door opens together), when it is still up in this game and the room's word did not drop it.
+    // 0.5 enemies B Task 5: Shakra's bell pole in Greymoor_08 (her final quest done) called her in the hitter's game
+    // alone (NOTES 458, probe_shakra_pole): its Control's Idle takes a hit (ReceivedDamage HIT), and Hit's Send Event
+    // sends MAPPER CALL to the register, which brings her in. During her spar the pole is Inert (MAPPER SPAR START).
+    [Fact]
+    public void Shakras_bell_pole_hit_here_tells_the_room() {
+        Assert.Equal("HIT", LocalTraps.Sets("Control", "Mapper Call Pole", "Idle", "Hit"));
+        Assert.Null(LocalTraps.Sets("Control", "Mapper Call Pole", "Hit", "Send Event"));
+        Assert.Null(LocalTraps.Sets("Control", "Mapper Call Pole", "Send Event", "Idle"));
+        Assert.True(LocalTraps.Echoes("Control", "Mapper Call Pole", "Idle", "HIT"));
+        // a pole mid-hit, or Inert while she spars in this game, stays as it is
+        Assert.False(LocalTraps.Echoes("Control", "Mapper Call Pole", "Hit", "HIT"));
+        Assert.False(LocalTraps.Echoes("Control", "Mapper Call Pole", "Inert", "HIT"));
+    }
+
+    // 0.5 World A, 5a A: Song_10's chain platform breaker. A hit on its Vine (Vine Cut: NAIL HIT, Hit) sends its Rope
+    // Plat CUT (Idle to Fall): the weight falls, and Break sends the Collapser Small below it BREAK, which opens the
+    // floor. Cut in one game only, the other kept its vine, weight and floor (the world sweep's Song_10 rows, four
+    // orders: the vine 67.8 to 75.0 apart, "solids: the doer's game alone changed ... Collapser Small/Bottom Block")
+    [Fact]
+    public void Song_10s_chain_platform_breaker_cut_here_tells_the_room() {
+        Assert.Equal("CUT", LocalTraps.Sets("Rope Plat", "Chain Platform Breaker", "Idle", "Fall"));
+        Assert.Null(LocalTraps.Sets("Rope Plat", "Chain Platform Breaker", "Fall", "Break"));
+        Assert.True(LocalTraps.Echoes("Rope Plat", "Chain Platform Breaker", "Idle", "CUT"));
+        // a weight already falling here, or the other rooms' Rope Plats (Bone_04's and Under_27's barrel platforms,
+        // kept by their saved values), stays as it is
+        Assert.False(LocalTraps.Echoes("Rope Plat", "Chain Platform Breaker", "Fall", "CUT"));
+        Assert.Null(LocalTraps.Sets("Rope Plat", "Fall_platform_barrel", "Idle", "Fall"));
+    }
+
+    // 0.5 World B, 5d: the Dust Maze's spike droppers (Dust_Maze_08's Mist Maze Controller/Trap Sets/Level Set (10)).
+    // Idle's alert range sends FALL (Fall Antic, Fall, then Land, which it never leaves: a fallen dropper is terrain).
+    // Under 50 ms lag a copy that never came into the other game's range left that game's dropper up: "solids: the
+    // host's game alone changed ... Dust Trap Spike Dropper/Terrain Collider" (friend order; the friend's game alone in
+    // the friend-first order)
+    [Fact]
+    public void A_Dust_Maze_spike_dropper_fallen_here_tells_the_room() {
+        Assert.Equal("FALL", LocalTraps.Sets("Control", "Dust Trap Spike Dropper", "Idle", "Fall Antic"));
+        Assert.Null(LocalTraps.Sets("Control", "Dust Trap Spike Dropper", "Fall Antic", "Fall"));
+        Assert.True(LocalTraps.Echoes("Control", "Dust Trap Spike Dropper", "Idle", "FALL"));
+        Assert.False(LocalTraps.Echoes("Control", "Dust Trap Spike Dropper", "Land", "FALL"));
+    }
+
     [Fact]
     public void A_pressure_plate_pressed_here_tells_the_room() {
         Assert.True(LocalTraps.PlateTells(false, false));

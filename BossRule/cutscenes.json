@@ -573,6 +573,60 @@
     }
   },
   {
+    "name": "crest_toolmaster",
+    "kind": "ability",
+    "scenes": [
+      "Under_20"
+    ],
+    "object": "Crest Get Shrine",
+    "fsm": "Control",
+    "release": "End 2",
+    "cancel": "Cancel",
+    "skip": [
+      "To Memory"
+    ],
+    "start": [
+      "Jump Up"
+    ],
+    "values": [
+      "completedMemory_toolmaster"
+    ],
+    "how": "bind",
+    "note": "(0.5 world B, UNDERSTORE) The Architect's crest: Under_20's Crest Get Shrine, the same Control as crest_reaper's (its Toolmaster state picks Memory_Toolmaster and completedMemory_toolmaster); its memory comes back through Under_20's door_memoryEnd.",
+    "probe": {
+      "presses": {
+        "Can Bind": "BIND",
+        "Rebind Ready": "BIND"
+      },
+      "length_s": 120
+    }
+  },
+  {
+    "name": "shrine_harpoon_dash",
+    "kind": "ability",
+    "scenes": [
+      "Under_18"
+    ],
+    "object": "Ability Scene/Shrine Weaver Ability",
+    "fsm": "Inspection",
+    "release": "Set Finished",
+    "start": [
+      "Look Back"
+    ],
+    "values": [
+      "hasHarpoonDash"
+    ],
+    "how": "bind",
+    "note": "(0.5 world B, UNDERSTORE) The Clawline: shrine_silkspear's Inspection (its End sets hasHarpoonDash and hasSilkSpecial and turns the room's Understore Automatons on). The talk pass stops at Bind Ready (the bind press is this probe's); the room's Shrine Weaver HarpoonDash is off in the scene itself.",
+    "probe": {
+      "presses": {
+        "Bind Ready": "BIND",
+        "Bind Prompt": "BIND"
+      },
+      "length_s": 50
+    }
+  },
+  {
     "name": "drifters_cloak",
     "kind": "ability",
     "scenes": [
@@ -788,5 +842,255 @@
       "length_s": 60
     },
     "follow": false
+  },
+  {
+    "name": "citadel_arrival",
+    "kind": "story",
+    "scenes": [
+      "Bellway_City",
+      "Song_02"
+    ],
+    "object": "Cinematic Player",
+    "fsm": "Door Enter Play",
+    "start": [
+      "Move Scene",
+      "Gate Cinematic"
+    ],
+    "values": [
+      "visitedCitadel"
+    ],
+    "how": "touch",
+    "needs": {
+      "visitedCitadel": false
+    },
+    "note": "The Citadel's arrival video. Its player is in City_Lace_cutscene, which Bellway_City and Song_02 load while visitedCitadel is false (their Cutscene Loader). The door that leaves for Song_20's right_cutsceneEntry sends it DOOR TOUCHED (TransitionPoint's cutsceneFsmHolder): Move Scene, then DOOR ENTERED as the screen fades, the video (Gate Cinematic: StartCinematic), and Cinematic Ended sets visitedCitadel; DOOR ENTER COMPLETE lets the room change finish into song_20_entry. In Bellway_City that door is left1. Song_02's own door is unknown: no Song_02 door in its dump leads to Song_20; its Init points a door at right_cutsceneEntry (SetTargetDoor).",
+    "probe": {
+      "gate": "right1",
+      "at": "left1",
+      "length_s": 60
+    },
+    "follow": false
+  },
+  {
+    "name": "song_20_entry",
+    "kind": "story",
+    "scenes": [
+      "Song_20"
+    ],
+    "object": "right_cutsceneEntry",
+    "fsm": "Cutscene Control",
+    "start": [
+      "State 1"
+    ],
+    "values": [
+      "act2Started"
+    ],
+    "how": "enter",
+    "note": "Act 2's start. A hero who enters Song_20 by right_cutsceneEntry (Bellway_City left1, after citadel_arrival) gets START ENTRY from the door (TransitionPoint.BeforeEntry: its customEntryFSM): control taken, the hero looks up, the camera comes down, and Give Control sets act2Started and queues the ACT_2 autosave, once. Whether a later entry by that door looks up again is unknown: act2Started is tested only in Give Control.",
+    "probe": {
+      "gate": "right_cutsceneEntry",
+      "length_s": 45
+    },
+    "follow": false
+  },
+  {
+    "name": "lace_tower_arrival",
+    "kind": "intro",
+    "scenes": [
+      "Song_Tower_01"
+    ],
+    "object": "door_cutsceneEndLaceTower",
+    "fsm": "Travel Control",
+    "start": [
+      "Start Cinematic"
+    ],
+    "values": [
+      "encounteredLaceTower"
+    ],
+    "how": "enter",
+    "needs": {
+      "defeatedLaceTower": false
+    },
+    "note": "The lift's arrival at Lace's tower: a hero who enters by door_cutsceneEndLaceTower (Door Entry compares the entry gate) loses control (Lift Arrive?); the first time (encounteredLaceTower false) a video plays (Start Cinematic), then BATTLE START FIRST (Lift Already Here), and Hero Control sets encounteredLaceTower. Later arrivals walk out of the lift (Set Hero Pos, Hero Walk Out) to BATTLE START REFIGHT. After Lace (LACE DEFEATED) the lift takes INTERACT and rides out (Transition: BeginSceneTransition).",
+    "probe": {
+      "gate": "door_cutsceneEndLaceTower",
+      "length_s": 60
+    },
+    "follow": false
+  },
+  {
+    "name": "first_sinner_intro",
+    "kind": "intro",
+    "scenes": [
+      "Slab_10b"
+    ],
+    "object": "Shrine First Weaver",
+    "fsm": "Inspection",
+    "start": [
+      "Look Back"
+    ],
+    "values": [
+      "encounteredFirstWeaver"
+    ],
+    "how": "bind",
+    "needs": {
+      "hasSilkBomb": false
+    },
+    "note": "The First Sinner's shrine: an interact (Look Back), her talk (Dialogue), then a bind at its prompt breaks her out (Break Out sends MEMORY ACTIVATE, Shoot Down, Intro Land) and her Roar sets encounteredFirstWeaver; a refight starts at Bind Prepare Refight. Her win's shrine (Boss Scene/Shrine First Weaver NPC: Rune Bomb, hasSilkBomb, To First Sinner Memory) waits for her boss row. (0.5 enemies B) Followed: her landing (Intro Land) is told by the game that runs her (boss_tells), as in the others she is SSMP's copy and never lands; Intro Land sets isInvincible false, and each game must reach Set Respawn together (the probe's together). The probe's watch ends at 20.5 s: her roar gives the heroes back at about 19 s, and her fight holds them by its roars from about 21.5 s and kills an idle hero from about 26 s, in the game alone too, so neither hero is hurt (unhurt).",
+    "probe": {
+      "presses": {
+        "Bind Ready": "BIND",
+        "Bind Prompt": "BIND"
+      },
+      "length_s": 15.5,
+      "unhurt": true,
+      "together": [
+        "Set Respawn"
+      ]
+    },
+    "follow": true,
+    "boss_tells": [
+      "Intro Land"
+    ]
+  },
+  {
+    "name": "double_jump",
+    "kind": "ability",
+    "scenes": [
+      "Peak_08b"
+    ],
+    "object": "DJ Get Sequence",
+    "fsm": "DJ Get Sequence",
+    "start": [
+      "Needolin Lock"
+    ],
+    "values": [
+      "hasDoubleJump"
+    ],
+    "how": "needolin",
+    "needs": {
+      "hasNeedolin": true,
+      "hasDoubleJump": false
+    },
+    "note": "The tuning fork: with the hero in its Region (In Range: CheckTrackTriggerCountV2) the Needolin played for 1 s (Playing Wait: CheckHeroPerformanceRegion, IgnoreNeedolinRange) locks it (Needolin Lock), the fork plays and breaks, the double jump's message shows (Msg), and Return Control sets visitedUpperSlab and saves GAINED_DOUBLE_JUMP. Whether the probe's place (at) is inside Region is unknown until it runs.",
+    "probe": {
+      "at": "DJ Get Sequence",
+      "length_s": 90
+    },
+    "follow": false
+  },
+  {
+    "name": "silk_intro",
+    "kind": "intro",
+    "scenes": [
+      "Cradle_03"
+    ],
+    "object": "Boss Scene/Intro Sequence",
+    "fsm": "First Challenge",
+    "start": [
+      "Challenge Cam"
+    ],
+    "values": [],
+    "how": "interact",
+    "needs": {
+      "encounteredSilk": false
+    },
+    "note": "Act 2's last boss's intro: the hero's challenge in its Challenge Region (INTERACT in In Region, or SPECIAL CHALLENGE: Take Control) plays Challenge 1 and 2 and sends CHALLENGE (Challenge Complete); the Intro Sequence waits in Idle for CHALLENGE START, then Challenge Cam, the burst and Silk Enter. Its Challenge Region's own Challenge FSM sends CHALLENGE START (Challenge 1, or Face Straight Back) once the hero is in it (ENTER, then INTERACT), so the probe walks in first (0.5 world A). Her death (Boss Scene/Death Sequence: DEATH START, the binds, To End Cinematic A, the game's ending; Death Sequence Cursed to Ending D) waits for her boss row.",
+    "probe": {
+      "path": "Boss Scene/Intro Sequence/Challenge Region",
+      "length_s": 60,
+      "walk_to": true,
+      "unhurt": true
+    },
+    "release": "Silk Enter",
+    "follow": true
+  },
+  {
+    "name": "tube_ride",
+    "kind": "travel",
+    "scenes": [
+      "Arborium_Tube",
+      "Bellway_City",
+      "Song_01b",
+      "Song_Enclave_Tube",
+      "Tube_Hub",
+      "Under_22"
+    ],
+    "object": "City Travel Tube",
+    "fsm": "Tube Travel",
+    "start": [
+      "Interacted",
+      "Hop In Antic"
+    ],
+    "values": [],
+    "how": "interact",
+    "needs": {
+      "UnlockedArboriumTube": true
+    },
+    "note": "The Citadel's tubes, a new kind of travel and its rider's, like the Bellway: an interact (Interacted), the hero hops in, the tube map opens (OpenTubeTravelMap), a pick (Choose Scene), the tube closes and leaves, and Go To Next Scene; the other end's tube arrives with the hero in it (Door Entry? at door_tubeEnter: Tube Start Away, Tube Arrive, Open, Hop Out). A tube stays shut until its toll machine is paid (Locked?: its Unlocked PD Bool, UnlockedArboriumTube and UnlockedCityBellwayTube among them). Hang_06b's tube is at new_scene/City Travel Tube, not this row's object. The probe picks no stop on the map yet.",
+    "probe": {
+      "length_s": 40
+    },
+    "follow": false
+  },
+  {
+    "name": "silk_heart_lacetower",
+    "kind": "memory",
+    "scenes": [
+      "Song_Tower_01"
+    ],
+    "object": "Boss Scene/Silk Heart",
+    "fsm": "Control",
+    "start": [
+      "Take Control"
+    ],
+    "values": [],
+    "how": "touch",
+    "note": "(0.5 world B, 5d) Lace's Silk Heart after her tower fight: the Bell Beast's heart's FSM state for state (Control: Take Control, Shatter, Suck), and its memory's Memory Control the same as Memory_Silk_Heart_BellBeast's (To White on its orb's NEXT SCENE), so followed and one reward as silk_heart_bellbeast once the probe has seen it. Its Boss Scene is held by defeatedLaceTower (NOTES 701).",
+    "probe": {
+      "win": "defeatedLaceTower",
+      "at": "Silk Heart",
+      "length_s": 60
+    },
+    "follow": false,
+    "one_reward": true,
+    "memory": {
+      "scene": "Memory_Silk_Heart_LaceTower",
+      "object": "Memory Control",
+      "fsm": "Memory Control",
+      "start": [
+        "To White"
+      ]
+    }
+  },
+  {
+    "name": "silk_heart_wardboss",
+    "kind": "memory",
+    "scenes": [
+      "Ward_02"
+    ],
+    "object": "Boss Scene Parent/Silk Heart",
+    "fsm": "Control",
+    "start": [
+      "Take Control"
+    ],
+    "values": [],
+    "how": "touch",
+    "note": "(0.5 world B, 5d) The Ward boss's Silk Heart: the Bell Beast's heart's FSM state for state, at Boss Scene Parent/Silk Heart, after wardBossDefeated; its memory's Memory Control as Memory_Silk_Heart_BellBeast's. Followed and one reward as silk_heart_bellbeast once the probe has seen it.",
+    "probe": {
+      "win": "wardBossDefeated",
+      "at": "Silk Heart",
+      "length_s": 60
+    },
+    "follow": false,
+    "one_reward": true,
+    "memory": {
+      "scene": "Memory_Silk_Heart_WardBoss",
+      "object": "Memory Control",
+      "fsm": "Memory Control",
+      "start": [
+        "To White"
+      ]
+    }
   }
 ]

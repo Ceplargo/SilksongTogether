@@ -49,8 +49,7 @@ internal sealed class StartGate {
     private BossEntry? _entry;
     private PlayMakerFSM? _fsm;
     private BattleScene? _battle;
-    private HashSet<string> _states = new();
-    private HashSet<string> _events = new();
+    private bool _refights;
     private List<Collider2D> _area = new();
     private string? _pendingEvent;
     private bool _pendingBattle;
@@ -60,6 +59,14 @@ internal sealed class StartGate {
     private string _followedScene = "";
     private bool _shutOnward;
     private bool _loadHeld;
+    private bool _followed;
+
+    /// <summary>A follow message's state: this game's held start went, in a game that is not the scene host.</summary>
+    public const string StartedPrefix = "Started in another game";
+
+    /// <summary>(coop, 0.5 enemies B) Sends that a scene's fight (by its boss's flag) started in this game: to the scene
+    /// host, whose own start then runs (<see cref="FollowOtherStart"/>).</summary>
+    public static Action<string, string>? TellSceneHost;
 
     /// <param name="client">SSMP's client manager.</param>
     /// <param name="sendStatus">Sends the waiting line for a scene to the server ("" once nobody is missing).</param>
@@ -81,12 +88,12 @@ internal sealed class StartGate {
         _entry = entry;
         _fsm = fsm;
         _battle = battle;
-        _states = new HashSet<string>((entry.Start.State ?? "").Split('|'));
-        _events = new HashSet<string>((entry.Start.Event ?? "").Split('|'));
+        _refights = HoldsRefights();
         _area = Presence.AreaColliders(entry);
         _scene = entry.Scene;
         _shutOnward = false;
         _loadHeld = false;
+        _followed = false;
         Loaded.Restart();
         Armed = this;
         Unarmed = null;
@@ -103,13 +110,13 @@ internal sealed class StartGate {
         if (_entry == null || _entry.Scene != scene || _entry.Flag != flag) return;
         if (LocalOutside()) return;
 
+        _followed = true;
         if (_battle != null) {
             _followedBattle = _battle;
             _followedScene = scene;
             _battle.StartBattle();
         } else {
-            if (_fsm != null && _states.Contains(_fsm.ActiveStateName) &&
-                (_entry.Start.Event ?? "").Split('|')[0] is { Length: > 0 } start) {
+            if (_fsm != null && _entry.WaitingIn(_fsm.ActiveStateName, _refights)?.FirstEvent is { } start) {
                 _fsm.SendEvent(start);
             }
 
@@ -124,6 +131,23 @@ internal sealed class StartGate {
         }
 
         Debug.Log($"[BossRule] The fight with {_entry?.Boss ?? flag} is on in the scene host's game: this arena follows");
+    }
+
+    /// <summary>
+    /// (coop, 0.5 enemies B) The fight's held start went in another player's game, which is not the scene host (Grand
+    /// Mother Silk's challenge pressed there): this game, the scene host, starts it too. Its own start FSM is sent its
+    /// start event if it waits for it (the hold lets it through, as everyone is in: the boss starts here, where it
+    /// runs); else the fight is started all the same, so the boss is scaled and the server hears of it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    public void FollowOtherStart(string scene, string flag) {
+        if (_entry == null || _entry.Scene != scene || _entry.Flag != flag) return;
+        Debug.Log($"[BossRule] The fight with {_entry.Boss} ({flag}) started in another player's game: it starts here");
+        if (_fsm != null && _entry.WaitingIn(_fsm.ActiveStateName, _refights)?.FirstEvent is { } start) {
+            _fsm.SendEvent(start);
+        }
+
+        if (_entry != null) Started();
     }
 
     /// <summary>
@@ -304,6 +328,14 @@ internal sealed class StartGate {
     }
 
     /// <summary>
+    /// (0.5 enemies B) The catalog's refights are held as its start is (BossEntry.Refights): a fight after a death to the
+    /// boss starts from another state of its start FSM, which BossRule let through at once, unscaled (NOTES 744). Not
+    /// inlined: the boss sweep's rematch twin skips it (a skipped bool method returns false).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool HoldsRefights() => true;
+
+    /// <summary>
     /// The fight's start waits for every game in the arena to have the boss. Not inlined: boss_ready's twin skips it.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -331,8 +363,13 @@ internal sealed class StartGate {
         var presence = Presence.Collect(entry, _client, _area);
         Debug.Log($"[BossRule] The fight with {entry.Boss} ({entry.Flag}) starts");
         Disarm();
-        // The other games only let their own arena go; the boss and the server follow the scene host's game
-        if (!_client.IsSceneHost) return;
+        // The other games only let their own arena go; the boss and the server follow the scene host's game, which a
+        // start that went here first is told of (Grand Mother Silk's challenge, pressed by the player whose game does
+        // not run her)
+        if (!_client.IsSceneHost) {
+            if (WaitRule.TellsSceneHost(false, _followed)) TellSceneHost?.Invoke(entry.Scene, entry.Flag);
+            return;
+        }
 
         ScaleBoss(entry, presence.Count(p => p.InArea));
         _fightStarted(entry, presence.Where(p => p.InArea && p.Id != Presence.LocalId).Select(p => p.Id).ToArray(),
@@ -427,7 +464,8 @@ internal sealed class StartGate {
             }
 
             if (start.Kind == "battleScene" || fsm == null || fsmEvent == null || start.Fsm != fsm.Name ||
-                fsm.Owner is not PlayMakerFSM owner || !start.StartsOn(fsm.ActiveStateName, fsmEvent.Name) ||
+                fsm.Owner is not PlayMakerFSM owner ||
+                !entry.Holds(fsm.ActiveStateName, fsmEvent.Name, entry.Refights is { Count: > 0 } && HoldsRefights()) ||
                 !SceneObjects.Is(owner.gameObject, start.Object!)) {
                 continue;
             }
@@ -445,7 +483,7 @@ internal sealed class StartGate {
     public static bool ProcessEventPrefix(Fsm __instance, FsmEvent fsmEvent) {
         var gate = Armed ?? (Unarmed == null ? null : ArmOnStart(__instance, fsmEvent, null));
         if (gate?._fsm == null || fsmEvent == null || __instance != gate._fsm.Fsm) return true;
-        if (!gate._states.Contains(__instance.ActiveStateName) || !gate._events.Contains(fsmEvent.Name)) return true;
+        if (!gate._entry!.Holds(__instance.ActiveStateName, fsmEvent.Name, gate._refights)) return true;
 
         if (gate.MayStart()) {
             gate.Started();

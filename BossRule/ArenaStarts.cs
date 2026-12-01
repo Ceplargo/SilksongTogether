@@ -33,7 +33,7 @@ internal static class ArenaStarts {
     /// </summary>
     public static bool StartBattlePrefix(BattleScene __instance) {
         if (!InSession() || StartGate.BattleCompleted(__instance)) return true;
-        var room = __instance.gameObject.scene.name;
+        var room = ArenaStart.RoomOf(__instance.gameObject.scene.name, GameManager.SilentInstance?.sceneName);
         if (ArenaWins.CatalogRoom?.Invoke(room) != false || !Begun.Contains(__instance.GetInstanceID())) return true;
         Debug.Log($"[BossRule] Arena {__instance.name} in {room} began here already: not started again");
         return false;
@@ -52,7 +52,7 @@ internal static class ArenaStarts {
     /// </summary>
     public static void StartBattlePostfix(BattleScene __instance, bool __runOriginal) {
         if (!__runOriginal || !InSession()) return;
-        var room = __instance.gameObject.scene.name;
+        var room = ArenaStart.RoomOf(__instance.gameObject.scene.name, GameManager.SilentInstance?.sceneName);
         if (ArenaWins.CatalogRoom?.Invoke(room) != false || StartGate.BattleCompleted(__instance)) return;
         var path = PathOf(__instance.transform);
         Begun.Add(__instance.GetInstanceID());
@@ -65,7 +65,7 @@ internal static class ArenaStarts {
     public static void Received(string room, string path) {
         var here = GameManager.SilentInstance?.sceneName;
         foreach (var battle in Object.FindObjectsByType<BattleScene>(FindObjectsSortMode.None)) {
-            if (PathOf(battle.transform) != path || battle.gameObject.scene.name != room) continue;
+            if (PathOf(battle.transform) != path || ArenaStart.RoomOf(battle.gameObject.scene.name, here) != room) continue;
             var started = StartGate.BattleStarted(battle);
             var follows = ArenaStart.Follows(here == room, ArenaWins.CatalogRoom?.Invoke(room) != false, started,
                 StartGate.BattleCompleted(battle));

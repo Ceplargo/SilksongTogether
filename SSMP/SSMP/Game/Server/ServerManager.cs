@@ -1125,6 +1125,13 @@ internal abstract class ServerManager : IServerManager {
                         if (EntityParenting.IsOldChildAnimation(incoming.ReadUInt(), incoming.ReadUShort(),
                                 previous.ReadUInt(), previous.ReadUShort())) return;
                     }
+                    // (coop, 0.5 enemies A) nor a child-state snapshot (the Coral Judge's shield up through her rest)
+                    if (updateData.Type == EntityComponentType.ChildrenActivation) {
+                        var incoming = new Packet(updateData.Packet.ToArray());
+                        var previous = new Packet(existingData.Packet.ToArray());
+                        if (ChildActivation.IsOld(incoming.ReadUInt(), incoming.ReadUShort(),
+                                previous.ReadUInt(), previous.ReadUShort())) return;
+                    }
                     existingData.Packet = new Packet(updateData.Packet.ToArray());
                     existingData.SenderId = updateData.SenderId;
                 }

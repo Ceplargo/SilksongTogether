@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using GlobalEnums;
 using SSMP.Util;
 using HutongGames.PlayMaker.Actions;
@@ -67,8 +68,32 @@ internal class SaveChanges {
             Logger.Info($"(coop) Arrived {name}: own {own}, arrived {arrived}; silkMax {pd?.silkMax}, silkSpoolParts {pd?.silkSpoolParts}, IsSilkSpoolBroken {pd?.IsSilkSpoolBroken}");
             _arrivals.Add(name, own, arrived, joining);
         }
+
+        // (coop, 0.5 world B) a pickup another player took, kept by a PlayerData bool (Slab_16b's Broodmother Eye,
+        // broodMotherEyeCollected), goes here at once, by the game's own check as its room loads; it stayed out in this
+        // game until then, for its player to take again (the story sweep, WORLDB-1 group C, all four orders)
+        if (name != null && arrived is true) HidePickupsKeptBy(name);
         
         var currentScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+    }
+
+    // Null after a game update that renames it: then pickups wait for their room's next load, as before
+    private static readonly FieldInfo? PickupBool =
+        typeof(CollectableItemPickup).GetField("playerDataBool", BindingFlags.NonPublic | BindingFlags.Instance);
+
+    /// <summary>The loaded pickups kept by the PlayerData bool name: each runs SetPlayerDataBool, which puts it away
+    /// (and runs its picked-up events) now that the bool is true.</summary>
+    private static void HidePickupsKeptBy(string name) {
+        if (PickupBool == null) return;
+        try {
+            foreach (var pickup in UnityEngine.Object.FindObjectsByType<CollectableItemPickup>(FindObjectsSortMode.None)) {
+                if ((string?) PickupBool.GetValue(pickup) != name) continue;
+                Logger.Info($"(coop) A pickup another player took goes here too: {pickup.name} ({name})");
+                pickup.SetPlayerDataBool(name);
+            }
+        } catch (Exception e) {
+            Logger.Warn($"Could not put away the pickups of {name}: {e.GetBaseException().Message}");
+        }
     }
 
     /// <summary>

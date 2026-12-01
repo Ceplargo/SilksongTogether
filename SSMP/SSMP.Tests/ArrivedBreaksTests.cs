@@ -66,6 +66,20 @@ public class ArrivedBreaksTests {
     public void A_twig_wall_mid_hit_is_left() =>
         Assert.Null(Of("Shellwood Twig Wall (2)", true, false, ["FINISHED"]));
 
+    // (0.5, 5c B) Peak_04c's One Way Wall Crystal (Control): Idle takes DAMAGE only, and Check tests this game's own
+    // hero range (else CANCEL); the friend broke it at lag 50 with one copied hit lost, the host's stayed standing
+    [Fact]
+    public void An_arrived_break_breaks_an_idle_crystal_wall() =>
+        Assert.Equal(new ArrivedBreak(null, "Break"), Of("One Way Wall Crystal", true, false, ["DAMAGE"]));
+
+    [Fact]
+    public void A_crystal_wall_mid_hit_is_left() =>
+        Assert.Null(Of("One Way Wall Crystal", true, false, ["FINISHED"]));
+
+    [Fact]
+    public void Another_objects_damage_is_left() =>
+        Assert.Null(Of("Some Lamp", true, false, ["DAMAGE"]));
+
     [Fact]
     public void Another_objects_destroy_is_left() =>
         Assert.Null(Of("Some Lamp", true, false, ["NAIL HIT", "DESTROY"]));

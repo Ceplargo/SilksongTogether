@@ -40,6 +40,19 @@ public class PreMadeIdsTests {
         Assert.DoesNotContain(extra, before);
     }
 
+    // (0.5) Song_27's Song Automaton Fly: SetZRandom gave the host z 0.007912698, the friend 0.007332704
+    // (local/5aA-find-song27fly-2.log); both games' ids must be the same
+    [Fact]
+    public void A_random_z_object_gets_one_id_in_both_games() {
+        (string, float, float, float)[] Fly(float z) =>
+            [("Song Automaton Fly", 120.4f, 31.2f, PreMadeIds.KeyZ(z, true))];
+        Assert.Equal(PreMadeIds.Hash("Song_27", Fly(0.007912698f)), PreMadeIds.Hash("Song_27", Fly(0.007332704f)));
+    }
+
+    // a placed z (no SetZRandom) is still hashed as it is
+    [Fact]
+    public void A_placed_z_is_hashed_as_it_is() => Assert.Equal(0.01f, PreMadeIds.KeyZ(0.01f, false));
+
     // a scene object (no maker) keeps the id the old hash gave it (pinned from that hash)
     [Fact]
     public void A_scene_objects_id_is_unchanged() {

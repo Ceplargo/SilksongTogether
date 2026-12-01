@@ -26,4 +26,20 @@ internal static class SpecialDeath {
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool FollowsNativeDeath() => true;
+
+    /// <summary>(coop, 0.5 enemies B) The kinds whose scripted death hides them and whose own FSM brings them back: the
+    /// Peaks Drifter (Driftlin), whose Die sets it dead and puts it at y 500, and whose Respawn, Fly In and Land bring it
+    /// back 2.5 s later. Its copy keeps the scene host's special death, so it lives on and follows the scene host's hide
+    /// and return (its health, boxes, renderer and place); marked dead at the death's send, it died the regular way and
+    /// was removed for good, and after one kill the drifter hurt and could be hit in the scene host's game alone (PEAK's
+    /// E2, probe_drifter_respawn). (0.5 enemies A, 5c A) The Swamp Mosquito (SwampSquit) too: its Control's Die marks
+    /// it dead, and Pick New Node, Respawn Antic and Respawn bring it back about 5 s later. After a hazard kill (a spike,
+    /// a Bounce Pod's blast) the scene host's mosquito flew and hurt again while the friend's copy was gone for good
+    /// (Shadow_19's Swamp Mosquito (3), "no copy in 5" of 10).</summary>
+    internal static bool KindRespawns(EntityType type) => (type is EntityType.Driftlin or EntityType.SwampSquit) && CopiesRespawns();
+
+    /// <summary>Not inlined: its check's twin skips it, which gives false (the drifter's copy dies the regular way).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool CopiesRespawns() => true;
 }

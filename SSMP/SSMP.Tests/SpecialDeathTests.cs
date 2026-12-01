@@ -28,6 +28,25 @@ public class SpecialDeathTests {
     [Fact]
     public void The_crypt_worm_follows_its_scripted_death() => Assert.True(SpecialDeath.KindFollows(EntityType.Gromling));
 
+    // (0.5 enemies B, PEAK E2) The Peaks Drifter's Die marks it dead, hides it and its own Respawn brings it back: its
+    // copy keeps the special death, or it was removed for good at the first kill
+    [Fact]
+    public void A_drifters_copy_keeps_its_special_death_and_lives_on() {
+        Assert.True(SpecialDeath.KindRespawns(EntityType.Driftlin));
+        Assert.False(SpecialDeath.KindRespawns(EntityType.Widow));
+        Assert.False(SpecialDeath.KindRespawns(EntityType.WoodWasp));
+        Assert.False(SpecialDeath.UsesRegularPath(true, true, false, SpecialDeath.KindRespawns(EntityType.Driftlin)));
+        Assert.True(SpecialDeath.UsesRegularPath(true, true, true, SpecialDeath.KindRespawns(EntityType.Driftlin)));
+    }
+
+    // (0.5 enemies A, 5c A) The Swamp Mosquito's Control brings it back after its Die: its copy keeps the special
+    // death, or a hazard kill removed it for good while the scene host's flew again (Shadow_19)
+    [Fact]
+    public void A_swamp_mosquitos_copy_keeps_its_special_death_and_lives_on() {
+        Assert.True(SpecialDeath.KindRespawns(EntityType.SwampSquit));
+        Assert.False(SpecialDeath.UsesRegularPath(true, true, false, SpecialDeath.KindRespawns(EntityType.SwampSquit)));
+    }
+
     [Fact]
     public void The_wasp_still_follows_and_others_do_not() {
         Assert.True(SpecialDeath.KindFollows(EntityType.WoodWasp));

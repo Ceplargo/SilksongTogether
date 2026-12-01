@@ -38,6 +38,47 @@ public class TakeoverStatesTests {
     [InlineData("get node")]
     public void A_mosquitos_other_states_do_not(string state) => Assert.False(TakeoverStates.InitsLikeDeparents(state));
 
+    // (0.5) Cog_08's Song Automaton Fly Spike: Control's Init waits a frame, then Deparent sets its Patrol and Start Point
+    // free; taken over without it, it stood still or flew at its own child
+    [Fact]
+    public void A_fly_spikes_control_deparent_runs_with_the_init_states() =>
+        Assert.True(TakeoverStates.InitsLikeDeparents("deparent", "Control", "Song Automaton Fly Spike"));
+
+    // the other Deparents stay as they were: the Handmaiden's Silk Suck, the Fly Spike BG, Cradle_03's hands; and the Fly
+    // Spike's other states run as the host's game sends them
+    [Theory]
+    [InlineData("deparent", "Silk Suck", "Song Handmaiden")]
+    [InlineData("deparent", "Control", "Song Automaton Fly Spike BG")]
+    [InlineData("deparent", "Hand Control", "Hand L")]
+    [InlineData("pick destination", "Control", "Song Automaton Fly Spike")]
+    [InlineData("start", "Control", "Song Automaton Fly Spike")]
+    public void Other_deparents_and_the_fly_spikes_other_states_do_not(string state, string fsm, string entity) =>
+        Assert.False(TakeoverStates.InitsLikeDeparents(state, fsm, entity));
+
+    // (0.5) Cog_08's Fly Spike (6), taken over in To Patrol V with no Destination (a GameObject variable the takeover
+    // does not carry): set as its Pick Destination would, from Returning
+    [Theory]
+    [InlineData(true, "Start Point")]
+    [InlineData(false, "Patrol Point")]
+    public void A_fly_spikes_destination_comes_from_returning(bool returning, string from) =>
+        Assert.Equal(from, TakeoverStates.DestinationFrom("Control", "Song Automaton Fly Spike", returning));
+
+    // no other enemy's or FSM's
+    [Theory]
+    [InlineData("Control", "Song Automaton Fly Spike BG")]
+    [InlineData("Silk Suck", "Song Automaton Fly Spike")]
+    [InlineData("Control", "Swamp Mosquito Skinny")]
+    public void No_other_destination_is_set(string fsm, string entity) =>
+        Assert.Null(TakeoverStates.DestinationFrom(fsm, entity, true));
+
+    // a copy's and a numbered object's name both read as the kind
+    [Theory]
+    [InlineData("Song Automaton Fly Spike (6)(Clone)")]
+    [InlineData("Song Automaton Fly Spike (8)")]
+    [InlineData("Song Automaton Fly Spike")]
+    public void Base_name_drops_the_clone_and_the_number(string name) =>
+        Assert.Equal("Song Automaton Fly Spike", TakeoverStates.BaseName(name));
+
     // a clip the copy still plays, in a state that does not wait on its events: on from the copy's frame
     [Fact]
     public void A_clip_the_copy_still_plays_goes_on_from_the_copys_frame() =>

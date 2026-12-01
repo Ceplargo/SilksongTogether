@@ -139,7 +139,7 @@ internal class EntityProcessor {
                 return;
             }
         } else if (UseStableSceneId) {
-            id = GetStableSceneId(gameObject);
+            id = GetStableSceneId(gameObject, foundEntry.Type);
 
             if (_entities.TryGetValue(id, out var existingEntity)) {
                 if (existingEntity.Object.Host != gameObject) {
@@ -232,6 +232,8 @@ internal class EntityProcessor {
                 // Since this is a late load it needs to be initialized as host if we are the scene host
                 entity.InitializeHost();
             } else {
+                // (coop, 0.5 enemies B) a wave enemy held running learns its scene host, or its original runs on here
+                if (NativeStartup.LateClientKnowsHost(entity.KeepsStartupRunning)) entity.InitializeClient();
                 // Since this is a late load we need to update the 'active' state of the entity
                 entity.UpdateIsActive(true);
             }
@@ -241,14 +243,15 @@ internal class EntityProcessor {
     /// <summary>
     /// Creates the same ID for a static scene object even when another client has a different set or discovery order.
     /// </summary>
-    private static ushort GetStableSceneId(GameObject gameObject) {
+    private static ushort GetStableSceneId(GameObject gameObject, EntityType type) {
         var hierarchy = new Stack<Transform>();
 
         for (var current = gameObject.transform; current != null; current = current.parent) {
             hierarchy.Push(current);
         }
 
-        if (gameObject.GetComponent<FlockFlyer>() != null && FlockCopies.TracksFlockCopies()) {
+        // (coop, 0.5 enemies B) the First Sinner's pins by their names, not where physics left them (NamedIds)
+        if (gameObject.GetComponent<FlockFlyer>() != null && FlockCopies.TracksFlockCopies() || NamedIds.Hashes(type)) {
             return FlockCopies.Id(gameObject.scene.name, hierarchy.Select(t => (t.name, t.GetSiblingIndex())));
         }
 
@@ -260,7 +263,8 @@ internal class EntityProcessor {
             var chain = new List<(string Name, float X, float Y, float Z)>();
             for (var current = leaf; current != null; current = current.parent) {
                 var position = current.localPosition;
-                chain.Insert(0, (current.name, position.x, position.y, position.z));
+                chain.Insert(0, (current.name, position.x, position.y,
+                    PreMadeIds.KeyZ(position.z, current.GetComponent<SetZRandom>() != null)));
             }
 
             return chain;
@@ -278,17 +282,25 @@ internal class EntityProcessor {
         }
     }
 
-    // (coop) each object made by a PreInstantiateGameObject, by the object that made it; read once a frame
+    // (coop) each object made by a PreInstantiateGameObject, by the object that made it; read once a frame and scene
     private static Dictionary<GameObject, Transform> _makers = new();
     private static int _makersFrame = -1;
+    private static UnityEngine.SceneManagement.Scene _makersScene;
 
     /// <summary>(coop) The scene object whose PreInstantiateGameObject made this root object on Awake, or null.</summary>
     private static Transform MakerOf(GameObject gameObject) {
         if (gameObject.transform.parent != null) return null;
-        if (_makersFrame != Time.frameCount) {
+        if (_makersFrame != Time.frameCount || _makersScene != gameObject.scene) {
             _makersFrame = Time.frameCount;
+            _makersScene = gameObject.scene;
             _makers = new Dictionary<GameObject, Transform>();
-            foreach (var pre in UnityEngine.Object.FindObjectsByType<PreInstantiateGameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+            // (coop, 0.5) the room's own makers (a corpse's is under its enemy): a look through every loaded object,
+            // hidden ones too, grew each room's registration with the game's GlobalPool (load_scan; SceneScan)
+            // shortcut: a maker outside its made object's scene is missed; look through every scene if one ever is
+            var makers = SceneScan.SceneOnly() && gameObject.scene.isLoaded
+                ? gameObject.scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<PreInstantiateGameObject>(true))
+                : UnityEngine.Object.FindObjectsByType<PreInstantiateGameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var pre in makers) {
                 if (pre.InstantiatedGameObject) _makers[pre.InstantiatedGameObject] = pre.transform;
             }
         }

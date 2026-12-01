@@ -21,6 +21,20 @@ internal static class ArenaWave {
         : !started ? kicked < 0 ? WaveStep.Start : WaveStep.None
         : kicked < hostWave ? WaveStep.Wave : WaveStep.None;
 
+    /// <summary>
+    /// (0.5 enemies A, 5c A) Whether ArenaWaves follows a room's arenas: every ordinary room's, and a room the boss
+    /// catalog lists too while followsCatalog (the twin's switch). The Swamp Shaman's Shadow_18 is a catalog room: the
+    /// friend's arena counted its own enemies and stopped at its third wave of six, so its Wave 5 trap swings and the
+    /// boss's own wave never started there (probe_swing_trap).
+    /// </summary>
+    public static bool Followed(bool catalog, bool followsCatalog) => !catalog || followsCatalog;
+
+    /// <summary>
+    /// In a catalog room a following game takes only Wave steps: its arena's start stays BossRule's StartGate's (the
+    /// fight's hold until everyone is in) and its end EndFollowed's (the scene host's win).
+    /// </summary>
+    public static WaveStep InRoom(bool catalog, WaveStep step) => catalog && step == WaveStep.Start ? WaveStep.None : step;
+
     /// <summary>A wave message's text: the arena's path and the wave.</summary>
     public static string Message(string path, int wave) => $"{path}|{wave}";
 

@@ -16,6 +16,12 @@ internal record BossStart(string Kind, string? Object, string? Fsm, string? Stat
     /// </summary>
     public bool StartsOn(string state, string fsmEvent) => Has(State, state) && Has(Event, fsmEvent);
 
+    /// <summary>Whether its FSM waits for this start in that state (one of <c>State</c>'s parts).</summary>
+    public bool WaitsIn(string state) => Has(State, state);
+
+    /// <summary>The first of its events: what a game that follows the scene host's start sends (StartGate.FollowStart).</summary>
+    public string? FirstEvent => (Event ?? "").Split('|')[0] is { Length: > 0 } first ? first : null;
+
     /// <summary>
     /// Whether a '|'-separated list holds the item as one of its parts, without allocating: StartGate.ArmOnStart asks
     /// for every FSM event until a gate is armed in a boss room.
@@ -72,7 +78,10 @@ internal record BossFollow(string State, string From, IReadOnlyList<string> Echo
 /// <c>BodyHp</c> for a body with its own) and its phase thresholds; <c>Onward</c>: what of its room its own start shuts and
 /// a held fight shuts too, each with the doors it is onward from (StartGate.ShutsOnward); <c>Release</c>: its start leaves
 /// the hero held until the boss's own FSM gives it back, so a game that does not run it gives its hero back once the fight
-/// is on (StartGate.Release).
+/// is on (StartGate.Release); <c>Refights</c>: (0.5 enemies B) other states of its start FSM from which its fight starts,
+/// each with its event, on the start's FSM: a fight after a death to the boss comes there by its saved encounter (the Ant
+/// Trapper's Idle waits for her Start Range's ENTER, not for her first fight's bench break), and BossRule held none of
+/// them, so the retry started at once, with the other players not in and at one player's health (NOTES 744).
 /// </summary>
 internal record BossEntry(
     string Flag,
@@ -88,12 +97,35 @@ internal record BossEntry(
     BossFollow? Follow = null,
     IReadOnlyList<BossOnward>? Onward = null,
     BossEnd? End = null,
-    bool Release = false
+    bool Release = false,
+    IReadOnlyList<BossStart>? Refights = null
 ) {
     /// <summary>
     /// A body's base health, which the boss's health settings multiply.
     /// </summary>
     public int BaseHp(string body) => BodyHp != null && BodyHp.TryGetValue(body, out var hp) ? hp : Hp;
+
+    /// <summary>
+    /// Whether BossRule holds this event in that state of the start FSM: the catalog's start, or with refights on one of
+    /// the refights, each with its own event in its own state only. Allocates nothing: StartGate.ArmOnStart asks it for
+    /// every FSM event until a gate is armed in a boss room.
+    /// </summary>
+    public bool Holds(string state, string fsmEvent, bool refights) {
+        if (Start.StartsOn(state, fsmEvent)) return true;
+        if (!refights || Refights == null) return false;
+        for (var i = 0; i < Refights.Count; i++) {
+            if (Refights[i].StartsOn(state, fsmEvent)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The start whose FSM waits in that state (the catalog's, or with refights on a refight), or null: a game that
+    /// follows the scene host's start sends its FSM that start's event (StartGate.FollowStart).
+    /// </summary>
+    public BossStart? WaitingIn(string state, bool refights) =>
+        Start.WaitsIn(state) ? Start : refights ? Refights?.FirstOrDefault(r => r.WaitsIn(state)) : null;
 }
 
 /// <summary>
@@ -157,7 +189,10 @@ internal static class BossCatalog {
                 ? new BossEnd((string) end["object"]!, (string) end["fsm"]!, (string) end["state"]!,
                     ((string) end["from"]!).Split('|'))
                 : null,
-            (bool?) e["release"] ?? false
+            (bool?) e["release"] ?? false,
+            // a refight runs on the start's own FSM: only its state and event are its own
+            (e["refights"] as JArray)?.Select(r => new BossStart((string) start["kind"]!, (string?) start["object"],
+                (string?) start["fsm"], (string?) r["state"], (string?) r["event"])).ToList() ?? new List<BossStart>()
         );
     }
 }

@@ -100,4 +100,45 @@ internal static class PersistentApply {
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool ForBreakable(bool arriving, bool broken, bool live) => arriving && !broken && live;
+
+    /// <summary>
+    /// (coop, 0.5 enemies B) Whether a saved object's change goes to the other games: only one the game itself saves.
+    /// Hang_04's floor tiles (SmashableTile, cracked by the Song Heavy Sentry's slam) have a save condition that is not
+    /// met, so the game alone skips them on leaving the room and they are whole on the next visit; sent, each crack went
+    /// straight into the other game's save, and each game kept only the other's cracks (probe_smash_floor).
+    /// </summary>
+    public static bool SendsChange(bool gameSaves) => gameSaves || !LeavesUnsavedHere();
+
+    /// <summary>Not inlined: the twin skips it, which gives false (every change sent, as before).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool LeavesUnsavedHere() => true;
+
+    /// <summary>
+    /// (coop, 0.5 enemies B) Whether a change held unsent (<see cref="SendsChange"/>) goes out now: its save condition is
+    /// met. Hang_04's floor tiles save once its arena is won (hang04Battle), so the game alone keeps the cracks of a won
+    /// room; held from before the win, each game saved only its own cracks on leaving (smash_floor (13), the Heavy
+    /// Sentry's row).
+    /// </summary>
+    public static bool SendsHeld(bool held, bool gameSaves) => held && gameSaves && SendsHeldOnceSaved();
+
+    /// <summary>Not inlined: the twin skips it, which gives false (a held change never sent, as before).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool SendsHeldOnceSaved() => true;
+
+    /// <summary>(coop, 0.5 enemies B) Not inlined: the per-frame send of a held change; a probe skips it so the room's
+    /// save is the only way out (probe_smash_floor PROBE_FORCE=leave).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool SendsHeldEachFrame() => true;
+
+    /// <summary>
+    /// (coop, 0.5 enemies B) Whether a saved bool the game's own FSM writes straight to the save
+    /// (SetPersistentBoolSaveData) goes to the other games: a synced one. A story clear-out (Library_09's Garmond scene,
+    /// the Song Knight's in Hang_02, Song_02, Song_25, Song_27, Hang_07's grand reeds) writes its room's pilgrims and
+    /// reeds dead that way, which SSMP never saw: each game kept them in its own save only (World A's probe_fsm_saves).
+    /// </summary>
+    public static bool SendsFsmWrite(bool synced) => synced && SendsFsmWrites();
+
+    /// <summary>Not inlined: the twin skips it, which gives false (the write stays in its own game, as before).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool SendsFsmWrites() => true;
 }

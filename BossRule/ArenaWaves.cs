@@ -88,9 +88,11 @@ internal static class ArenaWaves {
     public static void Tick() {
         var room = GameManager.SilentInstance?.sceneName;
         NewRoom(room);
-        if (room == null || ArenaWins.CatalogRoom?.Invoke(room) != false) return;
+        var catalog = ArenaWins.CatalogRoom?.Invoke(room ?? "") != false;
+        // an unset CatalogRoom (no add-on wiring) skips every room, as before (World B's read)
+        if (room == null || ArenaWins.CatalogRoom == null || !ArenaWave.Followed(catalog, FollowsCatalog())) return;
         var sceneHost = ArenaWins.SceneHost?.Invoke() == true;
-        if (ArenaWave.TakesOver(_followed, sceneHost)) {
+        if (!catalog && ArenaWave.TakesOver(_followed, sceneHost)) {  // a catalog room's takeover stays StartGate's
             _followed = false;
             ClearGone();
             _wakeUntil = Time.unscaledTime + WakeS;
@@ -117,7 +119,7 @@ internal static class ArenaWaves {
             if (!battle.isActiveAndEnabled || !HostWave.TryGetValue(path, out var hostWave)) continue;
             var started = StartGate.BattleStarted(battle);
             var kicked = Math.Max(Kicked.TryGetValue(path, out var k) ? k : -1, started ? battle.currentWave : -1);
-            var step = ArenaWave.For(started, StartGate.BattleCompleted(battle), kicked, hostWave);
+            var step = ArenaWave.InRoom(catalog, ArenaWave.For(started, StartGate.BattleCompleted(battle), kicked, hostWave));
             if (step == WaveStep.Start) {
                 Kicked[path] = 0;
                 battle.StartBattle();
@@ -136,6 +138,13 @@ internal static class ArenaWaves {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Follows() => true;
+
+    /// <summary>
+    /// (0.5 enemies A, 5c A) The switch the twin turns off: a catalog room's arenas are not followed, as before (the
+    /// friend's Swamp Shaman arena stops at its third wave).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool FollowsCatalog() => true;
 
     /// <summary>
     /// The forced twin's switch (Ant_05b's lead rejoin): off, an arena taken over keeps the originals of the enemies the
@@ -222,13 +231,15 @@ internal static class ArenaWaves {
 
     private static bool Following(BattleScene battle) {
         var room = GameManager.SilentInstance?.sceneName;
-        return room != null && ArenaWins.NotSceneHost?.Invoke() == true && ArenaWins.CatalogRoom?.Invoke(room) == false &&
+        return room != null && ArenaWins.NotSceneHost?.Invoke() == true && ArenaWins.CatalogRoom != null &&
+               ArenaWave.Followed(ArenaWins.CatalogRoom?.Invoke(room) != false, FollowsCatalog()) &&
                Follows() && HostWave.ContainsKey(PathOf(battle.transform));
     }
 
     private static void SendWave(BattleScene battle, int wave) {
         var room = GameManager.SilentInstance?.sceneName;
-        if (room == null || ArenaWins.SceneHost?.Invoke() != true || ArenaWins.CatalogRoom?.Invoke(room) != false) return;
+        if (room == null || ArenaWins.SceneHost?.Invoke() != true || ArenaWins.CatalogRoom == null ||
+            !ArenaWave.Followed(ArenaWins.CatalogRoom?.Invoke(room) != false, FollowsCatalog())) return;
         try {
             ArenaWins.Send?.Invoke(room, Prefix + ArenaWave.Message(PathOf(battle.transform), wave));
         } catch (InvalidOperationException e) {

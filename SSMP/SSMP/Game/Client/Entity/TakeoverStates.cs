@@ -62,7 +62,40 @@ internal static class TakeoverStates {
     /// it flew one way, 14 units in 15 s, until it went (Aqueduct_03's Swamp Mosquito Skinny (6), the takeover pass 3 of
     /// 3; probe_takeover_fly). Not inlined: takeover_rooms' twin skips DetachesNodePoints, which gives false.
     /// </summary>
-    public static bool InitsLikeDeparents(string state) => state == "start at node?" && DetachesNodePoints();
+    public static bool InitsLikeDeparents(string state, string fsm = "", string entity = "") =>
+        state == "start at node?" && DetachesNodePoints() || FreesFlySpikePoints(state, fsm, entity);
+
+    /// <summary>
+    /// (coop, 0.5 enemies A) Whether this state of this FSM (entity: its object's base name, BaseName) runs with the
+    /// init states, after "deparents": a Song Automaton Fly Spike's Control waits a frame in Init (NextFrameEvent) and
+    /// goes to Deparent, whose SetParents set its Patrol Point and Start Point free where it stands. The hidden original
+    /// never ran it, so taken over its points were still its children and moved with it: it stood still in To Patrol V
+    /// or flew off at its own child (Cog_08, the Act 2 takeover pass 2 of 2, the host-stays control 2 of 2 passing;
+    /// probe_takeover_fly). The Fly Spike's Control only: the Song Handmaiden's Silk Suck, the Fly Spike BG's Control and
+    /// Cradle_03's hands have a Deparent too. Not inlined: its twin skips TakesOverFlySpikes, which gives false.
+    /// </summary>
+    public static bool FreesFlySpikePoints(string state, string fsm, string entity) => state == "deparent" && fsm == "Control" && entity == "Song Automaton Fly Spike" && TakesOverFlySpikes();
+
+    /// <summary>
+    /// (coop, 0.5 enemies A) The variable a taken-over FSM's Destination is set from when the takeover left it None
+    /// (Entity.MakeHost), or null: a Song Automaton Fly Spike's To Patrol V and To Patrol H fly at Destination every
+    /// frame, which Start and Patrol set (Pick Destination: Start Point when Returning, else Patrol Point). The takeover
+    /// carries no GameObject variable, so one taken over in To Patrol V had none and stood still (Cog_08's Fly Spike
+    /// (6), 2 of 2 with the points freed; probe_takeover_fly). The Fly Spike's Control only.
+    /// </summary>
+    public static string? DestinationFrom(string fsm, string entity, bool returning) =>
+        fsm == "Control" && entity == "Song Automaton Fly Spike" && TakesOverFlySpikes()
+            ? returning ? "Start Point" : "Patrol Point"
+            : null;
+
+    /// <summary>(coop, 0.5 enemies A) The switch of FreesFlySpikePoints and DestinationFrom.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool TakesOverFlySpikes() => true;
+
+    /// <summary>(coop, 0.5 enemies A) An object's name without its copies' "(Clone)" and the room's " (n)" number.
+    /// </summary>
+    public static string BaseName(string name) =>
+        System.Text.RegularExpressions.Regex.Replace(name.Replace("(Clone)", ""), @" \(\d+\)", "").Trim();
 
     /// <summary>(coop, 0.4) The switch of InitsLikeDeparents.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

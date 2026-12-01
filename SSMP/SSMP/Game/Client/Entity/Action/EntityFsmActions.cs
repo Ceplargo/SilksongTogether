@@ -118,6 +118,11 @@ internal static partial class EntityFsmActions {
     private static ILHook? _getRandomChildHook;
 
     /// <summary>
+    /// (coop) ILHook for SpawnRandomObjectsRadialV2.OnEnter: its count and each object's angle error stored.
+    /// </summary>
+    private static ILHook? _spawnRadialHook;
+
+    /// <summary>
     /// ILHook for SpawnBloodTime.OnEnter (NOP emit).
     /// </summary>
     private static ILHook? _spawnBloodTimeNopHook;
@@ -187,6 +192,13 @@ internal static partial class EntityFsmActions {
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
             )!,
             SpawnTold<SpawnObjectFromGlobalPoolOverTime>
+        );
+        _spawnRadialHook = new ILHook(
+            typeof(SpawnRandomObjectsRadialV2).GetMethod(
+                nameof(SpawnRandomObjectsRadialV2.OnEnter),
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+            )!,
+            SpawnRandomObjectsRadialV2OnEnter
         );
         _getRandomChildHook = new ILHook(
             typeof(GetRandomChild).GetMethod(
@@ -301,6 +313,12 @@ internal static partial class EntityFsmActions {
         return PlainSpawns.IsEntity(gameObject.GetInstanceID(), EntityRegistry.TryGetEntry(gameObject, out _));
     }
 
+    /// <summary>(0.5) Whether a fling's object is sent whole, an EntitySpawn the other games build (PlainSpawns).</summary>
+    private static bool IsFlungEntity(GameObject gameObject) => PlainSpawns.FlingSentWhole(
+        IsObjectInRegistry(gameObject),
+        EntityRegistry.TryGetEntry(gameObject, out var entry) && EntitySpawner.CanSpawn(entry.Type)
+    );
+
     /// <summary>
     /// Action types that only read an object into a variable, so the object they name is not acted on.
     /// </summary>
@@ -412,7 +430,7 @@ internal static partial class EntityFsmActions {
                 if (typeof(TObject).GetField(
                         "gameObject", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
                     )?.GetValue(instance) is FsmGameObject fsmGameObject && fsmGameObject.Value != null &&
-                    IsObjectInRegistry(fsmGameObject.Value)) {
+                    IsFlungEntity(fsmGameObject.Value)) {
                     return value;
                 }
 
@@ -426,6 +444,20 @@ internal static partial class EntityFsmActions {
                 return value;
             }
         );
+    }
+
+    /// <summary>
+    /// (coop) IL edit for <see cref="SpawnRandomObjectsRadialV2"/>'s OnEnter: its Random.Range calls' results stored, the
+    /// count (one int) and each object's angle error (one float, in its loop), for the scene host's get.
+    /// </summary>
+    private static void SpawnRandomObjectsRadialV2OnEnter(ILContext il) {
+        try {
+            var c = new ILCursor(il);
+            EmitRandomInterceptInstructions<int, SpawnRandomObjectsRadialV2>(c);
+            EmitRandomInterceptInstructions<float, SpawnRandomObjectsRadialV2>(c);
+        } catch (Exception e) {
+            Logger.Error($"Could not change SpawnRandomObjectsRadialV2#OnEnter IL:\n{e}");
+        }
     }
 
     /// <summary>

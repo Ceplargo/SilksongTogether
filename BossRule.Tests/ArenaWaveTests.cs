@@ -66,4 +66,20 @@ public class ArenaWaveTests {
         Assert.False(ArenaWave.TakesOver(followed: false, sceneHostNow: true));
         Assert.False(ArenaWave.TakesOver(followed: true, sceneHostNow: false));
     }
+
+    // (0.5 enemies A) the Swamp Shaman's Shadow_18: a catalog room's arena is followed too, its waves only
+    [Fact]
+    public void A_catalog_rooms_arena_is_followed() {
+        Assert.True(ArenaWave.Followed(catalog: true, followsCatalog: true));
+        Assert.True(ArenaWave.Followed(catalog: false, followsCatalog: false));
+        Assert.False(ArenaWave.Followed(catalog: true, followsCatalog: false));
+    }
+
+    // its start is the fight's (StartGate's hold), not the follow's
+    [Fact]
+    public void A_catalog_rooms_arena_takes_no_start_from_the_follow() {
+        Assert.Equal(WaveStep.None, ArenaWave.InRoom(true, WaveStep.Start));
+        Assert.Equal(WaveStep.Wave, ArenaWave.InRoom(true, WaveStep.Wave));
+        Assert.Equal(WaveStep.Start, ArenaWave.InRoom(false, WaveStep.Start));
+    }
 }

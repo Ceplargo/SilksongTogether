@@ -13,6 +13,14 @@ internal class ChildrenActivationComponent : EntityComponent {
     private readonly int[] _pairs;
     private byte[]? _lastActive;
 
+    /// <summary>(coop, 0.5 enemies A) The scene host's epoch and count of snapshots sent, and the other game's last
+    /// taken (ChildActivation.IsOld).</summary>
+    private uint _epoch;
+
+    private ushort _sent;
+    private uint _takenEpoch;
+    private int _taken = -1;
+
     public ChildrenActivationComponent(
         NetClient netClient,
         ushort entityId,
@@ -36,6 +44,8 @@ internal class ChildrenActivationComponent : EntityComponent {
 
         _lastActive = active;
         var data = new EntityNetworkData { Type = EntityComponentType.ChildrenActivation };
+        data.Packet.Write(_epoch);
+        data.Packet.Write(++_sent);
         data.Packet.Write((byte) active.Length);
         foreach (var part in active) {
             data.Packet.Write(part);
@@ -47,11 +57,27 @@ internal class ChildrenActivationComponent : EntityComponent {
         _lastActive = null;
     }
 
+    /// <summary>(coop, 0.5 enemies A) A new scene host counts from its own start, under its own epoch.</summary>
+    public override void InitializeHost(uint sceneHostEpoch) {
+        _epoch = sceneHostEpoch;
+        _sent = 0;
+        base.InitializeHost(sceneHostEpoch);
+    }
+
     public override void Update(EntityNetworkData data, bool alreadyInSceneUpdate) {
         if (!IsControlled) {
             return;
         }
 
+        var epoch = data.Packet.ReadUInt();
+        var count = data.Packet.ReadUShort();
+        if (ChildActivation.IsOld(epoch, count, _takenEpoch, _taken)) {
+            ChildActivation.Dropped++;
+            return;  // an older snapshot resent after a newer one
+        }
+
+        _takenEpoch = epoch;
+        _taken = count;
         var active = new byte[data.Packet.ReadByte()];
         for (var i = 0; i < active.Length; i++) {
             active[i] = data.Packet.ReadByte();

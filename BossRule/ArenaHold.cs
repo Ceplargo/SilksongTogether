@@ -56,7 +56,7 @@ internal static class ArenaHold {
     /// </summary>
     public static bool StartBattlePrefix(BattleScene __instance) {
         if (_letting || !_walkingIn || !HoldsArenas() || !InSession() || Client is not { } client) return true;
-        var scene = __instance.gameObject.scene.name;
+        var scene = ArenaStart.RoomOf(__instance.gameObject.scene.name, GameManager.SilentInstance?.sceneName);
         if (ArenaWins.CatalogRoom?.Invoke(scene) != false || StartGate.BattleStarted(__instance) ||
             StartGate.BattleCompleted(__instance)) {
             return true;

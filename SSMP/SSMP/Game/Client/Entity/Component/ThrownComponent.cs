@@ -365,6 +365,12 @@ internal class ThrownComponent : EntityComponent {
     private readonly Dictionary<byte, bool> _stageOut = new();
     private readonly Dictionary<byte, bool> _stageSentOut = new();
 
+    /// <summary>(coop, 0.5 enemies A) Other games: whether each stage object was on after the last frame's follow, and
+    /// when one its own FSM switched off while the host's word had it out ended here (<see cref="StageEnds"/>).</summary>
+    private readonly Dictionary<byte, bool> _stageWasOn = new();
+
+    private readonly Dictionary<byte, float> _stageEndedAt = new();
+
     /// <summary>
     /// (coop) Other games: the stage objects with a rest state this game's follow switched off (WakesResting).
     /// </summary>
@@ -1297,7 +1303,7 @@ internal class ThrownComponent : EntityComponent {
         foreach (var (body, placedAt) in _carried) {
             if (body == null || RunOn.Forgets(placedAt, _lastPlacing)) {
                 _stopped.Add(body!);
-            } else if (RunOn.Stops(Time.fixedTime, placedAt)) {
+            } else if (RunOn.Stops(Time.fixedTime, placedAt, Time.fixedDeltaTime, IntoGround(body))) {
                 body.linearVelocity = Vector2.zero;
                 _stopped.Add(body);
             }
@@ -1372,6 +1378,30 @@ internal class ThrownComponent : EntityComponent {
         return true;
     }
 
+    /// <summary>(coop, 0.5 enemies A) A carried copy's colliders, read each physics step (IntoGround).</summary>
+    private static readonly List<Collider2D> Attached = [];
+
+    /// <summary>
+    /// (coop, 0.5 enemies A) Whether this physics step takes a carried body's box's leading edge into the ground, or it
+    /// is in already: its centre's step missed the wall when the pin's tip was in it (RunOn.Stops).
+    /// </summary>
+    private static bool IntoGround(Rigidbody2D body) {
+        var velocity = body.linearVelocity;
+        if (velocity == Vector2.zero || body.GetAttachedColliders(Attached) == 0) {
+            return false;
+        }
+
+        var box = Attached[0].bounds;
+        for (var i = 1; i < Attached.Count; i++) {
+            box.Encapsulate(Attached[i].bounds);
+        }
+
+        var (x, y) = RunOn.Lead(velocity.x, velocity.y, box.extents.x, box.extents.y);
+        var lead = (Vector2) box.center + new Vector2(x, y);
+        return Physics2D.OverlapPoint(lead, TerrainMask) != null ||
+               Physics2D.Linecast(lead, lead + velocity * Time.fixedDeltaTime, TerrainMask).collider != null;
+    }
+
     /// <summary>
     /// (coop) Whether a solid copy's move would cross the ground: the scene host's places are half a round trip old, and a
     /// falling bomb was predicted on into the floor until the host's bounce arrived (4.6 units down at a 100 ms round
@@ -1410,7 +1440,12 @@ internal class ThrownComponent : EntityComponent {
                 hostOut = false;
             }
 
-            if (shown && gameObject.activeSelf != hostOut) {
+            // (coop, 0.5 enemies A) one that ended here as the host's is ending stays off till the host's word says so
+            var endedAt = _stageEndedAt.TryGetValue(number, out var ended) ? ended : StageEnds.None;
+            var leavesOff = shown && StageEnds.LeavesOff(hostOut, _stageWasOn.TryGetValue(number, out var wasOn) && wasOn,
+                gameObject.activeSelf, ref endedAt, Time.unscaledTime, StageEnds.Grace(lead * 2f, SendInterval));
+            _stageEndedAt[number] = endedAt;
+            if (shown && !leavesOff && gameObject.activeSelf != hostOut) {
                 gameObject.SetActive(hostOut);
                 if (!hostOut && _stage[number].AtRest != null) {
                     _rested.Add(number);
@@ -1424,6 +1459,7 @@ internal class ThrownComponent : EntityComponent {
                 }
             }
 
+            _stageWasOn[number] = gameObject.activeSelf;
             if (!hostOut || !gameObject.activeInHierarchy || !_targets.TryGetValue(number, out var target)) {
                 continue;
             }
@@ -1829,6 +1865,8 @@ internal class ThrownComponent : EntityComponent {
         _endedItself.Clear();
         _stageCopies.Clear();
         _stageOut.Clear();
+        _stageWasOn.Clear();
+        _stageEndedAt.Clear();
     }
 
     /// <summary>

@@ -15,6 +15,17 @@ public class ArenaStartTests {
         Assert.False(ArenaStart.Follows(sameRoom: true, catalogRoom: false, started: false, completed: true));
     }
 
+    // (0.5 World B, 5b) Hang_04's Battle Scene sits in the additive scene Hang_04_boss: its start went to that "room",
+    // where nobody was, and the friend who walked in alone was shut in with no fight to win
+    [Fact]
+    public void An_arena_in_a_rooms_additive_scene_is_in_that_room() {
+        Assert.Equal("Hang_04", ArenaStart.RoomOf("Hang_04_boss", "Hang_04"));
+        Assert.Equal("Hang_04", ArenaStart.RoomOf("Hang_04", "Hang_04"));
+        Assert.Equal("Bone_01", ArenaStart.RoomOf("Bone_01", "Hang_04"));
+        Assert.Equal("Hang_04b", ArenaStart.RoomOf("Hang_04b", "Hang_04"));
+        Assert.Equal("Hang_04_boss", ArenaStart.RoomOf("Hang_04_boss", null));
+    }
+
     [Fact]
     public void A_boss_catalog_arena_or_another_room_does_not_follow() {
         Assert.False(ArenaStart.Follows(sameRoom: true, catalogRoom: true, started: false, completed: false));

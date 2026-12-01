@@ -10,7 +10,7 @@ public class CutsceneCatalogTests {
     [Fact]
     public void The_shipped_catalog_loads_every_cutscene_with_its_room_fsm_and_start() {
         var entries = CutsceneCatalog.Load(Shipped);
-        Assert.Equal(30, entries.Count);  // 28 cutscenes, the Bell Beast's heart's memory part and the Widow's (Memory_Needolin) (0.4 world Task 17; no Fourth Chorus heart: the game has no Memory_Silk_Heart_SongGolem)
+        Assert.Equal(43, entries.Count);  // 28 cutscenes, the Bell Beast's heart's memory part and the Widow's (Memory_Needolin) (0.4 world Task 17; no Fourth Chorus heart: the game has no Memory_Silk_Heart_SongGolem); Act 2's 7 (0.5 world B Task 4); Under_20's Architect crest and Under_18's Clawline shrine (0.5 world B, UNDERSTORE); Act 2's two Silk Hearts and their memories (0.5 world B, 5d)
         Assert.Equal(entries.Count, entries.Select(e => e.Name).Distinct().Count());
         Assert.All(entries, e => Assert.True(e.Scenes.Count > 0 && e.Object != "" && e.Fsm != "" && e.Start.Count > 0, e.Name));
     }
@@ -52,14 +52,15 @@ public class CutsceneCatalogTests {
         Assert.Equal(new[] { "churchkeeper_intro", "greymoor_crash", "widow_intro", "widow_win", "widow_win/memory", "silk_heart_bellbeast",
                 "silk_heart_bellbeast/memory", "shrine_silkspear",
                 "shrine_swift_step", "shrine_silk_charge", "shrine_thread_storm", "shrine_cling_grip", "crest_beast",
-                "crest_wanderer", "crest_reaper", "drifters_cloak", "charge_slash", "needolin_deep_shellwood", "bellway_ride",
-                "caravan_ride" },
+                "crest_wanderer", "crest_reaper", "crest_toolmaster", "shrine_harpoon_dash", "drifters_cloak", "charge_slash", "needolin_deep_shellwood", "bellway_ride",
+                "caravan_ride", "first_sinner_intro", "silk_intro" },
             entries.Where(e => e.Follow).Select(e => e.Name));
         // (0.4 world Task 17) the Bell Beast's heart and its memory: each game's own Silk Heart Memory Return gives
         // its hero back; Shellwood_11b's deep memory (0.4 world Task 17 Step 4): the Flower Queen's own death in each
         // game (her corpse's Heart Death) brings its hero back
         Assert.Equal(new[] { "End", null, "End", null, null, null, null, "Set Finished", "Set Finished", "Set Finished", "Set Finished",
-                "Set Finished", "End 2", "End 2", "End 2", "Talk End 3", "Down To Idle", null, null, null },
+                "Set Finished", "End 2", "End 2", "End 2", "End 2", "Set Finished", "Talk End 3", "Down To Idle", null, null, null, null,
+                "Silk Enter" },
             entries.Where(e => e.Follow).Select(e => e.Release));
         Assert.Null(CutsceneCatalog.Load("""[{"name": "a", "scenes": ["R"], "object": "O", "fsm": "F", "start": ["S"]}]""")[0].Release);
     }
@@ -93,6 +94,36 @@ public class CutsceneCatalogTests {
             """[{"name": "a", "scenes": ["R"], "object": "O", "fsm": "F", "start": ["S"]}]""");
         Assert.False(bare[0].KeepsHero);
         Assert.Empty(bare[0].LeaveAt!);
+    }
+
+    // (0.5 world B Task 4) Act 2's scenes from its rooms' dumps (NOTES 703 and 704): six story, intro and ability
+    // scenes and the tube, a new kind of travel. Listed for the cutscene probe, and followed by no game until the probe
+    // shows them in all four cases, as Act 1's were; each plays only in rooms the act table gives Act 2.
+    // (0.5 enemies B) The First Sinner's intro is followed: unfollowed, the setter's hero stayed held in Shoot Down
+    // whenever the other game ran the room, as there she is a copy of that game's idle First Weaver and never lands;
+    // followed, the game that runs her tells her landing (boss_tells), as the leader's own copy never lands
+    [Fact]
+    public void Act_2s_scenes_are_listed_unfollowed_until_the_probe_has_seen_them() {
+        var act2 = new[] { "citadel_arrival", "song_20_entry", "lace_tower_arrival", "double_jump",
+            "silk_intro", "tube_ride", "silk_heart_lacetower", "silk_heart_wardboss" };
+        var entries = CutsceneCatalog.Load(Shipped);
+        Assert.Equal(act2, entries.Select(e => e.Name).Where(act2.Contains));
+        Assert.All(entries.Where(e => act2.Contains(e.Name) && e.Name != "silk_intro"), e => Assert.False(e.Follow, e.Name));
+        // (0.5 enemies B) Silk's intro is followed too, for her First Sinner's reason: its Silk Enter sends BEGIN to
+        // Silk Boss, off in a game that does not run her, and her Begin gives the hero back; a game that does not run
+        // her gives its hero back at Silk Enter (Release)
+        var silk = entries.Single(e => e.Name == "silk_intro");
+        Assert.True(silk.Follow);
+        Assert.Equal("Silk Enter", silk.Release);
+        var sinner = entries.Single(e => e.Name == "first_sinner_intro");
+        Assert.True(sinner.Follow);
+        // her landing is the game that runs her's to tell (CutsceneRun); her roar in each game gives its hero back
+        Assert.Equal(new[] { "Intro Land" }, sinner.BossTells);
+        Assert.Empty(entries.Single(e => e.Name == "shrine_silkspear").BossTells!);
+        Assert.Equal(new[] { "door_cutsceneEndLaceTower", "Boss Scene/Silk Heart" },
+            CutsceneCatalog.InRoom(entries, "Song_Tower_01").Select(e => e.Object));
+        Assert.Equal(new[] { "Arborium_Tube", "Bellway_City", "Song_01b", "Song_Enclave_Tube", "Tube_Hub", "Under_22" },
+            entries.Single(e => e.Name == "tube_ride").Scenes);
     }
 
     [Fact]
