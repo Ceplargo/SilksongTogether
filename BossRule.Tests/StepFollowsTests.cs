@@ -1,0 +1,119 @@
+using BossRule;
+using Xunit;
+
+namespace BossRule.Tests;
+
+// 0.5 World B, UNDERSTORE: the grind platforms (Under_03b, Under_06, Under_14) each pick one of three sprites at random,
+// with a random flip, as they drop, and drop on their own clock or on their room controller's (Under_06's by where its
+// own hero stands); Under_06's junk chutes flow on that controller's START and STOP. The walk pass read their damage
+// boxes missing in one game and extra in the other in 8 to 39 of 15 to 42 samples. A game that is not its room's scene
+// host leaves those steps to the scene host's words.
+public class StepFollowsTests {
+    [Fact]
+    public void The_grind_platforms_and_junk_chutes_are_followed_and_nothing_else() {
+        Assert.NotEqual(-1, StepFollows.KindOf("Understore Grind Plat", "Control"));
+        Assert.NotEqual(-1, StepFollows.KindOf("Understore Grind Plat (3)", "Control"));
+        Assert.NotEqual(-1, StepFollows.KindOf("junk_chute_ manual (1)", "Control"));
+        Assert.NotEqual(-1, StepFollows.KindOf("junk_chute_ manual L", "Control"));
+        Assert.Equal(-1, StepFollows.KindOf("Grind Plat Control New", "Control"));
+        Assert.Equal(-1, StepFollows.KindOf("Understore Grind Plat", "Shift Hero"));
+        Assert.Equal(-1, StepFollows.KindOf("steam_vent", "Control"));
+        Assert.NotEqual(-1, StepFollows.KindOf("Zap Worm Lightning A", "Control"));
+        Assert.NotEqual(-1, StepFollows.KindOf("Zap Worm Lightning B", "Control"));
+        Assert.Equal(-1, StepFollows.KindOf("Zap Worm Lightning A", "hornet_multi_wounder"));
+    }
+
+    [Fact]
+    public void A_following_game_leaves_only_the_steps_own_events_to_the_scene_host() {
+        var plat = StepFollows.KindOf("Understore Grind Plat (1)", "Control");
+        var chute = StepFollows.KindOf("junk_chute_ manual", "Control");
+        Assert.True(StepFollows.Blocks(plat, "DROP"));
+        Assert.True(StepFollows.Blocks(plat, "DROP SELF"));
+        Assert.False(StepFollows.Blocks(plat, "FINISHED"));
+        Assert.False(StepFollows.Blocks(plat, "LAND"));
+        Assert.True(StepFollows.Blocks(chute, "START"));
+        Assert.True(StepFollows.Blocks(chute, "STOP"));
+        Assert.False(StepFollows.Blocks(chute, "DROP"));
+        Assert.False(StepFollows.Blocks(-1, "DROP"));
+    }
+
+    [Fact]
+    public void A_platform_is_told_once_its_sprite_is_picked_and_taken_from_its_pick_a_chute_as_told() {
+        var plat = StepFollows.KindOf("Understore Grind Plat", "Control");
+        var chute = StepFollows.KindOf("junk_chute_ manual", "Control");
+        Assert.True(StepFollows.Tells(plat, "Antic Grind"));
+        Assert.False(StepFollows.Tells(plat, "Choose Sprite"));  // a one-frame state: a look each frame can miss it
+        Assert.False(StepFollows.Tells(plat, "Drop"));
+        Assert.Equal("Choose Sprite", StepFollows.EnterOf(plat, "Antic Grind"));
+        Assert.True(StepFollows.Tells(chute, "Flow"));
+        Assert.True(StepFollows.Tells(chute, "Pause"));
+        Assert.Equal("Flow", StepFollows.EnterOf(chute, "Flow"));
+        Assert.True(StepFollows.Picks(plat));
+        Assert.False(StepFollows.Picks(chute));
+    }
+
+    [Fact]
+    public void A_word_carries_the_path_the_state_the_pick_and_the_flip() {
+        var word = StepFollows.Word("Grind Plat Control New/Understore Grind Plat (2)", "Antic Grind", "Sprite 3", 1);
+        Assert.True(StepFollows.TryParse(word, out var path, out var state, out var pick, out var flip));
+        Assert.Equal("Grind Plat Control New/Understore Grind Plat (2)", path);
+        Assert.Equal("Antic Grind", state);
+        Assert.Equal("Sprite 3", pick);
+        Assert.Equal(1, flip);
+        Assert.True(StepFollows.TryParse(StepFollows.Word("junk_chute_ manual", "Flow", "", 0), out _, out state, out pick, out _));
+        Assert.Equal("Flow", state);
+        Assert.Equal("", pick);
+        Assert.False(StepFollows.TryParse("no bars", out _, out _, out _, out _));
+        Assert.False(StepFollows.TryParse("a|b|c|not a number", out _, out _, out _, out _));
+    }
+
+    [Fact]
+    public void A_platform_left_waiting_by_a_following_game_starts_again_once_this_game_runs_the_room() {
+        // a following game's DROP SELF was left to the scene host's words; the WaitBool that sends it fires once
+        var plat = StepFollows.KindOf("Understore Grind Plat", "Control");
+        Assert.False(StepFollows.Restarts(plat, sceneHost: false, state: "Drop Pause", secondsIn: 10f));
+        Assert.False(StepFollows.Restarts(plat, sceneHost: true, state: "Drop Pause", secondsIn: 2f));
+        Assert.True(StepFollows.Restarts(plat, sceneHost: true, state: "Drop Pause", secondsIn: 3.5f));
+        Assert.False(StepFollows.Restarts(plat, sceneHost: true, state: "Antic Grind", secondsIn: 10f));
+        Assert.False(StepFollows.Restarts(-1, sceneHost: true, state: "Drop Pause", secondsIn: 10f));
+    }
+
+    // 0.5 World B, 5b: Arborium_07's Zap Worm Lightning (A and B) strike on each game's own clock: Idle waits for that
+    // game's own hero in its Attack Range (ENTER) or its parent's ATTACK, then Antic, Explode (a multi-hit wounder) and
+    // Zap Pause (WaitRandom 0.75 to 1.25 s) back to Antic. The walk read the friend's strikes 0.27 s ahead of the host's.
+    [Fact]
+    public void A_following_game_leaves_the_lightnings_starts_to_the_scene_host_and_keeps_its_strike() {
+        var zap = StepFollows.KindOf("Zap Worm Lightning A", "Control");
+        Assert.True(StepFollows.Blocks(zap, "ENTER", "Idle"));
+        Assert.True(StepFollows.Blocks(zap, "ATTACK", "Idle"));
+        Assert.True(StepFollows.Blocks(zap, "FINISHED", "Zap Pause"));
+        Assert.True(StepFollows.Blocks(zap, "FINISHED", "Start Pause"));
+        Assert.False(StepFollows.Blocks(zap, "FINISHED", "Antic"));    // a told strike runs to its end
+        Assert.False(StepFollows.Blocks(zap, "FINISHED", "Explode"));
+        Assert.False(StepFollows.Blocks(zap, "EXIT", "Zap Pause"));    // its own hero out of range: back to Idle
+        Assert.False(StepFollows.Blocks(zap, "FINISHED", "Init"));
+        Assert.True(StepFollows.Tells(zap, "Antic"));
+        Assert.False(StepFollows.Tells(zap, "Explode"));
+        Assert.Equal("Antic", StepFollows.EnterOf(zap, "Antic"));
+        Assert.False(StepFollows.Picks(zap));
+        // the grind platforms still leave their DROP in any state
+        Assert.True(StepFollows.Blocks(StepFollows.KindOf("Understore Grind Plat", "Control"), "DROP", "Drop Pause"));
+    }
+
+    [Fact]
+    public void A_following_games_hero_in_range_wakes_the_scene_hosts_lightning_from_idle_only() {
+        var zap = StepFollows.KindOf("Zap Worm Lightning B", "Control");
+        Assert.True(StepFollows.Wakes(zap, "Idle", "ENTER"));
+        Assert.True(StepFollows.Wakes(zap, "Idle", "ATTACK"));
+        Assert.False(StepFollows.Wakes(zap, "Zap Pause", "FINISHED"));
+        Assert.False(StepFollows.Wakes(zap, "Idle", "EXIT"));
+        Assert.Equal("ATTACK", StepFollows.WakeEventOf(zap, "Idle"));
+        Assert.Equal("", StepFollows.WakeEventOf(zap, "Antic"));       // one already striking keeps its own time
+        Assert.False(StepFollows.Wakes(StepFollows.KindOf("Understore Grind Plat", "Control"), "Idle", "DROP"));
+        Assert.Equal("", StepFollows.WakeEventOf(-1, "Idle"));
+        // a lightning the scene host left in Zap Pause (it followed before: its FINISHED went) strikes again
+        Assert.True(StepFollows.Restarts(zap, sceneHost: true, state: "Zap Pause", secondsIn: 3.5f));
+        Assert.False(StepFollows.Restarts(zap, sceneHost: true, state: "Zap Pause", secondsIn: 1.3f));
+        Assert.False(StepFollows.Restarts(zap, sceneHost: true, state: "Idle", secondsIn: 10f));
+    }
+}
