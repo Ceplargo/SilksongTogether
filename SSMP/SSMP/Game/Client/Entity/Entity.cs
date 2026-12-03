@@ -212,6 +212,9 @@ internal class Entity {
 
     private int _placeResends = PlaceResend.AfterMs.Length;
 
+    /// <summary>(coop, 0.5.1 enemies A) Whether this entity's "inactive" kept home while leaving was logged.</summary>
+    private bool _leaveMuteLogged;
+
     /// <summary>
     /// The last scale of the entity.
     /// </summary>
@@ -744,6 +747,16 @@ internal class Entity {
             //addedComponentsString += $" {type}";
         }
 
+        // (coop, 0.5.1) Lace's tower body keeps the scene host's body box, which her registry entry does not ask for
+        // (BodyBox.Added): her CrossSlash turns it off, and her copy's stayed on about 1 s
+        if (!_components.ContainsKey(EntityComponentType.BodyBox) && BodyBox.Added(Object.Host.name) &&
+            BodyBox.AddsLaceBox()) {
+            var box = ComponentFactory.InstantiateByType(EntityComponentType.BodyBox, _netClient, Id, Object);
+            if (box != null) {
+                _components[EntityComponentType.BodyBox] = box;
+            }
+        }
+
         // Silksong's entity registry gives no entity the music component, so a boss's music never reached the other
         // players: an enemy whose FSMs change the music gets it (one per room, as the component is a singleton)
         if (!_components.ContainsKey(EntityComponentType.Music) && ChangesMusic(Object.Host)) {
@@ -920,7 +933,8 @@ internal class Entity {
     private void OnUpdate() {
         if (_followedDeath != null) FollowsDeathThenHide();
         if (Object.Host == null) {
-            if (_lastIsActive) {
+            // (coop, 0.5.1 enemies A) not while this game leaves its room (LeaveWindow)
+            if (_lastIsActive && LeaveWindow.SendsInactive()) {
                 // If the host object was active, but now it null (or destroyed in Unity), we can send
                 // to the server that the entity can be regarded as inactive
                 //Logger.Info(
@@ -1019,7 +1033,13 @@ internal class Entity {
         }
 
         var newActive = _hasParent ? Object.Host.activeSelf : Object.Host.activeInHierarchy;
-        if (newActive != _lastIsActive) {
+        // (coop, 0.5.1 enemies A) an "inactive" stays home while this game leaves its room (LeaveWindow)
+        if (newActive != _lastIsActive && !newActive && !LeaveWindow.SendsInactive()) {
+            if (!_leaveMuteLogged) {
+                _leaveMuteLogged = true;
+                Logger.Info($"Entity {Id} ({Type}, '{Object.Host.name}'): inactive kept home while leaving the room");
+            }
+        } else if (newActive != _lastIsActive) {
             _lastIsActive = newActive;
 
             //Logger.Info($"Entity '{Object.Host.name}' changed active: {newActive}");
@@ -1213,7 +1233,7 @@ internal class Entity {
 
         orig(self, clip, clipStartTime, overrideFps);
 
-        if (self != _animator.Host) {
+        if (self != _animator.Host || PlaysNoClip(clip)) {
             return;
         }
 
@@ -1235,6 +1255,15 @@ internal class Entity {
         //Logger.Info($"Entity '{Object.Host.name}' sends animation: {clip.name}, {animationId}, {clip.wrapMode}");
         SendAnimation(animationId, (byte) clip.wrapMode);
     }
+
+    /// <summary>
+    /// (coop, 0.5.1) A clip its library doesn't have: Tk2dPlayAnimation plays null, tk2d plays nothing and the state's
+    /// next actions run. Coral_24's hiding Coral Spike Goomba plays "Fall", which its library lacks, then sets its gravity
+    /// and sends its crust wall BREAK; reading the clip's name here threw and stopped the rest of Fall in the scene host's
+    /// game, so the wall never broke and the goomba stayed in it in every game (the game alone: it falls and walks).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private static bool PlaysNoClip(tk2dSpriteAnimationClip? clip) => clip is null;
 
     /// <summary>
     /// Callback method for when a game object is recycled. Used to prevent client objects from being recycled, which

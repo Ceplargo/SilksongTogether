@@ -38,4 +38,16 @@ internal static class BodyBox {
     /// <summary>The body box is sent. Not inlined: bellbeast_body's twin skips it.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Follows() => true;
+
+    /// <summary>
+    /// (0.5.1) Whether the enemy of this name gets the body box follow though its registry entry asks for none: Lace's
+    /// tower body (Lace Boss2 New), whose CrossSlash turns her root box off 0.06 s into the state in the game that runs
+    /// the room; her copy's box stayed on until its next clip, about 1 s, in every order (probe_lace_box; NOTES 972).
+    /// </summary>
+    public static bool Added(string hostName) => hostName == "Lace Boss2 New";
+
+    /// <summary>(0.5.1) Lace's tower body gets the follow (<see cref="Added"/>). Not inlined: probe_lace_box's twin
+    /// skips it (false), and her copy's box is its own sprite's again.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool AddsLaceBox() => true;
 }

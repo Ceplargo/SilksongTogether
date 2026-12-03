@@ -39,6 +39,18 @@ public class BodyBoxTests {
     public void The_same_box_twice_is_dropped() => Assert.False(BodyBox.Newer(5, 5));
 
     [Fact]
+    public void Laces_tower_body_follows_its_box() =>
+        // her CrossSlash turns her root box off; the copy's stayed on about 1 s (run 2026-12-02_090030-pair3, NOTES 972)
+        Assert.True(BodyBox.Added("Lace Boss2 New"));
+
+    [Fact]
+    public void Only_her_tower_body() {
+        Assert.False(BodyBox.Added("Lace Boss1"));
+        Assert.False(BodyBox.Added("Lost Lace Boss"));
+        Assert.False(BodyBox.Added("Bone Beast"));
+    }
+
+    [Fact]
     public void Numbers_wrap() {
         Assert.True(BodyBox.Newer(65530, 2));
         Assert.False(BodyBox.Newer(2, 65530));

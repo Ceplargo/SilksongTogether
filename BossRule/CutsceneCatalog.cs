@@ -17,12 +17,14 @@ namespace BossRule;
 /// (0.5 enemies B) A state the boss's own move brings (<c>boss_tells</c>: the First Sinner's Intro Land, as she lands) is
 /// told by the game that runs the room's boss, following or not, and followed by every game that has not reached it: in
 /// the others she is SSMP's copy, whose landing their own FSM never sees.
-/// The catalog's other fields (kind, values, how, probe, note) are the tests' and the list's.
+/// (0.5.1 world B) A player's choice (<c>one_choice</c>: Grand Mother Silk's bind or Needolin): the first game to choose
+/// decides for every game, a following game's own presses held (<see cref="CutsceneRun"/>).
+/// The catalog's other fields (kind, values, how, probe, check, note) are the tests' and the list's.
 /// </summary>
 internal record CutsceneEntry(string Name, IReadOnlyList<string> Scenes, string Object, string Fsm,
     IReadOnlyList<string> Start, bool Follow, string? Release = null, IReadOnlyList<string>? Skip = null,
     string? Cancel = null, bool KeepsHero = false, IReadOnlyList<string>? LeaveAt = null, bool OneReward = false,
-    CutsceneEnter? Enter = null, IReadOnlyList<string>? BossTells = null);
+    CutsceneEnter? Enter = null, IReadOnlyList<string>? BossTells = null, bool OneChoice = false);
 
 /// <summary>A memory a game whose cutscene FSM is off enters itself: at the leader's <c>State</c>, that state's own
 /// scene change (the Widow's To Memory Scene: BeginSceneTransition to Memory_Needolin by door_wakeOnGround).</summary>
@@ -55,7 +57,8 @@ internal static class CutsceneCatalog {
             e["leave_at"]?.Select(s => (string) s!).ToList() ?? new List<string>(),
             (bool?) e["one_reward"] ?? false,
             e["enter"] is JObject n ? new CutsceneEnter((string) n["state"]!, (string) n["scene"]!, (string) n["gate"]!) : null,
-            e["boss_tells"]?.Select(s => (string) s!).ToList() ?? new List<string>());
+            e["boss_tells"]?.Select(s => (string) s!).ToList() ?? new List<string>(),
+            (bool?) e["one_choice"] ?? false);
         yield return entry;
         if (e["memory"] is JObject m) {
             yield return new CutsceneEntry(entry.Name + MemoryPart, new List<string> { (string) m["scene"]! },

@@ -362,6 +362,16 @@
    "object": "Start Region|Restart Region"
   },
   "needs": {},
+  "onward": [
+   {"object": "Boss Scene/Gates/Battle Gate Conch (1)", "from": ["left1"]},
+   {"object": "Boss Scene/Gates/Battle Gate Conch (3)", "from": ["left1"]}
+  ],
+  "end": {
+   "object": "Black Thread States Thread Only Variant/Normal World/Boss Scene",
+   "fsm": "Control",
+   "state": "Battle End",
+   "from": "Battle Start|Send Mourn Driller"
+  },
   "hp": 400,
   "phases": []
  },
@@ -379,6 +389,10 @@
    "object": "Battle Scene"
   },
   "needs": {},
+  "onward": [
+   {"object": "Battle Scene/Gates/Battle Gate Conch (2)", "from": ["left1"]},
+   {"object": "Battle Scene/Gates/Battle Gate Conch (4)", "from": ["left1"]}
+  ],
   "hp": 820,
   "phases": [
    {
@@ -808,8 +822,8 @@
  },
  {
   "flag": "defeatedSongChevalierBoss",
-  "scene": "Hang_07",
-  "gate": "right1",
+  "scene": "Hang_17b",
+  "gate": "left1",
   "boss": "Song Knight",
   "start": {
    "kind": "fsm",
@@ -1342,5 +1356,99 @@
     "value": 389
    }
   ]
+ },
+ {
+  "flag": "coopSummonedSaviour",
+  "scene": "Bone_Steel_Servant",
+  "gate": "right1",
+  "boss": "Abyss Mass",
+  "start": {
+   "kind": "fsm",
+   "object": "Steel Servant Scene",
+   "fsm": "Control",
+   "state": "Idle",
+   "event": "ENTER"
+  },
+  "area": {
+   "kind": "trigger",
+   "object": "Start Range"
+  },
+  "needs": {},
+  "hp": 500,
+  "phases": [
+   {
+    "object": "Abyss Mass",
+    "fsm": "Control",
+    "var": "P2 HP",
+    "value": 400
+   },
+   {
+    "object": "Abyss Mass",
+    "fsm": "Control",
+    "var": "P3 HP",
+    "value": 200
+   }
+  ],
+  "beaten": {
+   "quest": "Steel Sentinel Pt2",
+   "battle": "Steel Servant Scene/Battle Scene"
+  }
+ },
+ {
+  "flag": "coopWeaveMossMothers",
+  "scene": "Weave_03",
+  "gate": "right1",
+  "boss": "Mossbone Mother A|Mossbone Mother B",
+  "start": {
+   "kind": "battleScene",
+   "object": "Boss Scene"
+  },
+  "area": {
+   "kind": "trigger",
+   "object": "Boss Scene"
+  },
+  "needs": {},
+  "hp": 350,
+  "phases": [
+   {
+    "object": "Mossbone Mother A",
+    "fsm": "Control",
+    "var": "HP Half",
+    "value": 244
+   },
+   {
+    "object": "Mossbone Mother A",
+    "fsm": "Control",
+    "var": "HP P2",
+    "value": 332
+   },
+   {
+    "object": "Mossbone Mother A",
+    "fsm": "Control",
+    "var": "HP Call Buddy",
+    "value": 314
+   },
+   {
+    "object": "Mossbone Mother B",
+    "fsm": "Control",
+    "var": "HP Half",
+    "value": 244
+   },
+   {
+    "object": "Mossbone Mother B",
+    "fsm": "Control",
+    "var": "HP P2",
+    "value": 332
+   },
+   {
+    "object": "Mossbone Mother B",
+    "fsm": "Control",
+    "var": "HP Call Buddy",
+    "value": 297
+   }
+  ],
+  "beaten": {
+   "saved": "Weave_03/Boss Scene"
+  }
  }
 ]

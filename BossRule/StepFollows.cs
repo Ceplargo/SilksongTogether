@@ -8,7 +8,8 @@ namespace BossRule;
 /// Under_14) drop on their own clock or on their room controller's DROP (Under_06's controller picks its pattern by
 /// where its own hero stands) and pick one of three sprites, each with its own damage box, at random with a random flip;
 /// Under_06's junk chutes flow on that controller's START and STOP; (5b) Arborium_07's lightning strikes on its own
-/// hero's range and a random pause. A game that is not its room's scene host leaves
+/// hero's range and a random pause; (0.5.1) the Coral King's roar spikes (Memory_Coral_Tower): Roar Spikes' Do Spikes
+/// picks one of its Spike Holders at random and sends it SPIKE UP. A game that is not its room's scene host leaves
 /// those events to the scene host's words (<see cref="StepFollow"/>), which name the step, the pick and the flip.
 /// </summary>
 internal static class StepFollows {
@@ -22,14 +23,16 @@ internal static class StepFollows {
     // (object name prefix, its FSM, the events a following game leaves to the scene host, the states those are left in
     // (none: any), the states told, the state a told one is taken from, whether it picks a sprite, the states the scene
     // host's game starts again when left waiting, the state where a following game's left event asks the scene host to
-    // wake its own, and the event that wakes it)
+    // wake its own, the event that wakes it, and whether a told state is told on the event that enters it, not from a
+    // look: a state entered and left in one frame)
     private static readonly (string Name, string Fsm, string[] Events, string[] From, string[] Told, string[] Enter,
-        bool Picks, string[] Restart, string WakeIn, string WakeEvent)[] Kinds = [
+        bool Picks, string[] Restart, string WakeIn, string WakeEvent, bool OnEvent)[] Kinds = [
         // Choose Sprite picks and flips in one frame and goes on to Antic Grind (1 s): told from Antic Grind, taken
         // from Choose Sprite (its SetPosition puts the platform back at its top first)
         ("Understore Grind Plat", "Control", ["DROP", "DROP SELF"], [], ["Antic Grind"], ["Choose Sprite"], true,
-         ["Drop Pause"], "", ""),
-        ("junk_chute_ manual", "Control", ["START", "STOP"], [], ["Flow", "Pause"], ["Flow", "Pause"], false, [], "", ""),
+         ["Drop Pause"], "", "", false),
+        ("junk_chute_ manual", "Control", ["START", "STOP"], [], ["Flow", "Pause"], ["Flow", "Pause"], false, [], "", "",
+         false),
         // (0.5 World B, 5b) Arborium_07's lightning (A, B): Idle waits for its own hero in its Attack Range (ENTER) or
         // its parent's ATTACK, then Antic (a Wait), Explode (the damager, a multi-hit wounder) and Zap Pause (a
         // WaitRandom of 0.75 to 1.25 s) back to Antic while that hero stays in range; each game's strikes ran on its own
@@ -37,7 +40,12 @@ internal static class StepFollows {
         // in range wakes the scene host's (whose own hero may be out of range). The parent (Zap Worm Lightning Control,
         // also "Control") has none of these states and runs as it is
         ("Zap Worm Lightning", "Control", ["ENTER", "ATTACK", "FINISHED"], ["Idle", "Start Pause", "Zap Pause", "Shift"],
-         ["Antic"], ["Antic"], false, ["Zap Pause"], "Idle", "ATTACK"),
+         ["Antic"], ["Antic"], false, ["Zap Pause"], "Idle", "ATTACK", false),
+        // (0.5.1 Enemies B, Task 8) the Coral King's roar spikes: a Spike Holder's Control goes State 1, SPIKE UP, State 2
+        // (SPIKE UP to its Coral Spikes, two AverageShakes) and back to State 1 in that frame. Each game's Roar Spikes
+        // picked its own holder (the final build's boss sweep: Holder 1 on one screen, Holder 3 on the other). A following
+        // game leaves its own pick's SPIKE UP to the scene host's, told as the scene host's holder takes it
+        ("Spike Holder", "Control", ["SPIKE UP"], ["State 1"], ["State 2"], ["State 2"], false, [], "", "", true),
     ];
 
     /// <summary>A following game's word to the scene host, in a word's state: wake this FSM (its own hero is in range).
@@ -75,6 +83,13 @@ internal static class StepFollows {
         var i = kind >= 0 ? Array.IndexOf(Kinds[kind].Told, told) : -1;
         return i >= 0 ? Kinds[kind].Enter[i] : told;
     }
+
+    /// <summary>Whether the scene host's game tells the room as its FSM takes the event that enters this state (a state
+    /// entered and left in one frame, which a look each frame never sees).</summary>
+    public static bool TellsOnEvent(int kind, string state) => OnEvent(kind) && Tells(kind, state);
+
+    /// <summary>Whether the kind's told states are told on the event that enters them, not from a look.</summary>
+    public static bool OnEvent(int kind) => kind >= 0 && Kinds[kind].OnEvent;
 
     /// <summary>Whether the kind picks a sprite and flip that a following game takes.</summary>
     public static bool Picks(int kind) => kind >= 0 && Kinds[kind].Picks;

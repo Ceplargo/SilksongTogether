@@ -25,6 +25,14 @@ internal sealed class CutsceneFollower {
     // Set while this game's FSM goes to a state another game's entered, so that state is not sent back
     private static bool _following;
 
+    // (0.5.1 world B) This game's FSMs in a one-choice run it follows: their own players' presses are held (InputPrefix)
+    private static readonly HashSet<Fsm> Held = new();
+
+    // (0.5.1 world B) An ending another game chose, due here (this game elsewhere), until it plays or its time is up
+    private static EndingRule.Ending? _endingDue;
+    private static float _endingUntil;
+    private const float EndingWaitS = 60f;
+
     /// <summary>(0.4 world Task 17) A heart's reward held in a game that followed its run (MemoryReward).</summary>
     internal static readonly MemoryReward Reward = new();
 
@@ -49,14 +57,18 @@ internal sealed class CutsceneFollower {
     /// moment after it).
     /// </summary>
     public void Tick() {
+        if (_endingDue != null) PlayDueEnding();
         var scene = GameManager.SilentInstance?.sceneName;
         if (scene != _scene) {
             Stop();
             _scene = scene;
             Reward.Moved(scene);
             if (scene == null) return;
-            foreach (var entry in CutsceneCatalog.InRoom(_catalog, scene).Where(e => e.Follow && (!e.KeepsHero || FollowsRides()))) {
-                _watched.Add(new Watched { Entry = entry, Run = new CutsceneRun(entry.Start, entry.Skip, entry.BossTells) });
+            foreach (var entry in CutsceneCatalog.InRoom(_catalog, scene).Where(e => e.Follow && (!e.KeepsHero || FollowsRides())
+                         && (!e.OneChoice || FollowsChoices()))) {
+                _watched.Add(new Watched {
+                    Entry = entry, Run = new CutsceneRun(entry.Start, entry.Skip, entry.BossTells, entry.OneChoice)
+                });
             }
         }
 
@@ -78,7 +90,8 @@ internal sealed class CutsceneFollower {
                 if (w.Run.Started && (!w.Run.Leads || !_runsBoss()) && ends) Release(w.Entry, state.Name);
                 // the cutscene is over: what its FSM does next (the Seamstress's next talk) is each game's own
                 if (w.Run.Started && ends && EndsAtRelease()) {
-                    w.Run = new CutsceneRun(w.Entry.Start, w.Entry.Skip, w.Entry.BossTells);
+                    if (w.Fsm != null) Held.Remove(w.Fsm.Fsm);
+                    w.Run = new CutsceneRun(w.Entry.Start, w.Entry.Skip, w.Entry.BossTells, w.Entry.OneChoice);
                 }
             };
             fsm.Fsm.StateChanged += w.Handler;
@@ -89,14 +102,23 @@ internal sealed class CutsceneFollower {
     public void Stop() {
         foreach (var w in _watched.Where(w => w.Fsm != null)) w.Fsm!.Fsm.StateChanged -= w.Handler;
         _watched.Clear();
+        Held.Clear();
         _scene = null;
     }
 
     /// <summary>Another game in this room sent that its cutscene (by name) entered a state, its run's seq-th told.</summary>
     public void Received(string scene, string name, string state, ushort seq) {
-        if (scene != _scene) return;
+        if (scene != _scene) {
+            // (0.5.1 world B) her ending, chosen in another game, while this game's player is elsewhere
+            if (EndingRule.Elsewhere(state) is { } ending && EndingRule.Plays(_scene, scene, ending) && PlaysEndingElsewhere()) {
+                _endingDue = ending;
+                _endingUntil = Time.unscaledTime + EndingWaitS;
+                Debug.Log($"[BossRule] Another game's {state} ({scene}): {ending.Scene} plays here too");
+            }
+            return;
+        }
         if (_watched.FirstOrDefault(w => w.Entry.Name == name && w.Fsm != null) is { } watched) {
-            Follow(watched.Fsm!, watched.Run, seq, state, watched.Entry);
+            Follow(watched.Fsm!, watched.Run, seq, state, watched.Entry, _runsBoss());
         }
     }
 
@@ -105,7 +127,8 @@ internal sealed class CutsceneFollower {
     /// a later state it has not entered).
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
-    public static void Follow(PlayMakerFSM fsm, CutsceneRun run, ushort seq, string state, CutsceneEntry? entry = null) {
+    public static void Follow(PlayMakerFSM fsm, CutsceneRun run, ushort seq, string state, CutsceneEntry? entry = null,
+        bool runsBoss = false) {
         // an FSM off in this game (the opening's, once this game's values say it played) never runs on to its end, so its
         // follow would hold this game's hero for good
         if (!fsm.isActiveAndEnabled) {
@@ -138,7 +161,11 @@ internal sealed class CutsceneFollower {
             return;
         }
 
-        if (!run.Follows(seq, state, fsm.ActiveStateName)) return;
+        if (!run.Follows(seq, state, fsm.ActiveStateName, runsBoss)) {
+            // a choice made here in the same moment as the scene host's, already past its start: it gave way, held now
+            if (run.HoldsInput) Held.Add(fsm.Fsm);
+            return;
+        }
 
         // a ride whose states would take this game's hero along (the caravan's fade and room change): what the room shows
         if (entry?.LeaveAt is { Count: > 0 } leaveAt) {
@@ -157,6 +184,7 @@ internal sealed class CutsceneFollower {
             if (starting && entry != null) Reward.Followed(entry);
             if (!keepsHero) CloseMessages();
             fsm.SetState(state);
+            if (run.HoldsInput) Held.Add(fsm.Fsm);
         } finally {
             _following = false;
         }
@@ -206,6 +234,60 @@ internal sealed class CutsceneFollower {
     /// follower (the First Sinner's landing, which the other games' copies of her never make).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // the cutscene probe's twin (--skip) switches it off (it then reads false)
     public static bool TellsBossMoves() => true;
+
+    /// <summary>(0.5.1 world B) Whether the one-choice cutscenes (Grand Mother Silk's ending) are followed: a game whose
+    /// player chose nothing waited at her Bind Or Needolin while the chooser's game played its ending (probe_snare_fight).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // snare_ending's twin switches it off with a patch (it then reads false)
+    public static bool FollowsChoices() => true;
+
+    /// <summary>(0.5.1 world B) Whether a following game's own presses are held in a one-choice run: her Needolin states
+    /// cancel when this game's Needolin is not held, dropping the follower back to her Snare Prompt.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // snare_ending's second twin switches it off with a patch (it then reads false)
+    public static bool HoldsFollowerInput() => true;
+
+    /// <summary>(0.5.1 world B) A ListenForDreamNail's or ListenForCast's update: none in an FSM this game follows in a
+    /// one-choice run (its player's press, or its Needolin let go, is not this game's choice).</summary>
+    public static bool InputPrefix(FsmStateAction __instance) =>
+        !(Held.Count > 0 && Held.Contains(__instance.Fsm) && HoldsFollowerInput());
+
+    /// <summary>(0.5.1 world B) Whether a game elsewhere plays the ending another game chose (EndingRule).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // snare_elsewhere's twin switches it off with a patch (it then reads false)
+    public static bool PlaysEndingElsewhere() => true;
+
+    /// <summary>(0.5.1 world B) The ending due here, once this game is in play (not mid room change): what its Death
+    /// Sequence's To End Cinematic state does in the chooser's game. Dropped after EndingWaitS.</summary>
+    private static void PlayDueEnding() {
+        var ending = _endingDue!;
+        if (Time.unscaledTime > _endingUntil) {
+            _endingDue = null;
+            Debug.LogWarning($"[BossRule] {ending.Scene} did not play here: this game was not in play for {EndingWaitS} s");
+            return;
+        }
+
+        // its own ending took this game to the cinematic while this one waited
+        if (GameManager.SilentInstance?.sceneName == ending.Scene) {
+            _endingDue = null;
+            return;
+        }
+
+        if (MidRoomChange() || HeroController.SilentInstance == null || PlayerData.instance == null ||
+            GameManager.SilentInstance is not { GameState: GlobalEnums.GameState.PLAYING } gm) return;
+        _endingDue = null;
+        try {
+            var pd = PlayerData.instance;
+            pd.SetBool("isInvincible", false);
+            gm.QueueAchievement(ending.Key);
+            MenuStyleUnlock.Unlock(ending.Key, forceChange: true);
+            var kind = (SaveSlotCompletionIcons.CompletionState) Enum.Parse(typeof(SaveSlotCompletionIcons.CompletionState), ending.Kind);
+            pd.CompletedEndings |= kind;
+            pd.LastCompletedEnding = kind;
+            gm.ChangeToScene(ending.Scene, "door1", 0f);
+            if (ending.BlackThread) gm.StartBlackThreadWorld();
+            Debug.Log($"[BossRule] {ending.Scene} plays here: another game chose her ending");
+        } catch (Exception e) {
+            Debug.LogWarning($"[BossRule] {ending.Scene} did not play here: {e.GetBaseException().Message}");
+        }
+    }
 
     /// <summary>Whether the rides (keeps_hero: the Bellway's beast, the caravan) are followed (0.3.21).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // ride_follow's twin switches it off with a patch (it then reads false)

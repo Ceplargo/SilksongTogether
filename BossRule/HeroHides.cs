@@ -30,12 +30,11 @@ internal static class HeroHides {
     private static string? _room;
     private static HeroController? _hero;
     private static MeshRenderer? _renderer;
-    private static readonly Dictionary<string, int> Kept = new();
-    private static readonly HashSet<string> Hidden = new();
+    private static readonly HiddenCopies Copies = new();
 
     /// <summary>Every frame: this game's own hero's renderer, told to the room as HeroHide says.</summary>
     public static void Tick() {
-        if (!Follows() && Hidden.Count > 0) ShowAll();
+        if (!Follows() && Copies.Count > 0) ShowAll();
         var scene = GameManager.SilentInstance?.sceneName;
         var hero = HeroController.SilentInstance;
         if (scene == null || hero == null) return;
@@ -62,24 +61,20 @@ internal static class HeroHides {
         if (_last == false && _room != null) Tell(_room, false);
     }
 
+    /// <summary>(0.5.1) That player's copy came into this room: drawn, as <see cref="HiddenCopies.Entered"/> says. Not
+    /// inlined: copy_pool's twin skips it (a pooled copy recycled hidden comes back hidden, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Entered(string name) => Draw(name, Copies.Entered(name));
+
     /// <summary>That player left this room or the game: its copy, if hidden, shows again.</summary>
     public static void Left(string name) {
-        Kept.Remove(name);  // a player who comes back counts from 1 again
-        if (!Hidden.Remove(name)) return;
-        var copy = PlayerObject?.Invoke(name);
-        if (copy != null && copy.TryGetComponent<MeshRenderer>(out var renderer)) renderer.enabled = true;
+        if (Copies.Left(name)) Draw(name, true);
     }
 
     /// <summary>Another game's hero shown or hidden: its copy here the same, unless an older word.</summary>
     public static void Echo(string text) {
-        if (!Follows() || HeroHide.Parse(text) is not var (name, shown, seq)) return;
-        if (!HeroHide.Newer(seq, Kept.TryGetValue(name, out var had) ? had : null)) return;
-        Kept[name] = seq;
-        var copy = PlayerObject?.Invoke(name);
-        if (copy == null || !copy.TryGetComponent<MeshRenderer>(out var renderer)) return;
-        renderer.enabled = shown;
-        if (shown) Hidden.Remove(name);
-        else Hidden.Add(name);
+        if (!Follows() || Copies.Heard(text) is not var (name, shown)) return;
+        if (Draw(name, shown)) Copies.Set(name, shown);
     }
 
     /// <summary>Not inlined: widow_bind's twin skips it, which gives false (a copy drawn while its hero hides, as before).</summary>
@@ -95,6 +90,14 @@ internal static class HeroHides {
     }
 
     private static void ShowAll() {
-        foreach (var name in new List<string>(Hidden)) Left(name);
+        foreach (var name in Copies.Names()) Left(name);
+    }
+
+    /// <summary>That player's copy in this room drawn or not; false when there is none.</summary>
+    private static bool Draw(string name, bool shown) {
+        var copy = PlayerObject?.Invoke(name);
+        if (copy == null || !copy.TryGetComponent<MeshRenderer>(out var renderer)) return false;
+        renderer.enabled = shown;
+        return true;
     }
 }

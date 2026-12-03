@@ -11,6 +11,7 @@
         <Compile Include="..\BossRule\WaitRule.cs" Link="WaitRule.cs"/>
         <Compile Include="..\BossRule\OwnClocks.cs" Link="OwnClocks.cs"/>
         <Compile Include="..\BossRule\StepFollows.cs" Link="StepFollows.cs"/>
+        <Compile Include="..\BossRule\CopyFacings.cs" Link="CopyFacings.cs"/>
         <Compile Include="..\BossRule\MazeLayouts.cs" Link="MazeLayouts.cs"/>
         <Compile Include="..\BossRule\HiddenArea.cs" Link="HiddenArea.cs"/>
         <Compile Include="..\BossRule\DropRule.cs" Link="DropRule.cs"/>
@@ -28,6 +29,7 @@
         <Compile Include="..\BossRule\MarkRecord.cs" Link="MarkRecord.cs"/>
         <Compile Include="..\BossRule\Onward.cs" Link="Onward.cs"/>
         <Compile Include="..\BossRule\CutsceneRun.cs" Link="CutsceneRun.cs"/>
+        <Compile Include="..\BossRule\EndingRule.cs" Link="EndingRule.cs"/>
         <Compile Include="..\BossRule\CutsceneCatalog.cs" Link="CutsceneCatalog.cs"/>
         <Compile Include="..\BossRule\RiseWatch.cs" Link="RiseWatch.cs"/>
         <Compile Include="..\BossRule\EarlyRises.cs" Link="EarlyRises.cs"/>
@@ -35,6 +37,7 @@
         <Compile Include="..\BossRule\LateCatches.cs" Link="LateCatches.cs"/>
         <Compile Include="..\BossRule\FrameGaps.cs" Link="FrameGaps.cs"/>
         <Compile Include="..\BossRule\ArenaEnd.cs" Link="ArenaEnd.cs"/>
+        <Compile Include="..\BossRule\SlabCrest.cs" Link="SlabCrest.cs"/>
         <Compile Include="..\BossRule\RoomCatalog.cs" Link="RoomCatalog.cs"/>
         <Compile Include="..\BossRule\FreeTraps.cs" Link="FreeTraps.cs"/>
         <Compile Include="..\BossRule\LocalTraps.cs" Link="LocalTraps.cs"/>

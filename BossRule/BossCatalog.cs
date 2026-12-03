@@ -98,7 +98,8 @@ internal record BossEntry(
     IReadOnlyList<BossOnward>? Onward = null,
     BossEnd? End = null,
     bool Release = false,
-    IReadOnlyList<BossStart>? Refights = null
+    IReadOnlyList<BossStart>? Refights = null,
+    BossBeaten? Beaten = null
 ) {
     /// <summary>
     /// A body's base health, which the boss's health settings multiply.
@@ -129,6 +130,14 @@ internal record BossEntry(
 }
 
 /// <summary>
+/// (coop, 0.5.1) How a row whose win sets no PlayerData bool is won (its key is no PlayerData field): Quest, a quest
+/// accepted (the Summoned Saviour's "Steel Sentinel Pt2", which begins at his talk after the fight); Saved, a scene's
+/// saved bool true, "scene/id" (the Moss Mother pair's Weave_03 "Boss Scene", their BattleScene's own); Battle, a
+/// BattleScene whose end the win report (Spectate) takes as the win too (the Saviour's quest comes only with his talk).
+/// </summary>
+internal record BossBeaten(string? Quest, string? Saved, string? Battle);
+
+/// <summary>
 /// (coop) What of a room its fight's start shuts that a held fight shuts too (its path's end), and the doors from which
 /// it is the way onward (StartGate.ShutsOnward).
 /// </summary>
@@ -152,9 +161,15 @@ internal static class BossCatalog {
     /// The entries a fight in this room could be for, best first: flag still false and every need met; more needs first
     /// (a variant with conditions of its own, such as a black-threaded one, before the plain fight), then catalog order.
     /// </summary>
-    public static IReadOnlyList<BossEntry> Candidates(IEnumerable<BossEntry> entries, string scene, Func<string, bool> playerData) =>
-        entries.Where(e => e.Scene == scene && !playerData(e.Flag) && e.Needs.All(n => playerData(n.Key) == n.Value))
+    public static IReadOnlyList<BossEntry> Candidates(IEnumerable<BossEntry> entries, string scene, Func<string, bool> playerData,
+        Func<BossBeaten, bool>? beaten = null) =>
+        entries.Where(e => e.Scene == scene && !Won(e, playerData, beaten) && e.Needs.All(n => playerData(n.Key) == n.Value))
             .OrderByDescending(e => e.Needs.Count).ToList();
+
+    /// <summary>(coop, 0.5.1) Whether a row is won: its flag true, or, for a row whose win sets no PlayerData bool, its
+    /// "beaten" test (beaten: the game's read of it; null reads the flag).</summary>
+    public static bool Won(BossEntry e, Func<string, bool> playerData, Func<BossBeaten, bool>? beaten = null) =>
+        e.Beaten is { } b && beaten != null ? beaten(b) : playerData(e.Flag);
 
     private static BossEntry Entry(JToken e) {
         var flag = (string?) e["flag"] ?? "?";
@@ -192,7 +207,10 @@ internal static class BossCatalog {
             (bool?) e["release"] ?? false,
             // a refight runs on the start's own FSM: only its state and event are its own
             (e["refights"] as JArray)?.Select(r => new BossStart((string) start["kind"]!, (string?) start["object"],
-                (string?) start["fsm"], (string?) r["state"], (string?) r["event"])).ToList() ?? new List<BossStart>()
+                (string?) start["fsm"], (string?) r["state"], (string?) r["event"])).ToList() ?? new List<BossStart>(),
+            e["beaten"] is JObject beaten
+                ? new BossBeaten((string?) beaten["quest"], (string?) beaten["saved"], (string?) beaten["battle"])
+                : null
         );
     }
 }

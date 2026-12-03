@@ -19,7 +19,7 @@ public class BossRulePlugin : BaseUnityPlugin {
     /// server refuses a friend whose version differs, since synced values travel as positions in a list built into
     /// the mod.
     /// </summary>
-    internal const string Version = "0.5.0";
+    internal const string Version = "0.5.1";
 
     private BossRuleClientAddon? _client;
 
@@ -44,6 +44,11 @@ public class BossRulePlugin : BaseUnityPlugin {
         // the scene host's words (StepFollow)
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
             prefix: new HarmonyMethod(typeof(StepFollow), nameof(StepFollow.ProcessEventPrefix)));
+        // (0.5.1 Enemies B) the Coral King's Air Spear reads his copy's facing in a following game (CopyFacing)
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetScale), "OnEnter"),
+            prefix: new HarmonyMethod(typeof(CopyFacing), nameof(CopyFacing.GetScalePrefix)));
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.SendEventByScale), "OnEnter"),
+            prefix: new HarmonyMethod(typeof(CopyFacing), nameof(CopyFacing.SendEventByScalePrefix)));
         // (0.5 World B, 5d) the Dust Maze controller's trap picks, kept for its layout (MazeFollow)
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetRandomChildSceneSeed), "OnEnter"),
             postfix: new HarmonyMethod(typeof(MazeFollow), nameof(MazeFollow.PickPostfix)));
@@ -58,6 +63,9 @@ public class BossRulePlugin : BaseUnityPlugin {
             prefix: new HarmonyMethod(typeof(StartGate), nameof(StartGate.StartBattlePrefix)));
         harmony.Patch(AccessTools.Method(typeof(BattleScene), nameof(BattleScene.DoEndBattle)),
             prefix: new HarmonyMethod(typeof(ArenaWins), nameof(ArenaWins.EndPrefix)));
+        // 0.5.1 world A: a player back in Slab_16 mid cloakless fight meets that fight again (SlabCrests)
+        harmony.Patch(AccessTools.PropertyGetter(typeof(HutongGames.PlayMaker.Actions.CheckIfCrestEquipped), "IsTrue"),
+            prefix: new HarmonyMethod(typeof(SlabCrests), nameof(SlabCrests.EntryPrefix)));
         harmony.Patch(AccessTools.Method(typeof(BattleScene), nameof(BattleScene.StartBattle)),
             prefix: new HarmonyMethod(typeof(ArenaWaves), nameof(ArenaWaves.StartBattlePrefix)));
         // (coop) an ordinary arena started here by this game's own act starts in every game in its room (the owner, 2026-11-20)
@@ -100,6 +108,11 @@ public class BossRulePlugin : BaseUnityPlugin {
             postfix: new HarmonyMethod(typeof(DoorBells), nameof(DoorBells.StartedPostfix)));
         harmony.Patch(AccessTools.Method(typeof(BellShrineGateLock), nameof(BellShrineGateLock.StoppedPlaying)),
             postfix: new HarmonyMethod(typeof(DoorBells), nameof(DoorBells.StoppedPostfix)));
+        // 0.5.1 world B: a game that follows another's choice of Grand Mother Silk's ending reads none of its own presses
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.ListenForDreamNail), "OnUpdate"),
+            prefix: new HarmonyMethod(typeof(CutsceneFollower), nameof(CutsceneFollower.InputPrefix)));
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.ListenForCast), "OnUpdate"),
+            prefix: new HarmonyMethod(typeof(CutsceneFollower), nameof(CutsceneFollower.InputPrefix)));
         // 0.4 world Task 17: a followed heart's reward is its leader's (CutsceneFollower.Reward)
         harmony.Patch(AccessTools.Method(typeof(HeroController), nameof(HeroController.AddToMaxSilkRegen)),
             prefix: new HarmonyMethod(typeof(CutsceneFollower), nameof(CutsceneFollower.RewardPrefix)));

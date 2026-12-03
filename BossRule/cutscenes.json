@@ -1092,5 +1092,24 @@
         "To White"
       ]
     }
+  },
+  {
+    "name": "silk_ending",
+    "kind": "ending",
+    "scenes": [
+      "Cradle_03"
+    ],
+    "object": "Boss Scene/Death Sequence",
+    "fsm": "Control",
+    "start": [
+      "Needolin Strum",
+      "Bind 1"
+    ],
+    "values": [],
+    "how": "fight",
+    "note": "(0.5.1 world B, Task 9) Grand Mother Silk's ending: at her final blow each game's Death Sequence waits at Bind Or Needolin for its own player (ListenForCast BIND: Bind 1, the binds to Ending A; ListenForDreamNail NEEDOLIN with soulSnareReady: Needolin Strum, the Soul Snare to Ending C and Act 3). A game whose player chose nothing waited there while the chooser's played its ending (probe_snare_fight, run 2026-12-01_134918-pair4). The first game to choose decides for every game in the room (one_choice): the others follow its states, their own presses held (her Needolin states cancel when that game's Needolin is not held), and a choice made in the same moment ends as the scene host's. Each game's own To End Cinematic plays its ending. Checked by its own plan1 check, not the cutscene probe.",
+    "check": "snare_ending",
+    "follow": true,
+    "one_choice": true
   }
 ]

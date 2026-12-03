@@ -39,6 +39,17 @@ internal static class EntityRegistry {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static bool RegistersSinnerPins() => true;
 
+    /// <summary>(coop, 0.5.1 enemies B) The Unravelled's spears as an entity kind (WardBossSpear): each game ran its own
+    /// spears, aimed at its own hero or a random x (NOTES 962). Not inlined: the twin skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersWardSpears() => true;
+
+    /// <summary>(coop, 0.5.1 enemies A) The Surgeon's Attack Threads as a child entity: their own Threads FSM starts on
+    /// the parent's Attack event, which a copy never sends, so the friend's threads hit unseen and unheard (NOTES 942).
+    /// Not inlined: the twin skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersSurgeonThreads() => true;
+
     /// <summary>
     /// (coop, 0.4) The Mite Trap's own entry, which carries its children's active states (ChildrenActivation): a sprung
     /// trap lies on its child Phys, which only the runner's game switched on, so taken over it came out kinematic with
@@ -141,6 +152,8 @@ internal static class EntityRegistry {
             if (entry.Type == EntityType.FlowerQueenSpike && !RegistersFlowerSpikes()) continue;
             if (entry.Type == EntityType.SilkFingerBlade && !RegistersSilkBlades()) continue;
             if (entry.Type == EntityType.FirstSinnerPin && !RegistersSinnerPins()) continue;
+            if (entry.Type == EntityType.WardBossSpear && !RegistersWardSpears()) continue;
+            if (entry.Type == EntityType.Surgeon && entry.ParentName != null && !RegistersSurgeonThreads()) continue;
             if (!gameObject.name.Contains(entry.BaseObjectName)) {
                 continue;
             }

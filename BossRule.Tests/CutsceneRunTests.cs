@@ -6,6 +6,52 @@ public class CutsceneRunTests {
     // An ability shrine's Inspection FSM: Idle until the interaction, then Look Back onward (Mosstown_02)
     private static CutsceneRun Shrine() => new(new[] { "Look Back" });
 
+    // (0.5.1 world B) Grand Mother Silk's Death Sequence: a bind (Bind 1) or the Needolin (Needolin Strum) chooses her ending
+    private static CutsceneRun Ending() => new(new[] { "Needolin Strum", "Bind 1" }, oneChoice: true);
+
+    // the friend bound as the host played the Needolin, in the same moment: the friend's game (not the scene host)
+    // gives way, and both play the Needolin's ending
+    [Fact]
+    public void A_choice_made_in_the_same_moment_ends_as_the_scene_hosts() {
+        var friend = Ending();
+        friend.Entered("Bind 1", followed: false);
+        Assert.True(friend.Follows(1, "Needolin Strum", "Bind 1", runsBoss: false));
+        Assert.False(friend.Leads);
+        Assert.True(friend.HoldsInput);
+        var host = Ending();
+        host.Entered("Needolin Strum", followed: false);
+        Assert.False(host.Follows(1, "Bind 1", "Needolin Strum", runsBoss: true));
+        Assert.True(host.Leads);
+        Assert.False(host.HoldsInput);
+    }
+
+    // both chose the Needolin: the friend's game, already past its start, gives way but is not sent back
+    [Fact]
+    public void The_same_choice_in_the_same_moment_moves_nothing_back() {
+        var friend = Ending();
+        friend.Entered("Needolin Strum", followed: false);
+        friend.Entered("Soul Snare Rising", followed: false);
+        Assert.False(friend.Follows(1, "Needolin Strum", "Soul Snare Rising", runsBoss: false));
+        Assert.False(friend.Leads);
+        Assert.True(friend.HoldsInput);
+        Assert.False(friend.Follows(2, "Soul Snare Rising", "Soul Snare Rising 2", runsBoss: false));
+    }
+
+    // the other game chose first: this one follows it, its own presses held; a run that is not one-choice never gives way
+    [Fact]
+    public void A_followed_choice_holds_its_followers_presses_and_other_runs_never_give_way() {
+        var follower = Ending();
+        Assert.False(follower.HoldsInput);
+        Assert.True(follower.Follows(1, "Needolin Strum", "Bind Or Needolin"));
+        follower.Entered("Needolin Strum", followed: true);
+        Assert.True(follower.HoldsInput);
+        var shrine = Shrine();
+        shrine.Entered("Look Back", followed: false);
+        Assert.False(shrine.Follows(1, "Look Back", "Weaver BG Up", runsBoss: false));
+        Assert.True(shrine.Leads);
+        Assert.False(shrine.HoldsInput);
+    }
+
     [Fact]
     public void A_waiting_cutscene_follows_another_games_start() => Assert.True(Shrine().Follows(1, "Look Back", "Idle"));
 

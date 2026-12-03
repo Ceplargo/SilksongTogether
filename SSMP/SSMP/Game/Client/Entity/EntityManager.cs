@@ -64,6 +64,9 @@ internal class EntityManager {
     /// </summary>
     private Hook? _findGameObjectHook;
 
+    /// <summary>(coop, 0.5.1 enemies A) The GameManager whose UnloadingLevel starts LeaveWindow.</summary>
+    private global::GameManager? _unloadHooked;
+
     // Both flags are set together in InitializeSceneHost / InitializeSceneClient.
     public bool IsSceneHost { get; private set; }
 
@@ -129,6 +132,8 @@ internal class EntityManager {
         EntityFsmActions.EntitySpawnEvent -= OnGameObjectSpawned;
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SceneManager.activeSceneChanged -= OnSceneChanged;
+        if (_unloadHooked != null) _unloadHooked.UnloadingLevel -= OnUnloadingLevel;
+        _unloadHooked = null;
 
         _findGameObjectHook?.Dispose();
         _findGameObjectHook = null;
@@ -352,6 +357,12 @@ internal class EntityManager {
     /// <param name="oldScene">The old scene.</param>
     /// <param name="newScene">The new scene.</param>
     private void OnSceneChanged(Scene oldScene, Scene newScene) {
+        // (coop, 0.5.1 enemies A) the leave's window, printed: the project asks to hear of one past about 1 s
+        // (real time: the room's load is one long frame, which Time.unscaledTime leaves out)
+        if (LeaveWindow.End(Time.realtimeSinceStartup) is { } left) {
+            Logger.Info($"Left the room {left:F2} s after its unload began (inactive kept home)");
+        }
+        HookUnload();
         Logger.Info("Scene changed, clearing registered entities");
         ClearEntities();
 
@@ -360,6 +371,23 @@ internal class EntityManager {
         _sceneRoleDetermined = false;
         FindEntitiesInScene(newScene, lateLoad: false);
         DrainPendingUpdates();
+    }
+
+    /// <summary>
+    /// (coop, 0.5.1 enemies A) Hooks GameManager.UnloadingLevel once per GameManager (it lives across rooms).
+    /// </summary>
+    private void HookUnload() {
+        var gm = global::GameManager.instance;
+        if (gm == null || gm == _unloadHooked) return;
+        if (_unloadHooked != null) _unloadHooked.UnloadingLevel -= OnUnloadingLevel;
+        _unloadHooked = gm;
+        gm.UnloadingLevel += OnUnloadingLevel;
+    }
+
+    /// <summary>(coop, 0.5.1 enemies A) This game starts leaving its room (LeaveWindow).</summary>
+    private static void OnUnloadingLevel() {
+        if (!LeaveWindow.Leaving) Logger.Info("Leaving the room: its enemies' inactive kept home until the scene change");
+        LeaveWindow.Begin(Time.realtimeSinceStartup);
     }
 
     /// <summary>

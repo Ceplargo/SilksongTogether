@@ -64,7 +64,9 @@ internal static class StepFollow {
             var now = Time.unscaledTime;
             if (!Seen.TryGetValue(path, out var seen) || seen.State != state) {
                 Seen[path] = (state, now);
-                if (host && Follows() && StepFollows.Tells(kind, state)) Tell(scene, path, fsm, kind, state);
+                if (host && Follows() && StepFollows.Tells(kind, state) && !StepFollows.OnEvent(kind)) {
+                    Tell(scene, path, fsm, kind, state);
+                }
                 continue;
             }
 
@@ -155,20 +157,51 @@ internal static class StepFollow {
     }
 
     /// <summary>Harmony prefix on Fsm.ProcessEvent: a game that is not its room's scene host leaves a followed FSM's own
-    /// steps to the scene host's words.</summary>
+    /// steps to the scene host's words; the scene host's game tells a one-frame step as its FSM takes the event that
+    /// enters it (StepFollows.TellsOnEvent).</summary>
     public static bool ProcessEventPrefix(Fsm __instance, FsmEvent fsmEvent) {
-        if (_letting || fsmEvent == null || Connected?.Invoke() != true || SceneHost?.Invoke() == true) return true;
+        if (_letting || fsmEvent == null || Connected?.Invoke() != true) return true;
         // its kind once per FSM: a GameObject's name is a new string on each read, and this runs for every event
         if (!Kinds.TryGetValue(__instance, out var kind)) {
             kind = __instance.Owner is PlayMakerFSM owner ? StepFollows.KindOf(owner.gameObject.name, owner.FsmName) : -1;
             Kinds[__instance] = kind;
         }
 
+        if (kind < 0) return true;
+        if (StepFollows.OnEvent(kind) && !FollowsOneFrame()) return true;
         var state = __instance.ActiveStateName;
+        if (SceneHost?.Invoke() == true) {
+            if (StepFollows.OnEvent(kind) && Follows()) TellOnEvent(__instance, kind, state, fsmEvent.Name);
+            return true;
+        }
+
         if (!StepFollows.Blocks(kind, fsmEvent.Name, state) || !Follows()) return true;
         if (StepFollows.Wakes(kind, state, fsmEvent.Name)) AskWake(__instance);
         return false;
     }
+
+    /// <summary>The scene host's game: an FSM of a kind told on events takes one whose transition enters a told state.
+    /// </summary>
+    private static void TellOnEvent(Fsm fsm, int kind, string? state, string eventName) {
+        if (fsm.Owner is not PlayMakerFSM owner || GameManager.SilentInstance?.sceneName is not { } scene) return;
+        var to = "";
+        foreach (var t in fsm.ActiveState?.Transitions ?? []) {
+            if (t.EventName == eventName) {
+                to = t.ToState;
+                break;
+            }
+        }
+
+        if (to.Length == 0 || !StepFollows.TellsOnEvent(kind, to)) return;
+        var path = PathOf(owner.transform);
+        Send?.Invoke(scene, Prefix + StepFollows.Word(path, to, "", 0));
+        if (Logged.Add(path + "(told)")) Debug.Log($"[BossRule] Step follow: {path} told the room its {state} {eventName} to {to} ({scene})");
+    }
+
+    /// <summary>Whether a kind told on events (the roar spikes' holders) is followed. Not inlined: the roar spikes'
+    /// twin skips it (CoopQA skip; the method returns false), so each game picks its own holder again.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool FollowsOneFrame() => true;
 
     // a following game's hero in range sends ENTER every frame: one ask each AskEvery
     private const float AskEvery = 0.5f;

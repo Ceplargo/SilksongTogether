@@ -51,6 +51,7 @@
         <Compile Include="..\SSMP\Game\Client\Save\ArrivedBreaks.cs" Link="Linked\ArrivedBreaks.cs"/>
         <Compile Include="..\SSMP\Game\Client\BoneHolds.cs" Link="Linked\BoneHolds.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\InStateStops.cs" Link="Linked\InStateStops.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\LaterSwitches.cs" Link="Linked\LaterSwitches.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\StageBreaks.cs" Link="Linked\StageBreaks.cs"/>
         <Compile Include="..\SSMP\Game\Client\Save\ArenaWinHold.cs" Link="Linked\ArenaWinHold.cs"/>
         <Compile Include="..\SSMP\Game\Client\Save\DeliveryCarrier.cs" Link="Linked\DeliveryCarrier.cs"/>
@@ -74,6 +75,7 @@
         <Compile Include="..\SSMP\Game\Client\Save\FleaArrival.cs" Link="Linked\FleaArrival.cs"/>
         <Compile Include="..\SSMP\Game\Client\Save\TollArrival.cs" Link="Linked\TollArrival.cs"/>
         <Compile Include="..\SSMP\Game\Client\Save\GrindleArrival.cs" Link="Linked\GrindleArrival.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Save\MelodyArrival.cs" Link="Linked\MelodyArrival.cs"/>
         <Compile Include="..\SSMP\Game\Server\CoopAutoSave.cs" Link="Linked\CoopAutoSave.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\PickRules.cs" Link="Linked\PickRules.cs"/>
         <Compile Include="..\SSMP\Networking\Packet\Pieces.cs" Link="Linked\Pieces.cs"/>
@@ -115,6 +117,7 @@
         <Compile Include="..\SSMP\Game\Client\Entity\EntityParenting.cs" Link="Linked\EntityParenting.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\ScaleRefresh.cs" Link="Linked\ScaleRefresh.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\PlaceResend.cs" Link="Linked\PlaceResend.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\LeaveWindow.cs" Link="Linked\LeaveWindow.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\DeathOrder.cs" Link="Linked\DeathOrder.cs"/>
         <Compile Include="..\SSMP\Game\Client\ShakeView.cs" Link="Linked\ShakeView.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\LoopStarts.cs" Link="Linked\LoopStarts.cs"/>

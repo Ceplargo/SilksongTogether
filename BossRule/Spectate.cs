@@ -126,7 +126,11 @@ internal sealed class Spectate {
         if (_watching) SpectateCamera.Follow(FriendInFight());
     }
 
-    private static bool Beaten(string flag) => PlayerData.instance != null && PlayerData.instance.GetBool(flag);
+    // (0.5.1) a row whose win sets no PlayerData bool by its "beaten" test, its BattleScene's end too (BeatenTest.Ended)
+    private bool Beaten(string flag) => PlayerData.instance != null &&
+        (_bosses.FirstOrDefault(e => e.Scene == _scene && e.Flag == flag) is { } entry
+            ? BossCatalog.Won(entry, PlayerData.instance.GetBool, BeatenTest.Ended)
+            : PlayerData.instance.GetBool(flag));
 
     private void End() {
         _scene = null;

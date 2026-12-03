@@ -16,7 +16,17 @@ internal static class NativeStartup {
     /// brings it out: probe_pilgrim_vanilla, 2026-11-20). Unity-free, so it is tested without the game.
     /// </summary>
     internal static bool KeepsRunning(EntityType type, bool inBattleWave) =>
-        KeepsHiveRunning(type) || inBattleWave && KeepsWaveRunning();
+        KeepsHiveRunning(type) || KeepsGarmondRunning(type) || inBattleWave && KeepsWaveRunning();
+
+    /// <summary>
+    /// (coop, 0.5.1 enemies B) Garmond (GarmondAndZaza): his room's Garmond Scene sets up his Library_09 return in its
+    /// first frame (its Seen sets his Control's Citadel Remeet bool and sends CITADEL REMEET). Switched off at
+    /// registration and on again, his Control missed both and stayed Dormant, hidden with no talk, in the scene host's
+    /// game too: a player who had met him found no Garmond and no spar there (probe_spar_states; the game alone brings
+    /// him to Cit NPC). Not inlined: the twin skips it, which gives false (switched off at registration, as before).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool KeepsGarmondRunning(EntityType type) => type == EntityType.GarmondAndZaza;
 
     /// <summary>Not inlined: the twin skips it, which gives false (a wave enemy switched off at registration, as
     /// before).</summary>

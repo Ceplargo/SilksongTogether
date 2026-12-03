@@ -137,7 +137,9 @@ internal sealed class StartGate {
     /// (coop, 0.5 enemies B) The fight's held start went in another player's game, which is not the scene host (Grand
     /// Mother Silk's challenge pressed there): this game, the scene host, starts it too. Its own start FSM is sent its
     /// start event if it waits for it (the hold lets it through, as everyone is in: the boss starts here, where it
-    /// runs); else the fight is started all the same, so the boss is scaled and the server hears of it.
+    /// runs); else the fight is started all the same, so the boss is scaled and the server hears of it. (0.5.1) A wave
+    /// arena's start, held here or still waiting, goes too, as in <see cref="FollowStart"/>: Started() disarms, which
+    /// dropped a held one, and the boss never started where it runs (Moss Mother, World B's walk_past after snare_ending).
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     public void FollowOtherStart(string scene, string flag) {
@@ -147,7 +149,9 @@ internal sealed class StartGate {
             _fsm.SendEvent(start);
         }
 
+        var battle = _battle;
         if (_entry != null) Started();
+        if (battle != null && !BattleStarted(battle) && !BattleCompleted(battle)) battle.StartBattle();  // disarmed: it goes
     }
 
     /// <summary>

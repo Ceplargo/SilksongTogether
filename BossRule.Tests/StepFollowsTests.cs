@@ -116,4 +116,28 @@ public class StepFollowsTests {
         Assert.False(StepFollows.Restarts(zap, sceneHost: true, state: "Zap Pause", secondsIn: 1.3f));
         Assert.False(StepFollows.Restarts(zap, sceneHost: true, state: "Idle", secondsIn: 10f));
     }
+
+    // 0.5.1 Enemies B, Task 8: the Coral King's roar (Memory_Coral_Tower) sends SPIKE UP to Boss Scene/Roar Spikes,
+    // whose Do Spikes picks one of its four Spike Holders at random (GetRandomChild) and sends it SPIKE UP; the holder's
+    // Control goes State 1 -> State 2 (SPIKE UP to its spikes) -> State 1 in that frame. Each game picked its own: the
+    // final build's boss sweep saw Holder 1 on one screen and Holder 3 on the other.
+    [Fact]
+    public void The_roar_spikes_holders_follow_the_scene_hosts_pick_told_on_the_event_that_raises_them() {
+        var holder = StepFollows.KindOf("Spike Holder 3", "Control");
+        Assert.NotEqual(-1, holder);
+        Assert.Equal(-1, StepFollows.KindOf("Roar Spikes", "Control"));  // the picker runs; its pick is left
+        Assert.Equal(-1, StepFollows.KindOf("Coral Spike (1)", "Control"));
+        Assert.True(StepFollows.Blocks(holder, "SPIKE UP", "State 1"));
+        Assert.False(StepFollows.Blocks(holder, "SPIKE UP", "State 2"));
+        Assert.False(StepFollows.Blocks(holder, "FINISHED", "State 2"));
+        // State 2 lasts no frame: a look each frame never sees it, so it is told on the event that enters it
+        Assert.True(StepFollows.TellsOnEvent(holder, "State 2"));
+        Assert.False(StepFollows.TellsOnEvent(holder, "State 1"));
+        Assert.Equal("State 2", StepFollows.EnterOf(holder, "State 2"));
+        Assert.False(StepFollows.Picks(holder));
+        // the kinds told from a look keep that way
+        Assert.False(StepFollows.TellsOnEvent(StepFollows.KindOf("Understore Grind Plat", "Control"), "Antic Grind"));
+        Assert.False(StepFollows.TellsOnEvent(StepFollows.KindOf("junk_chute_ manual", "Control"), "Flow"));
+        Assert.False(StepFollows.TellsOnEvent(-1, "State 2"));
+    }
 }

@@ -44,4 +44,35 @@ public class HeroHideTests {
         Assert.True(HeroHide.Newer(6, 5));
         Assert.True(HeroHide.Newer(0, null));
     }
+
+    // (0.5.1) gate 2026-12-02_122123's widow_bind: the friend left her room first while the host's hero hid, so SSMP
+    // dropped the host's leave and recycled its hidden copy; the pool handed it out again 64 returns later (probe_copy_pool)
+    [Fact]
+    public void A_copy_recycled_hidden_comes_in_drawn() {
+        var copies = new HiddenCopies();
+        Assert.Equal(("Hornet", false), copies.Heard(HeroHide.Message("Hornet", false, 3)));
+        copies.Set("Hornet", false);
+        Assert.True(copies.Entered("Hornet"));
+        Assert.Equal(0, copies.Count);
+    }
+
+    // a hero still hidden tells the room again: its word hides the new copy, and an older word is still dropped
+    [Fact]
+    public void After_coming_in_a_newer_hide_hides_and_an_older_show_is_dropped() {
+        var copies = new HiddenCopies();
+        copies.Heard(HeroHide.Message("Hornet", false, 3));
+        copies.Set("Hornet", false);
+        copies.Entered("Hornet");
+        Assert.Null(copies.Heard(HeroHide.Message("Hornet", true, 2)));
+        Assert.Equal(("Hornet", false), copies.Heard(HeroHide.Message("Hornet", false, 4)));
+    }
+
+    [Fact]
+    public void A_player_who_left_counts_from_one_again() {
+        var copies = new HiddenCopies();
+        copies.Heard(HeroHide.Message("Hornet", false, 9));
+        copies.Set("Hornet", false);
+        Assert.True(copies.Left("Hornet"));
+        Assert.Equal(("Hornet", true), copies.Heard(HeroHide.Message("Hornet", true, 1)));
+    }
 }

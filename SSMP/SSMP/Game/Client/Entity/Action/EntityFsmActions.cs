@@ -692,6 +692,19 @@ internal static partial class EntityFsmActions {
     }
 
 
+    /// <summary>(coop, 0.5.1 enemies B) Before a switch of an object replayed for a state, a pending reset of that object
+    /// registered in another state of the same FSM runs, as the scene host ran it on leaving that state, before the
+    /// switch (LaterSwitches: the Unravelled's Charge Collider, conductor_charge).</summary>
+    private static void RunEarlyResets(HutongGames.PlayMaker.Fsm fsm, string state, GameObject target) {
+        for (var i = ActionsInState.Count - 1; i >= 0; i--) {
+            var actionInState = ActionsInState[i];
+            if (actionInState.Fsm != fsm || actionInState.Target == null ||
+                !LaterSwitches.RunsFirst(actionInState.StateName, actionInState.Target, state, target)) continue;
+            actionInState.ExitState();
+            ActionsInState.RemoveAt(i);
+        }
+    }
+
     /// <summary>
     /// Class that keeps track of an action that executes while in a certain state of the FSM.
     /// </summary>
@@ -721,6 +734,9 @@ internal static partial class EntityFsmActions {
 
         /// <summary>(coop, 0.4.1) A replay of delayed spawns: stale, it runs out its delays (StaleStates.RunsOut).</summary>
         public bool DelayedSpawns { get; init; }
+
+        /// <summary>(coop, 0.5.1) The object an activation's reset switches back (LaterSwitches).</summary>
+        public GameObject? Target { get; init; }
 
         /// <summary>
         /// Register this action by adding it to the list.

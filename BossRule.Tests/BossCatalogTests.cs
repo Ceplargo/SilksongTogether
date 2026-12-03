@@ -168,7 +168,54 @@ public class BossCatalogTests {
         Room("skullKingDefeatedBlackThreaded", "Bone_15", ("blackThreadWorld", true))
     };
 
+    // 0.5.1 enemies B (the project's ruling, NOTES 765): the Summoned Saviour's and the Moss Mother pair's wins
+    // set no PlayerData bool, so their rows are keyed by a name no PlayerData field has (tools/tests/test_boss_catalog.py
+    // checks it); GetBool reads it false, so each stays its room's candidate, and the room's own state ends the fight
+    [Theory]
+    [InlineData("Bone_Steel_Servant", "coopSummonedSaviour")]
+    [InlineData("Weave_03", "coopWeaveMossMothers")]
+    public void A_win_with_no_flag_is_its_rooms_candidate_by_its_own_key(string scene, string key) {
+        var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
+        Assert.Equal(new[] { key }, BossCatalog.Candidates(shipped, scene, _ => false).Select(e => e.Flag).ToArray());
+    }
+
     private static Func<string, bool> TrueOnly(params string[] names) => name => names.Contains(name);
+
+    // (0.5.1, the project's ruling (a)) what a real win saves, in the game alone (probe_win_keys,
+    // 2026-12-01_140103-alone-probe_win_keys-pair2): the Saviour's quest at his talk after it, the Mothers' BattleScene's
+    // saved bool
+    [Fact]
+    public void Catalog_loads_how_a_win_with_no_flag_is_beaten() {
+        var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
+        Assert.Equal(new BossBeaten("Steel Sentinel Pt2", null, "Steel Servant Scene/Battle Scene"),
+            shipped.Single(b => b.Flag == "coopSummonedSaviour").Beaten);
+        Assert.Equal(new BossBeaten(null, "Weave_03/Boss Scene", null), shipped.Single(b => b.Flag == "coopWeaveMossMothers").Beaten);
+        Assert.Equal(["coopSummonedSaviour", "coopWeaveMossMothers"], shipped.Where(b => b.Beaten != null).Select(b => b.Flag));
+    }
+
+    [Theory]
+    [InlineData("Bone_Steel_Servant", "coopSummonedSaviour")]
+    [InlineData("Weave_03", "coopWeaveMossMothers")]
+    public void A_win_with_no_flag_is_no_candidate_once_beaten(string scene, string key) {
+        var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
+        var row = shipped.Single(b => b.Flag == key);
+        Assert.True(BossCatalog.Won(row, _ => false, b => b == row.Beaten));
+        Assert.Empty(BossCatalog.Candidates(shipped, scene, _ => false, b => b == row.Beaten));
+        Assert.False(BossCatalog.Won(row, _ => true, _ => false));  // its key read as a flag says nothing
+    }
+
+    [Fact]
+    public void A_row_with_a_flag_is_won_and_a_candidate_by_its_flag_alone() {
+        // the flag path unchanged: a "beaten" read that would say won is never asked for a row without the field
+        var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
+        var ward = shipped.Single(b => b.Flag == "wardBossDefeated");
+        Assert.Null(ward.Beaten);
+        Assert.False(BossCatalog.Won(ward, _ => false, _ => true));
+        Assert.True(BossCatalog.Won(ward, TrueOnly("wardBossDefeated"), _ => false));
+        Assert.Equal(["wardBossDefeated"],
+            BossCatalog.Candidates(shipped, "Ward_02", TrueOnly("collectedWardBossKey"), _ => true).Select(e => e.Flag));
+        Assert.Empty(BossCatalog.Candidates(shipped, "Ward_02", TrueOnly("collectedWardBossKey", "wardBossDefeated"), _ => false));
+    }
 
     private static string[] Candidates(string scene, Func<string, bool> playerData) =>
         BossCatalog.Candidates(SharedRooms, scene, playerData).Select(e => e.Flag).ToArray();

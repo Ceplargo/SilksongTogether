@@ -51,7 +51,9 @@ internal class BossRuleServerAddon : ServerAddon {
         });
         // SSMP hands a collection's items to the handler one by one
         receiver.RegisterPacketHandler<CutsceneState>(BossPacketId.CutsceneState, (id, state) => {
-            var others = InRoom(state.Scene).Where(p => p != id).ToArray();
+            // (0.5.1 world B) her ending's last state goes to every player: a game elsewhere plays the ending too
+            var to = EndingRule.ToEveryone(state.State) ? serverApi.ServerManager.Players.Select(p => p.Id) : InRoom(state.Scene);
+            var others = to.Where(p => p != id).ToArray();
             if (others.Length > 0) _sender.SendCollectionData(BossPacketId.CutsceneState, state, others);
         });
         // A mark goes to every other connected player, at most MarkBudget.Max of one player's a session

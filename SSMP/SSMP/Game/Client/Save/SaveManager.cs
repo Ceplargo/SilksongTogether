@@ -1735,6 +1735,7 @@ internal class SaveManager {
                     FleaArrival.Apply(name, decodedBool);
                     TollArrival.Apply(name, decodedBool);
                     GrindleArrival.Apply(name, decodedBool);
+                    MelodyArrival.Apply(name, decodedBool);
                     break;
                 case float decodedFloat:
                     _lastPlayerData?.SetFloat(name, decodedFloat);

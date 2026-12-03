@@ -1594,6 +1594,14 @@
     "fsm_names": [
       "Attack",
       "Pull Hero"
+    ],
+    "children": [
+      {
+        "base_object_name": "Attack Threads",
+        "type": "Surgeon",
+        "parent_name": "Song Pilgrim 02",
+        "fsm_names": ["Threads"]
+      }
     ]
   },
   {
@@ -3373,6 +3381,14 @@
     "parent_name": "Pin Projectiles",
     "components": ["Rotation"],
     "internal_name": "FW Pin Projectile",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Ward Boss Spear",
+    "type": "WardBossSpear",
+    "parent_name": "Attack Spears",
+    "components": ["Rotation"],
+    "internal_name": "Ward Boss Spear",
     "fsm_names": ["Control"]
   }
 ]

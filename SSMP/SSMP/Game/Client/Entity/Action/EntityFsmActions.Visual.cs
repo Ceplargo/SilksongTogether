@@ -714,6 +714,7 @@ internal static partial class EntityFsmActions {
         }
 
         var body = action.Fsm.GameObject;
+        RunEarlyResets(action.Fsm, action.State.Name, gameObject);
         if (BlastSettle.HasPlace(flag) && body != null) {
             PosedSwitch(body, gameObject, x, y, BlastSettle.Sign(flag), SwitchOn);
         } else {
@@ -726,6 +727,7 @@ internal static partial class EntityFsmActions {
             new ActionInState {
                 Fsm = action.Fsm,
                 StateName = action.State.Name,
+                Target = gameObject,
                 ExitAction = () => {
                     if (gameObject == null) {
                         return;

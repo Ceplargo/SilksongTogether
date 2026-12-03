@@ -116,6 +116,7 @@ internal class BossRuleClientAddon : ClientAddon {
         ClockFollow.SceneHost = () => _connected && clientApi.ClientManager.IsSceneHost; ClockFollow.Connected = () => _connected;
         StepFollow.Send = TrapFollow.Send;  // (0.5 World B) the grind platforms' and junk chutes' steps, to the room
         StepFollow.SceneHost = ClockFollow.SceneHost; StepFollow.Connected = ClockFollow.Connected;
+        CopyFacing.SceneHost = ClockFollow.SceneHost; CopyFacing.Connected = ClockFollow.Connected;  // (0.5.1) the Air Spear
         MazeFollow.Send = TrapFollow.Send; MazeFollow.SceneHost = ClockFollow.SceneHost;  // (0.5 World B) the Dust Maze's trap layout
         // the players, copied when their count changes and once a second (optimization, fix C: a foreach over the
         // interface allocated each frame, mini PC job 32b)
@@ -136,7 +137,10 @@ internal class BossRuleClientAddon : ClientAddon {
         HeroHides.Send = (scene, state) => SendFollow(scene, "", state);  // (0.4) this game's hero hidden or shown, to the room
         HeroHides.Username = () => clientApi.ClientManager.Username;
         HeroHides.PlayerObject = MultiHits.PlayerObject;
-        clientApi.ClientManager.PlayerEnterSceneEvent += _ => HeroHides.Joined();
+        clientApi.ClientManager.PlayerEnterSceneEvent += player => {
+            HeroHides.Entered(player.Username);  // (0.5.1) its copy comes in drawn
+            HeroHides.Joined();
+        };
         clientApi.ClientManager.PlayerLeaveSceneEvent += player => HeroHides.Left(player.Username);
         clientApi.ClientManager.PlayerDisconnectEvent += player => HeroHides.Left(player.Username);
         ArenaWins.SceneHost = MultiHits.SceneHost;
@@ -149,8 +153,9 @@ internal class BossRuleClientAddon : ClientAddon {
         LavaHold.SendStatus = ArenaHold.SendStatus;
         receiver.RegisterPacketHandler<ArenaFollow>(BossPacketId.ArenaFollow, packet => {
             // (0.5 world B Task 6) the scene host tells its wins again every second: only the first is logged
-            if (!packet.State.StartsWith(ArenaWins.Prefix) ||
-                !ArenaWins.Told(packet.Scene, packet.State.Substring(ArenaWins.Prefix.Length)))
+            if ((!packet.State.StartsWith(ArenaWins.Prefix) ||
+                 !ArenaWins.Told(packet.Scene, packet.State.Substring(ArenaWins.Prefix.Length))) &&
+                !SlabFights.Told(packet.Scene, packet.State))  // (0.5.1 world A) the Slab's fight, told every second
                 Debug.Log($"[BossRule] ArenaFollow received: {packet.State} ({packet.Scene})");
             // (0.3.21) another player's set state that keeps a game static (the Lech's wound): this game keeps it
             // too, in any room, so it reads it on its next entry; the word goes on to the room's echo below
@@ -171,6 +176,12 @@ internal class BossRuleClientAddon : ClientAddon {
             // the scene host's game won an ordinary arena: this game's ends too
             if (packet.State.StartsWith(ArenaWins.Prefix)) {
                 ArenaWins.Received(packet.Scene, packet.State.Substring(ArenaWins.Prefix.Length));
+                return;
+            }
+
+            // (0.5.1 world A) the scene host's fight in Slab_16: this game takes it (SlabFights)
+            if (packet.State.StartsWith(SlabFights.Prefix)) {
+                SlabFights.Received(packet.Scene, packet.State.Substring(SlabFights.Prefix.Length));
                 return;
             }
 
@@ -387,6 +398,8 @@ internal class BossRuleClientAddon : ClientAddon {
         GroundBells.Tick();
         MultiHits.Tick();
         ArenaWins.Tick();
+        if (_connected) SlabCrests.Tick();
+        if (_connected) SlabFights.Tick();
         ArenaHold.Tick();
         LavaHold.Tick();
         ArenaGates.Tick();
@@ -421,7 +434,7 @@ internal class BossRuleClientAddon : ClientAddon {
     /// </summary>
     private (StartGate, IReadOnlyList<BossEntry>)? Unarmed(string scene) {
         if (_gate == null || PlayerData.instance == null) return null;
-        var candidates = BossCatalog.Candidates(_bosses, scene, PlayerData.instance.GetBool);
+        var candidates = BossCatalog.Candidates(_bosses, scene, PlayerData.instance.GetBool, BeatenTest.Saved);
         return candidates.Count == 0 ? null : (_gate, candidates);
     }
 
@@ -442,7 +455,7 @@ internal class BossRuleClientAddon : ClientAddon {
         if (gm == null || PlayerData.instance == null) return;
 
         // A room can hold two entries (a black-threaded variant, a rematch): the best one whose start is there
-        var candidates = BossCatalog.Candidates(_bosses, gm.sceneName, PlayerData.instance.GetBool);
+        var candidates = BossCatalog.Candidates(_bosses, gm.sceneName, PlayerData.instance.GetBool, BeatenTest.Saved);
         if (candidates.Count == 0) {
             _wantArm = false;
             return;

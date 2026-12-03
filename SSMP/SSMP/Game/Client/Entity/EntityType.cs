@@ -248,5 +248,6 @@ internal enum EntityType {
     ShellwoodHive,
     FlowerQueenSpike,
     SilkFingerBlade,
-    FirstSinnerPin
+    FirstSinnerPin,
+    WardBossSpear
 }

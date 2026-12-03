@@ -15,6 +15,8 @@ public class NativeStartupTests {
     [InlineData("PilgrimHulk", false, false)] // a pilgrim outside any arena
     [InlineData("ShellwoodHive", false, true)]
     [InlineData("MossBoneCocoon", false, false)]
+    [InlineData("GarmondAndZaza", false, true)] // Library_09's Garmond, whose return his Garmond Scene sets up at once
+    [InlineData("LostGarmond", false, false)]   // his black-threaded fight (Coral_33), a bosses.json fight
     public void A_hive_and_an_arena_wave_enemy_keep_their_startup_running(string type, bool inBattleWave, bool expected) =>
         Assert.Equal(expected, NativeStartup.KeepsRunning(System.Enum.Parse<EntityType>(type), inBattleWave));
 

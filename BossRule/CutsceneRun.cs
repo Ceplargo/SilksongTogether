@@ -16,12 +16,19 @@ internal sealed class CutsceneRun {
     private readonly IReadOnlyCollection<string> _skip;
     private readonly IReadOnlyCollection<string> _bossTells;
     private readonly HashSet<string> _entered = new();
+    private readonly bool _oneChoice;
     private ushort _seen;
 
     /// <param name="skip">States never followed (a crest's To Memory: it branches away only in its own update).</param>
     /// <param name="bossTells">States the game that runs the room's boss tells, following or not (the catalog's
     /// boss_tells), and every game follows.</param>
-    public CutsceneRun(IEnumerable<string> starts, IEnumerable<string>? skip = null, IEnumerable<string>? bossTells = null) {
+    /// <param name="oneChoice">(0.5.1 world B) The run starts at a player's choice (Grand Mother Silk's bind or
+    /// Needolin): the first game to choose decides for every game. A leader that does not run the room's boss gives way
+    /// to another game's start (a choice made in the same moment ends as the scene host's), and a following game's own
+    /// presses are held (<see cref="HoldsInput"/>).</param>
+    public CutsceneRun(IEnumerable<string> starts, IEnumerable<string>? skip = null, IEnumerable<string>? bossTells = null,
+        bool oneChoice = false) {
+        _oneChoice = oneChoice;
         _starts = starts.ToList();
         _skip = (skip ?? Enumerable.Empty<string>()).ToList();
         _bossTells = (bossTells ?? Enumerable.Empty<string>()).ToList();
@@ -31,6 +38,11 @@ internal sealed class CutsceneRun {
 
     /// <summary>Whether this game's run started on its own (its player set the cutscene off): it leads, others follow it.</summary>
     public bool Leads { get; private set; }
+
+    /// <summary>(0.5.1 world B) Whether this game's FSM is kept from its own player's presses: a one-choice run this
+    /// game follows. Her Needolin states cancel when this game's Needolin is not held (ListenForDreamNail's isNotPressed),
+    /// which dropped a follower back to her Snare Prompt.</summary>
+    public bool HoldsInput => _oneChoice && Started && !Leads;
 
     /// <summary>How many states this run told the other games: the last one's number.</summary>
     public ushort Sent { get; private set; }
@@ -59,12 +71,18 @@ internal sealed class CutsceneRun {
     /// the middle); once started by a follow to each state it has not entered, so it never starts twice or goes back to a
     /// state it passed. A state told before one already seen (a resend that came in late) moves nothing.
     /// </summary>
-    public bool Follows(ushort seq, string state, string current) {
+    public bool Follows(ushort seq, string state, string current, bool runsBoss = false) {
         // (0.5 enemies B) a state the boss's own move brings: followed by any started game, the leader too, that has not
         // reached it, whatever its number (the game that runs the boss numbers it, not the leader)
         if (_bossTells.Contains(state)) return Started && state != current && !_entered.Contains(state);
         if (seq <= _seen) return false;
         _seen = seq;
+        // (0.5.1 world B) two games chose in the same moment: the one that does not run the room's boss gives way, and
+        // goes to the other's choice unless it is past it already
+        if (_oneChoice && Leads && !runsBoss && _starts.Contains(state)) {
+            Leads = false;
+            return state != current && !_entered.Contains(state);
+        }
         return !_skip.Contains(state) && !Leads && state != current && (Started ? !_entered.Contains(state) : _starts.Contains(state));
     }
 }
