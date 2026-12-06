@@ -40,6 +40,13 @@ internal partial class GamePatcher {
     private static readonly Dictionary<int, GameObject> TargetOwnerCache = new();
 
     /// <summary>
+    /// (coop, 0.6 enemies A) Pooled shots AimSpawnAtNearest has aimed, by instance ID. A retarget writes the player into the
+    /// action's fields for good, so a shot of these spawned later with no aim (after a scene change, or by another
+    /// spawner) gets its own game's hero back, as its Hero variable gave it. Kept across scenes, as the pool is.
+    /// </summary>
+    private static readonly HashSet<int> AimedSpawns = new();
+
+    /// <summary>
     /// Searches active assemblies to find a PlayMaker FSM action type matching the given class name.
     /// </summary>
     /// <param name="name">The name of the action class.</param>
@@ -157,6 +164,20 @@ internal partial class GamePatcher {
         }
 
         EnemyApprovedTargets[owner.GetInstanceID()] = target;
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies A) Aims what a spawner put out from the pool at the player nearest the spawner: its targeted
+    /// actions (FaceObjectV2, DistanceFlyV2, FireAtTarget, ChaseObjectWisp) take that player as they start (LanternAims).
+    /// Called in the scene host's game, right after the spawn.
+    /// </summary>
+    internal static void AimSpawnAtNearest(GameObject spawner, GameObject? spawned) {
+        if (spawned == null) return;
+        var nearest = PlayerTargetRegistry.GetNearestPlayer(spawner);
+        if (nearest == null) return;
+        ApproveEnemyTarget(spawned, nearest);
+        AimedSpawns.Add(spawned.GetInstanceID());
+        Logger.Info($"(coop) lantern shot aimed: {spawner.name} at {nearest.name}");
     }
 
     /// <summary>
@@ -405,6 +426,10 @@ internal partial class GamePatcher {
         var enemy = requester.GetComponentInParent<HealthManager>() != null &&
                     PlayerTargetRegistry.GetTrackedPlayerRoot(requester) == null;
         var approvedTarget = enemy ? ActionTarget(requester) : GetApprovedEnemyTarget(requester);
+        if (approvedTarget == null && AimedSpawns.Contains(requester.GetInstanceID()) && HeroController.instance != null) {
+            approvedTarget = HeroController.instance.gameObject;
+        }
+
         if (approvedTarget == null) {
             return;
         }

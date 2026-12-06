@@ -10,6 +10,18 @@ namespace SSMP.Game.Client.Entity.Component;
 /// comes back, as before. Unity-free, so it is tested without the game.
 /// </summary>
 internal static class StageEnds {
+    /// <summary>
+    /// (coop, 0.6 world A, 6d A; NOTES 1302) The state a stage object with a rest state is set to as this game takes the
+    /// room over and wakes it (ThrownComponent.WakesResting): the follow switched it off where it last lay, in its last
+    /// state, as the scene host's went back to rest. Woken so, a Skull King boulder lay on the floor in Drop (6 of 33
+    /// boulder_drops runs). Null when it is at rest already; else the FSM's own way back, its Reset state when that goes
+    /// to the rest state (the boulder's: collider off, parent back, damage 0, its start place), else the rest state.
+    /// Not inlined: boulder_drops' twin skips it, which gives null (woken as it lay).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static string? WakeState(string active, string rest, bool resetLeadsToRest) =>
+        active == rest ? null : resetLeadsToRest ? "Reset" : rest;
+
     /// <summary>No end here is waited on.</summary>
     public const float None = float.NaN;
 

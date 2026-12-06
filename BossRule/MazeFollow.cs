@@ -13,6 +13,10 @@ namespace BossRule;
 /// picks, the scene host's game tells the room its layout (each picked set and the traps on in it); a game that is not
 /// the scene host asks for it and takes it: the scene host's sets on, its own other picks off, and in each set the
 /// scene host's traps on and the rest off. The Mite Traps are left to SSMP's entity copies.
+/// (0.6 World B, Task 6c) Every ActivateRandomChildren in the room is followed too, by its path and its children's
+/// places: the room's own Level Sets draw as the picks do (probe_maze_random: Dust_Maze_01's "Mist Maze Controller/Level
+/// Set" Break L in one game, Safe (1) in the other), Dust_Maze_01's picks are Trap Sets, and two traps in one set can
+/// share a name (Dust_Maze_06's Level Set (17)).
 /// </summary>
 internal static class MazeFollow {
     public const string Prefix = MazeLayouts.Prefix;
@@ -94,10 +98,12 @@ internal static class MazeFollow {
 
     private static void Tell(string scene) {
         _told = true;
-        var word = MazeLayouts.Word(Picks.Where(p => p != null).Select(p => (p.name,
-            MazeLayouts.IsSet(p.name)
-                ? (IEnumerable<string>) Children(p.transform).Where(c => c.activeSelf).Select(c => c.name).ToList()
-                : [])));
+        var randoms = UnityEngine.Object.FindObjectsByType<ActivateRandomChildren>(FindObjectsSortMode.None)
+            .Where(r => r.gameObject.scene.name == scene && r.gameObject.activeInHierarchy)
+            .Select(r => (MazeLayouts.RandomKey(PathOf(r.transform)), (IEnumerable<string>) Places(r.transform)
+                .Where(c => c.Child.activeSelf).Select(c => c.Place.ToString()).ToList()));
+        var word = MazeLayouts.Word(Picks.Where(p => p != null)
+            .Select(p => (p.name, (IEnumerable<string>) Array.Empty<string>())).Concat(randoms));
         Send?.Invoke(scene, Prefix + word);
         Debug.Log($"[BossRule] Maze follow: told the room this game's layout {word} ({scene})");
     }
@@ -114,10 +120,14 @@ internal static class MazeFollow {
             // to the scene's root as the controller's own SetParent moves a pick, so its traps' paths are the scene
             // host's (TrapFollow names a trap by its path)
             if (pick.transform.parent != null) pick.transform.parent = null;
-            if (!MazeLayouts.IsSet(pick.name)) continue;
-            foreach (var trap in Children(pick.transform)) {  // ...and its traps are set after it
-                var want = MazeLayouts.WantsTrap(layout, pick.name, trap.name);
-                if (trap.activeSelf != want) trap.SetActive(want);
+        }
+
+        foreach (var (path, on) in MazeLayouts.Randoms(layout)) {  // ...and every random's children are set after
+            var random = GameObject.Find("/" + path);  // from the scene's root; a maze room loads alone
+            if (random == null) continue;
+            foreach (var (child, place) in Places(random.transform)) {
+                var want = on.Contains(place);
+                if (child.activeSelf != want) child.SetActive(want);
             }
         }
 
@@ -131,6 +141,16 @@ internal static class MazeFollow {
             if (!MazeLayouts.Kept(c.name)) yield return c.gameObject;
         }
     }
+
+    /// <summary>A transform's children that this follow switches, each with its place among all its children.</summary>
+    private static IEnumerable<(GameObject Child, int Place)> Places(Transform t) {
+        for (var i = 0; i < t.childCount; i++) {
+            var c = t.GetChild(i);
+            if (!MazeLayouts.Kept(c.name)) yield return (c.gameObject, i);
+        }
+    }
+
+    private static string PathOf(Transform t) => t.parent == null ? t.name : PathOf(t.parent) + "/" + t.name;
 
     private static PlayMakerFSM? MazeController() {
         foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None)) {

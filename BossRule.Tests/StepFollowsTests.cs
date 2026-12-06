@@ -140,4 +140,26 @@ public class StepFollowsTests {
         Assert.False(StepFollows.TellsOnEvent(StepFollows.KindOf("junk_chute_ manual", "Control"), "Flow"));
         Assert.False(StepFollows.TellsOnEvent(-1, "State 2"));
     }
+
+    // 0.6 World B, 6a B: the Bell Eater's death (Bellway_Centipede_Arena). Centipede Control runs in each game; its Can Die
+    // waits for CENTIPEDE DYING from the head's and butt's own Death Control, which a following game's copies never run, so
+    // its fight stayed at Can Die: the arena's BodyWall Hero Blockers shut and no Bell Beast DefeatedCentipede NPC
+    // (probe_6ab_after_win, local/runs/unit/2026-12-04-world-b-after-win-3.txt). The scene host's Death Head Antic (a
+    // 1.5 s Wait, seen by a look) is told; a following game takes it and runs the rest itself.
+    [Fact]
+    public void The_bell_eaters_death_follows_the_scene_hosts_from_its_death_head() {
+        var control = StepFollows.KindOf("Centipede Control", "Control");
+        Assert.NotEqual(-1, control);
+        Assert.Equal(-1, StepFollows.KindOf("Giant Centipede Head", "Control"));  // the bodies are SSMP's
+        Assert.True(StepFollows.Tells(control, "Death Head Antic"));
+        Assert.False(StepFollows.Tells(control, "Can Die"));
+        Assert.False(StepFollows.Tells(control, "Wait For Both Left"));
+        Assert.Equal("Death Head Antic", StepFollows.EnterOf(control, "Death Head Antic"));
+        Assert.False(StepFollows.TellsOnEvent(control, "Death Head Antic"));
+        // its fight before the death runs in each game as it did: no event is left to the scene host
+        Assert.False(StepFollows.Blocks(control, "CENTIPEDE DYING", "Can Die"));
+        Assert.False(StepFollows.Blocks(control, "NEXT", "Set P3"));
+        Assert.False(StepFollows.Picks(control));
+        Assert.False(StepFollows.Restarts(control, sceneHost: true, state: "Can Die", secondsIn: 10f));
+    }
 }

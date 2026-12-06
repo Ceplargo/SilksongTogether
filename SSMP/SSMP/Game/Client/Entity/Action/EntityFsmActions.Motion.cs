@@ -408,6 +408,48 @@ internal static partial class EntityFsmActions {
 
     #endregion
 
+    #region SetPosition2d
+
+    /// <summary>
+    /// (coop, 0.6 enemies A) Builds network data from the FSM action: where the object ended up (the game has run it
+    /// already), when PlacedTargets sends it (Lost Lace's Slam Tendrils).
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, SetPosition2d action) {
+        var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
+        if (gameObject == null || !PlacedTargets.Sends(action.everyFrame, IsHero(gameObject), IsObjectInRegistry(gameObject))) {
+            return false;
+        }
+
+        var position = gameObject.transform.position;
+        data.Packet.Write(position.x);
+        data.Packet.Write(position.y);
+        return true;
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies A) Applies network data to the FSM action: the object goes where the scene host's went,
+    /// keeping its own z. Without data (a start-up state) nothing moves, as before: the copy's variables are not the
+    /// scene host's.
+    /// </summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData? data, SetPosition2d action) {
+        if (data == null) {
+            return;
+        }
+
+        var x = data.Packet.ReadFloat();
+        var y = data.Packet.ReadFloat();
+        var gameObject = TargetOf(action.Fsm, action.gameObject);
+        if (gameObject != null && !IsHero(gameObject)) {
+            gameObject.transform.position = new Vector3(x, y, gameObject.transform.position.z);
+        }
+    }
+
+    /// <summary>Whether the object is this game's hero.</summary>
+    private static bool IsHero(GameObject gameObject) =>
+        global::HeroController.SilentInstance is { } hero && hero.gameObject == gameObject;
+
+    #endregion
+
     #region MatchScaleSign
 
     /// <summary>
@@ -449,6 +491,98 @@ internal static partial class EntityFsmActions {
         if (target != null) {
             target.transform.localScale = new Vector3(scale.x, scale.y, target.transform.localScale.z);
         }
+    }
+
+    #endregion
+
+    #region MatchScaleSignV2
+
+    /// <summary>
+    /// (coop, 0.6 enemies A) Builds network data from the FSM action: the scale its target ended up with, as for
+    /// MatchScaleSign. Not for the FSM's own object or an entity. A Black Thread Core's whip sign (in every dumped room
+    /// the only use).
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, MatchScaleSignV2 action) {
+        var target = action.Fsm.GetOwnerDefaultTarget(action.Target);
+        if (target == null || target == action.Fsm.GameObject || IsObjectInRegistry(target)) {
+            return false;
+        }
+
+        var scale = target.transform.localScale;
+        data.Packet.Write(scale.x);
+        data.Packet.Write(scale.y);
+        return true;
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies A) Applies network data to the FSM action: the target's scale as the scene host's, or without
+    /// data (a copy's init, TakeoverStates.SetsCoreWhipSign) the action's own rule: per axis, MatchScaleSign gives the
+    /// target its object's world sign, InvertScaleSign the opposite one.
+    /// </summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData? data, MatchScaleSignV2 action) {
+        var target = TargetOf(action.Fsm, action.Target);
+        var matchTo = TargetOf(action.Fsm, action.MatchTo);
+        Vector3 scale;
+        if (data != null) {
+            scale = new Vector3(data.Packet.ReadFloat(), data.Packet.ReadFloat(), 0f);
+        } else if (target != null && matchTo != null) {
+            var own = target.transform.lossyScale;
+            var to = matchTo.transform.lossyScale;
+            scale = target.transform.localScale;
+            scale.x = Matched(scale.x, own.x, to.x, action.MatchX);
+            scale.y = Matched(scale.y, own.y, to.y, action.MatchY);
+        } else {
+            return;
+        }
+
+        if (target != null) {
+            target.transform.localScale = new Vector3(scale.x, scale.y, target.transform.localScale.z);
+        }
+
+        static float Matched(float local, float own, float to, HutongGames.PlayMaker.FsmEnum match) {
+            var type = (MatchScaleSignV2.MatchType) (object) match.Value;
+            if (type == MatchScaleSignV2.MatchType.None) return local;
+            if (type == MatchScaleSignV2.MatchType.InvertScaleSign) own = -own;
+            return own * to < 0f ? -local : local;
+        }
+    }
+
+    #endregion
+
+    #region RandomlyFlipScale
+
+    /// <summary>
+    /// (coop, 0.6 enemies B) Builds network data from the FSM action: the x scale its object ended up with (this runs
+    /// after its OnEnter), so the other games take the scene host's random flip (FlipFollow). Not for the FSM's own
+    /// object or an entity, whose scale SSMP sends. The Clover Dancers' Tornado_Spin.
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, HutongGames.PlayMaker.Actions.RandomlyFlipScale action) {
+        var target = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
+        if (target == null || target == action.Fsm.GameObject || IsObjectInRegistry(target) || !FlipFollow.Takes()) {
+            return false;
+        }
+
+        data.Packet.Write(target.transform.localScale.x);
+        return true;
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies B) Applies network data to the FSM action: the object's x scale takes the scene host's sign.
+    /// Without data (a copy's init) nothing: a copy flips no coin of its own.
+    /// </summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData? data, HutongGames.PlayMaker.Actions.RandomlyFlipScale action) {
+        if (data == null) {
+            return;
+        }
+
+        var sent = data.Packet.ReadFloat();
+        var target = TargetOf(action.Fsm, action.gameObject);
+        if (target == null) {
+            return;
+        }
+
+        var scale = target.transform.localScale;
+        target.transform.localScale = new Vector3(FlipFollow.Took(scale.x, sent), scale.y, scale.z);
     }
 
     #endregion

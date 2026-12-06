@@ -408,6 +408,7 @@
   "scene": "Memory_Coral_Tower",
   "gate": "door_wakeInMemory",
   "boss": "Coral King",
+  "ordinaryArenas": true,
   "start": {
    "kind": "fsm",
    "object": "Coral King",
@@ -1071,6 +1072,9 @@
    "object": "Start Range"
   },
   "needs": {},
+  "onward": [
+   {"object": "Boss Scene/Gates/First Weaver Gate (1)", "from": ["left1"]}
+  ],
   "hp": 480,
   "phases": [
    {
@@ -1450,5 +1454,155 @@
   "beaten": {
    "saved": "Weave_03/Boss Scene"
   }
+ },
+ {
+  "flag": "coopMossEvolver",
+  "scene": "Tut_02",
+  "gate": "right1",
+  "boss": "Mossbone Mother Ambient",
+  "start": {
+   "kind": "fsm",
+   "object": "Mossbone Mother Ambient",
+   "fsm": "Control",
+   "state": "Dormant|Woken Idle",
+   "event": "BLOCKED HIT|TOOK DAMAGE|ATTACK"
+  },
+  "area": {
+   "kind": "room"
+  },
+  "needs": {
+   "blackThreadWorld": true
+  },
+  "hp": 350,
+  "phases": [
+   {
+    "object": "Mossbone Mother Ambient",
+    "fsm": "Control",
+    "var": "HP Half",
+    "value": 244
+   },
+   {
+    "object": "Mossbone Mother Ambient",
+    "fsm": "Control",
+    "var": "HP P2",
+    "value": 332
+   }
+  ],
+  "beaten": {
+   "saved": "Tut_02/Mossbone Mother Ambient"
+  }
+ },
+ {
+  "flag": "coopLostLace",
+  "scene": "Abyss_Cocoon",
+  "gate": "door_entry",
+  "boss": "Lost Lace Boss",
+  "start": {
+   "kind": "fsm",
+   "object": "Intro Control",
+   "fsm": "Control",
+   "state": "Idle|Encountered",
+   "event": "ENTER|HORNET ENTERED"
+  },
+  "area": {
+   "kind": "room"
+  },
+  "needs": {},
+  "hp": 1800,
+  "phases": [
+   {
+    "object": "Lost Lace Boss",
+    "fsm": "Death Control",
+    "var": "P2 HP",
+    "value": 1350
+   },
+   {
+    "object": "Lost Lace Boss",
+    "fsm": "Death Control",
+    "var": "P3 HP",
+    "value": 900
+   }
+  ]
+ },
+ {
+  "flag": "UnlockedFastTravelTeleport",
+  "scene": "Bellway_Centipede_Arena",
+  "gate": "door_centipedeExit",
+  "boss": "Giant Centipede Head|Giant Centipede Butt",
+  "start": {
+   "kind": "fsm",
+   "object": "Centipede Control",
+   "fsm": "Control",
+   "state": "Dormant",
+   "event": "ENTER"
+  },
+  "area": {
+   "kind": "trigger",
+   "object": "Start Range"
+  },
+  "needs": {
+   "blackThreadWorld": true
+  },
+  "hp": 400,
+  "phases": [
+   {
+    "object": "Centipede Control",
+    "fsm": "Control",
+    "var": "P1 HP",
+    "value": 600
+   },
+   {
+    "object": "Centipede Control",
+    "fsm": "Control",
+    "var": "P2 HP",
+    "value": 320
+   }
+  ]
+ },
+ {
+  "flag": "coopZango",
+  "scene": "Crawl_10",
+  "gate": "right1",
+  "boss": "Blue Assistant",
+  "start": {
+   "kind": "fsm",
+   "object": "Blue Assistant",
+   "fsm": "Control",
+   "state": "Rest",
+   "event": "WAKE|TOOK DAMAGE"
+  },
+  "area": {
+   "kind": "room"
+  },
+  "needs": {
+   "blackThreadWorld": true
+  },
+  "hp": 1000,
+  "phases": [
+   {
+    "object": "Blue Assistant",
+    "fsm": "Phase Control",
+    "var": "P2 HP",
+    "value": 950
+   },
+   {
+    "object": "Blue Assistant",
+    "fsm": "Phase Control",
+    "var": "P3 HP",
+    "value": 750
+   },
+   {
+    "object": "Blue Assistant",
+    "fsm": "Phase Control",
+    "var": "P4 HP",
+    "value": 500
+   },
+   {
+    "object": "Blue Assistant",
+    "fsm": "Phase Control",
+    "var": "P5 HP",
+    "value": 250
+   }
+  ]
  }
 ]

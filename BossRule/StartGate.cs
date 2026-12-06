@@ -58,11 +58,12 @@ internal sealed class StartGate {
     private BattleScene? _followedBattle;
     private string _followedScene = "";
     private bool _shutOnward;
+    private readonly List<(GameObject Parent, List<GameObject> Kept)> _madeOn = [];
     private bool _loadHeld;
     private bool _followed;
 
     /// <summary>A follow message's state: this game's held start went, in a game that is not the scene host.</summary>
-    public const string StartedPrefix = "Started in another game";
+    public const string StartedPrefix = FollowedStart.Prefix;
 
     /// <summary>(coop, 0.5 enemies B) Sends that a scene's fight (by its boss's flag) started in this game: to the scene
     /// host, whose own start then runs (<see cref="FollowOtherStart"/>).</summary>
@@ -142,15 +143,17 @@ internal sealed class StartGate {
     /// dropped a held one, and the boss never started where it runs (Moss Mother, World B's walk_past after snare_ending).
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
-    public void FollowOtherStart(string scene, string flag) {
+    public void FollowOtherStart(string scene, string flag, ushort? starter = null) {
         if (_entry == null || _entry.Scene != scene || _entry.Flag != flag) return;
-        Debug.Log($"[BossRule] The fight with {_entry.Boss} ({flag}) started in another player's game: it starts here");
+        Debug.Log($"[BossRule] The fight with {_entry.Boss} ({flag}) started in another player's game: it starts here" +
+                  (starter is { } by ? $" (started by {by})" : ""));
         if (_fsm != null && _entry.WaitingIn(_fsm.ActiveStateName, _refights)?.FirstEvent is { } start) {
             _fsm.SendEvent(start);
         }
 
         var battle = _battle;
-        if (_entry != null) Started();
+        // (coop, 0.6 mini PC) the starter is a fighter, though its hero may not be in the arena here yet (FollowedStart)
+        if (_entry != null) Started(starter);
         if (battle != null && !BattleStarted(battle) && !BattleCompleted(battle)) battle.StartBattle();  // disarmed: it goes
     }
 
@@ -233,16 +236,34 @@ internal sealed class StartGate {
     /// player could walk past the waiting boss (round three's walk-past sweep). Only what the start itself shuts is
     /// named, so the win opens it again as usual; the way in is never named, in the second player's game either. Not
     /// inlined: walk_past's twin switches it off with a patch.
+    /// (0.6 enemies B) A named object none of whose copies has its parent on, but one under an off parent whose own
+    /// parent is on: that parent is switched on for the hold with its other children off, and both go back when the
+    /// hold ends (Disarm). The White Cloverstag's start switches on the whole Boss Scene/Gates (Control's Roar), so its
+    /// onward gate's parent is off while the fight waits, and the parent alone on would shut the way in too (NOTES 1225).
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public void ShutsOnward() {
         if (_shutOnward || _entry?.Onward is not { Count: > 0 } onward) return;
         _shutOnward = true;
         var entryGate = GameManager.SilentInstance is { } gm ? gm.entryGateName : null;
-        var shut = Onward.Shut(onward, entryGate);
-        var found = shut.SelectMany(SceneObjects.Named)
-            .Where(go => InRoom(go.transform, _scene) && (go.transform.parent == null || go.transform.parent.gameObject.activeInHierarchy))
-            .ToList();
+        var found = new List<GameObject>();
+        foreach (var name in Onward.Shut(onward, entryGate)) {
+            var inRoom = SceneObjects.Named(name).Where(go => InRoom(go.transform, _scene)).ToList();
+            var live = inRoom.Where(go => ParentOn(go.transform)).ToList();
+            if (live.Count == 0) {
+                live = inRoom.Where(go => ParentOn(go.transform.parent)).ToList();
+                foreach (var parent in live.Select(go => go.transform.parent).Distinct()) {
+                    var kept = parent.Cast<Transform>().Select(c => c.gameObject)
+                        .Where(c => c.activeSelf && !live.Contains(c)).ToList();
+                    kept.ForEach(c => c.SetActive(false));
+                    _madeOn.Add((parent.gameObject, kept));
+                    parent.gameObject.SetActive(true);
+                }
+            }
+
+            found.AddRange(live);
+        }
+
         foreach (var go in found) {
             var gate = go.GetComponents<PlayMakerFSM>().FirstOrDefault(f => f.FsmName == "BG Control");
             if (gate != null) gate.SendEvent("BG CLOSE");
@@ -253,7 +274,20 @@ internal sealed class StartGate {
                   $"{string.Join(", ", found.Select(go => go.name))}");
     }
 
+    private static bool ParentOn(Transform t) => t.parent == null || t.parent.gameObject.activeInHierarchy;
+
+    /// <summary>(0.6 enemies B) Each parent ShutsOnward switched on goes off again, and its other children back on.</summary>
+    private void PutBack() {
+        foreach (var (parent, kept) in _madeOn) {
+            if (parent != null) parent.SetActive(false);
+            kept.Where(c => c != null).ToList().ForEach(c => c.SetActive(true));
+        }
+
+        _madeOn.Clear();
+    }
+
     public void Disarm() {
+        PutBack();
         if (_message != "") _sendStatus(_scene, "");
         _message = "";
         _entry = null;
@@ -362,7 +396,7 @@ internal sealed class StartGate {
     /// <summary>
     /// The fight is on; nothing more to hold.
     /// </summary>
-    private void Started() {
+    private void Started(ushort? starter = null) {
         var entry = _entry!;
         var presence = Presence.Collect(entry, _client, _area);
         Debug.Log($"[BossRule] The fight with {entry.Boss} ({entry.Flag}) starts");
@@ -375,9 +409,10 @@ internal sealed class StartGate {
             return;
         }
 
-        ScaleBoss(entry, presence.Count(p => p.InArea));
-        _fightStarted(entry, presence.Where(p => p.InArea && p.Id != Presence.LocalId).Select(p => p.Id).ToArray(),
-            presence.Any(p => p.InArea && p.Id == Presence.LocalId));
+        var others = FollowedStart.Others(presence.Where(p => p.InArea && p.Id != Presence.LocalId).Select(p => p.Id), starter);
+        var localIn = presence.Any(p => p.InArea && p.Id == Presence.LocalId);
+        ScaleBoss(entry, others.Length + (localIn ? 1 : 0));
+        _fightStarted(entry, others, localIn);
     }
 
     /// <summary>

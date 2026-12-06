@@ -72,7 +72,7 @@ internal class SaveChanges {
         // (coop, 0.5 world B) a pickup another player took, kept by a PlayerData bool (Slab_16b's Broodmother Eye,
         // broodMotherEyeCollected), goes here at once, by the game's own check as its room loads; it stayed out in this
         // game until then, for its player to take again (the story sweep, WORLDB-1 group C, all four orders)
-        if (name != null && arrived is true) HidePickupsKeptBy(name);
+        if (name != null && arrived is true && SaveSyncRules.LooksIntoRooms(joining, SaveManager.RoomLoaded())) HidePickupsKeptBy(name);
         
         var currentScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
     }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
+using SSMP.Game.Client.Entity.Component;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
 using UnityEngine;
@@ -466,19 +467,48 @@ internal static partial class EntityFsmActions {
 
     #region SimulateDeath
 
-    /// <summary>Builds network data from the FSM action.</summary>
-    private static bool GetNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeath action) =>
-        true;
+    /// <summary>
+    /// Builds network data from the FSM action (it has run: FsmActionHooks calls orig first): the corpse it made in the
+    /// scene host's game, if any, as a death sends it (HealthManagerComponent.TakeHostCorpse: its place, turn and
+    /// velocity), so the copy's corpse starts there (SimulatedCorpse). Its target's place would not do: the next state
+    /// may move it at once (the Brood Mother's flies go to (-100, 10) in Ready for Mother: 163 units off), and the scene
+    /// host's corpse is flung by the killing hit (the friend's popped 3 to 6 units off with no fling; NOTES 1083).
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeath action) {
+        var target = action.target.GetSafe(action);
+        var corpse = target == null ? null : HealthManagerComponent.TakeHostCorpse(target);
+        data.Packet.Write(corpse != null);
+        if (corpse != null) {
+            var body = corpse.GetComponent<Rigidbody2D>();
+            data.Packet.Write(corpse.transform.position.x);
+            data.Packet.Write(corpse.transform.position.y);
+            data.Packet.Write(corpse.transform.eulerAngles.z);
+            data.Packet.Write(body != null ? body.linearVelocity.x : 0f);
+            data.Packet.Write(body != null ? body.linearVelocity.y : 0f);
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Applies network data to the FSM action: the copy shows the death's effects (its sound, the camera shake when it
-    /// is on screen, its blood), not its corpse or the journal's kill (the scene host's game makes those, and the save
-    /// is the host's). A summoned enemy that its boss takes back dies so (the Savage Beastfly's bugs), and the Widow's
-    /// and Garmond's staggers: uncopied, the friend heard no death and felt no shake (865 such actions in the room
-    /// dumps, with the two below).
+    /// is on screen, its blood) and, as the game's action does, its corpse when that is a recyclable one (SimulatedCorpse);
+    /// not the journal's kill (the save is the host's). A summoned enemy that its boss takes back dies so (the Savage
+    /// Beastfly's bugs, the Brood Mother's small flies), and the Widow's and Garmond's staggers: uncopied, the friend
+    /// heard no death and felt no shake (865 such actions in the room dumps, with the two below).
     /// </summary>
-    private static void ApplyNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeath action) =>
-        EmitDeathEffects(data, TargetOf(action.Fsm, action.target));
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeath action) {
+        // a start-up state's action comes with no data (EmitDeathEffects skips it); no corpse in the scene host's game,
+        // none here
+        CorpseSnapshot? corpse = data != null && data.Packet.ReadBool()
+            ? new CorpseSnapshot(new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()), data.Packet.ReadFloat(),
+                new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()))
+            : null;
+        EmitDeathEffects(data, TargetOf(action.Fsm, action.target), corpse);
+    }
+
+    /// <summary>The scene host's corpse as SimulateDeath made it: its place, turn (degrees) and velocity.</summary>
+    private readonly record struct CorpseSnapshot(Vector2 Position, float Rotation, Vector2 Velocity);
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data,
@@ -500,8 +530,18 @@ internal static partial class EntityFsmActions {
         "EmitEffects", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
     );
 
-    /// <summary>The death effects of a copy, without a corpse (EnemyDeathEffects.EmitEffects).</summary>
-    private static void EmitDeathEffects(EntityNetworkData? data, GameObject? target) {
+    private static readonly System.Reflection.MethodInfo? EmitCorpseMethod = typeof(EnemyDeathEffects).GetMethod(
+        "EmitCorpse", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
+    );
+
+    private static readonly System.Reflection.PropertyInfo? CorpseRecyclableProperty = typeof(EnemyDeathEffects)
+        .GetProperty("IsCorpseRecyclable", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+    /// <summary>
+    /// The death effects of a copy (EnemyDeathEffects.EmitEffects); with the scene host's corpse, first the copy's own
+    /// as SimulateDeath makes it (SimulatedCorpse).
+    /// </summary>
+    private static void EmitDeathEffects(EntityNetworkData? data, GameObject? target, CorpseSnapshot? corpse = null) {
         // a start-up state's action comes with no data (EntityInitializer, for every copy, the scene host's too):
         // skipped, or it would play in every game
         if (data == null) {
@@ -510,9 +550,44 @@ internal static partial class EntityFsmActions {
 
         var effects = target == null ? null : target.GetComponent<EnemyDeathEffectsRegular>();
         if (effects != null) {
-            EmitEffectsMethod?.Invoke(effects, [null]);
+            EmitEffectsMethod?.Invoke(effects, [corpse is { } snapshot ? SimulatedCorpse(effects, snapshot) : null]);
         }
     }
+
+    /// <summary>
+    /// (coop, 0.6 enemies B, Task 8; NOTES 1081) A copy's corpse from SimulateDeath, as the game's action makes it in the
+    /// scene host's game: only a recyclable corpse (a pooled one), with no attack direction. The Brood Mother takes her
+    /// small flies back by SimulateDeath, and each one's corpse (Corpse Slab Fly BabyExploder) pops with a hit box of
+    /// damage 2: without it, the late pops showed only in the game that runs the room, and the friend could not be hit
+    /// by them (NOTES 972). It starts as the scene host's (snapshot), as a death's corpse does. Null when the switch is
+    /// off, the corpse is not recyclable, or making it threw: the death's sounds, shake and blood still play (SSMP's
+    /// apply swallows a throw, and Wisp_03's Bell Goomba lost all three in the friend's game in 5 of 5 runs; NOTES 1083),
+    /// and the throw is logged with its place.
+    /// </summary>
+    private static GameObject? SimulatedCorpse(EnemyDeathEffects effects, CorpseSnapshot snapshot) {
+        if (!CopiesSimulatedCorpse() || EmitCorpseMethod == null || CorpseRecyclableProperty?.GetValue(effects) is not true) {
+            return null;
+        }
+
+        try {
+            object?[] args = [null, 1f, AttackTypes.Generic, NailElements.None, null, null, false];
+            var corpse = EmitCorpseMethod.Invoke(effects, args) as GameObject;
+            if (corpse != null) {
+                HealthManagerComponent.ApplyCorpseSnapshot(corpse, snapshot.Position, snapshot.Rotation, snapshot.Velocity);
+            }
+
+            return corpse;
+        } catch (System.Exception e) {
+            var inner = e.InnerException ?? e;
+            Logger.Warn($"(coop) a copied SimulateDeath's corpse failed on {effects.name}: {inner.GetType().Name}: " +
+                        $"{inner.Message} {inner.StackTrace?.Split('\n')[0].Trim()}");
+            return null;
+        }
+    }
+
+    /// <summary>The switch: skipped in a twin, a copy's SimulateDeath leaves no corpse, as before this fix.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool CopiesSimulatedCorpse() => true;
 
     #endregion
 

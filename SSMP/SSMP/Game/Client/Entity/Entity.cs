@@ -373,6 +373,13 @@ internal class Entity {
         var copyHealth = Object.Client.GetComponent<HealthManager>();
         if (copyHealth != null && CopySaves.Ignored()) copyHealth.ignorePersistence = true;
 
+        // (coop, 0.6 enemies A) a lantern's copy saves its break under its lantern's id, so the break is sent (LanternBreaks)
+        if (LanternBreaks.KeepsId(Object.Host.name)) {
+            var hostItem = Object.Host.GetComponent<PersistentBoolItem>();
+            var copyItem = Object.Client.GetComponent<PersistentBoolItem>();
+            if (hostItem != null && copyItem != null) copyItem.ItemData.ID = hostItem.ItemData.ID;
+        }
+
         // Remove all components that (re-)activate FSMs
         foreach (var fsmActivator in Object.Client.GetComponents<FSMActivator>()) {
             fsmActivator.StopAllCoroutines();
@@ -605,6 +612,8 @@ internal class Entity {
             _components[EntityComponentType.Health] = hmComponent;
             _components[EntityComponentType.Invincibility] = hmComponent;
             _components[EntityComponentType.BlockedHit] = hmComponent;
+            _components[EntityComponentType.BlackThreadAttack] = hmComponent;
+            _components[EntityComponentType.BlackThreadShown] = hmComponent;
 
             // Check if the object from the health manager is in any of the colosseum trial scenes and remove the
             // geo drops from them if so
@@ -767,7 +776,10 @@ internal class Entity {
         }
 
         // What an enemy spawns from the pool, and its stage objects, fly where the scene host's do (see ThrownComponent)
+        // (coop, 0.6) and a listed fling (FlungThrows.Has): the Lightbearer only flings, with no pool spawn of its own;
+        // (coop, 0.6 enemies B) a Black Thread enemy's too: its attack children's spawns (ThreadAttack.SpawnMarker)
         if (ThrownComponent.HasStage(Object.Host.name) || FlungThrows.DropsFollowed(Object.Host.name) ||
+            FlungThrows.Has(Object.Host.name) || Object.Host.GetComponent<BlackThreadState>() != null ||
             _fsms.Host.Any(fsm => fsm.FsmStates.Any(state => state.Actions.Any(action => action is SpawnObjectFromGlobalPool)))) {
             _components[EntityComponentType.Thrown] =
                 ComponentFactory.InstantiateByType(EntityComponentType.Thrown, _netClient, Id, Object);
@@ -916,6 +928,8 @@ internal class Entity {
             if (self is SpawnObjectFromGlobalPool spawn) {
                 networkData.Packet.Write(Thrown?.Track(spawn.storeObject.Value, (byte) hookedEntityAction.FsmIndex,
                     (byte) hookedEntityAction.StateIndex, (byte) hookedEntityAction.ActionIndex) ?? 0);
+                // (coop, 0.6 enemies A) a Wisp Flame Lantern's fireball chases the player nearest the lantern (LanternAims)
+                if (LanternAims.AimsAtNearest(Object.Host.name)) GamePatcher.AimSpawnAtNearest(Object.Host, spawn.storeObject.Value);
             }
 
             // (coop) a replayed turn after its boxes' switch of the same step, not before it (TurnBoxes)
@@ -979,12 +993,22 @@ internal class Entity {
             }
 
             // The hidden host object stands where its client object is, so the scene's objects that track it (a
-            // boss's stage spotlights) see the enemy where the players do
+            // boss's stage spotlights) see the enemy where the players do; and faces as it does, so those that read its
+            // facing by name (the Coral King's spears) read the copy's (coop, 0.6; HiddenFacing)
             if (Object.Client != null) {
                 if (_hasParent) {
                     Object.Host.transform.localPosition = Object.Client.transform.localPosition;
                 } else {
                     Object.Host.transform.position = Object.Client.transform.position;
+                }
+
+                var hiddenScale = Object.Host.transform.localScale;
+                var turnedX = HiddenFacing.TurnedX(
+                    Object.Client.transform.lossyScale.x, Object.Host.transform.lossyScale.x, hiddenScale.x
+                );
+                if (turnedX != hiddenScale.x) {
+                    hiddenScale.x = turnedX;
+                    Object.Host.transform.localScale = hiddenScale;
                 }
             }
 
@@ -1327,7 +1351,10 @@ internal class Entity {
     public void InitializeHost(uint sceneHostEpoch = 0) {
         LetGoBones();
         ResetChildAnimation(sceneHostEpoch);
-        if (!_uninterruptedStartup) Object.Host.SetActive(_originalIsActive);
+        if (!_uninterruptedStartup) {
+            Object.Host.SetActive(_originalIsActive);
+            SetsUpItems(Object.Host);
+        }
 
         // Also update the last active variable to account for this potential change
         // Otherwise we might trigger the update sending of activity twice
@@ -1353,6 +1380,23 @@ internal class Entity {
         _activateGameObjectHook?.Dispose();
         _activateGameObjectHook = null;
         Forget(HeldHosts, Object.Host);
+    }
+
+    /// <summary>
+    /// (coop, 0.6) The scene host's enemy is turned off as its room loads, before its Start, and back on here: each of its
+    /// PersistentItems subscribed its ResetState as it came on (OnEnable) but sets up its item data only in Start, the
+    /// next frame. A bench rest in that frame (a hosted continue at Bone_04's bench) threw PersistentItem.ResetState's
+    /// NullReferenceException, and the game skipped the other items' resets and the scene's (World A's
+    /// probe_bench_reset_alone; old_save_check --from 0.5.1 --act2). ItemData's getter runs the game's own EnsureSetup,
+    /// what Start would. The same in the other games, where each copy comes on (UpdateIsActive): a friend that joined
+    /// at the bench turned the copies on as it entered the host's room and its own respawn's reset came in that frame
+    /// (World A's old_save_check, the friend's log, after the first fix); and where a takeover turns the original back
+    /// on (MakeHost). Not inlined: the twin skips it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void SetsUpItems(GameObject entity) {
+        foreach (var item in entity.GetComponentsInChildren<PersistentBoolItem>(true)) _ = item.ItemData;
+        foreach (var item in entity.GetComponentsInChildren<PersistentIntItem>(true)) _ = item.ItemData;
     }
 
     /// <summary>
@@ -1578,6 +1622,21 @@ internal class Entity {
                 fsm.FsmVariables.GetFsmGameObject("Destination") is { Value: null } destination) {
                 destination.Value = fsm.FsmVariables.GetFsmGameObject(from)?.Value;
             }
+
+            // (coop, 0.6 enemies A) a GameObject variable a GetChildNum picks: the child at the carried index
+            // (TakeoverStates.ChildPick; Clover_18's Dragonfly Large's Next Node)
+            foreach (var pick in fsm.FsmStates.SelectMany(state => state.Actions).OfType<GetChildNum>()) {
+                if (pick.store is not { UseVariable: true } stored ||
+                    fsm.FsmVariables.GetFsmGameObject(stored.Name) is not { Value: null } store) continue;
+                var parent = fsm.Fsm.GetOwnerDefaultTarget(pick.gameObject);
+                var index = pick.childIndex.UseVariable
+                    ? fsm.FsmVariables.GetFsmInt(pick.childIndex.Name)?.Value
+                    : pick.childIndex.Value;
+                if (parent != null && index is { } i &&
+                    TakeoverStates.ChildPick(i, parent.transform.childCount) is { } picked) {
+                    store.Value = parent.transform.GetChild(picked).gameObject;
+                }
+            }
         }
 
         // We need to set the isKinematic property of rigid bodies to ensure physics work again after enabling
@@ -1726,6 +1785,7 @@ internal class Entity {
         Object.Client.SetActive(false);
         if (Flock is { } flock) flock.ActivateHost(clientActive, flockClip);
         else Object.Host.SetActive(clientActive);
+        SetsUpItems(Object.Host);
 
         // (coop, 0.4) A crawler as the runner's StartCrawler left it, now that its Awake has run (TakeoverCrawlers):
         // its body before the states that threw are entered again (a StopCrawler among them resets its hold), and its
@@ -2272,6 +2332,7 @@ internal class Entity {
             ApplyHeldRenderer();
             if (active) _seenDeadAt = null;
             Object.Client.SetActive(active);
+            if (active) SetsUpItems(Object.Client);
             if (active && _isControlled && !_announced) Announce();
         } else {
             //Logger.Warn($"Entity ({Id}, {Type}) could not update active, because client object is null");
@@ -2362,6 +2423,12 @@ internal class Entity {
             if (death >= 0 && _isControlled &&
                 DeathOrder.WaitsForBox(i, lastBox, death, BoxOnFrame(), Time.frameCount)) {
                 return i;
+            }
+
+            if (data.Type == EntityComponentType.ThrownBreak) {
+                // (coop, 0.6) another game's copy of a throw broke on that game's player (see ThrownBreaks)
+                Thrown?.Update(data, alreadyInSceneUpdate);
+                continue;
             }
 
             if (data.Type == EntityComponentType.WalkEvent) {
@@ -2459,8 +2526,12 @@ internal class Entity {
                 // (coop) a throw it spawned seconds ago has ended or moved on in the scene host's game; one still out
                 // comes back at its place from the next thrown update. Anything else still plays (LateSpawns). The scene
                 // host's number comes after the spawn's place and rotation (6 floats)
+                // (coop, 0.6 enemies B) and so does one whose throw this game already copied from that update, which
+                // came first (ThrownCopies.SkipsReplay: else both showed)
                 if (action is SpawnObjectFromGlobalPool &&
-                    LateSpawns.Skips(late, data.Packet.PeekByte(6 * sizeof(float)), Thrown != null)) continue;
+                    (LateSpawns.Skips(late, data.Packet.PeekByte(6 * sizeof(float)), Thrown != null) ||
+                     ThrownCopies.SkipsReplay(Thrown?.CopiedFirst(data.Packet.PeekByte(6 * sizeof(float))) == true)))
+                    continue;
 
                 // (coop) the copy's own renderer turned by its FSM waits with a hide that waits for its death, or a
                 // switch-off for that death (HoldsRenderer)

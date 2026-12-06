@@ -197,6 +197,8 @@ internal static partial class EntityFsmActions {
         var numSpawns = data.Packet.ReadByte();
         for (var i = 0; i < numSpawns; i++) {
             var go = action.gameObject.Value.Spawn(position, Quaternion.Euler(Vector3.zero));
+            // (coop, 0.6) a followed fling's replayed object goes back to the pool: the scene host's copy shows here
+            SSMP.Game.Client.Entity.Component.ThrownComponent.Flung(action.Fsm?.GameObject, go);
 
             var originVariationX = data.Packet.ReadFloat();
             position.x += originVariationX;
@@ -217,6 +219,7 @@ internal static partial class EntityFsmActions {
                 return;
             }
 
+            if (!go.activeSelf) continue; // put back by Flung; its values are read all the same
             rigidBody.velocity = new Vector2(x, y);
 
             if (!action.FSM.IsNone) {
@@ -383,6 +386,8 @@ internal static partial class EntityFsmActions {
         var numSpawns = data.Packet.ReadByte();
         for (var i = 0; i < numSpawns; i++) {
             var go = action.gameObject.Value.Spawn(position, Quaternion.Euler(Vector3.zero));
+            // (coop, 0.6) a followed fling's replayed object goes back to the pool: the scene host's copy shows here
+            SSMP.Game.Client.Entity.Component.ThrownComponent.Flung(action.Fsm?.GameObject, go);
 
             var originVariationX = data.Packet.ReadFloat();
             position.x += originVariationX;
@@ -400,6 +405,7 @@ internal static partial class EntityFsmActions {
                 return;
             }
 
+            if (!go.activeSelf) continue; // put back by Flung; its values are read all the same
             rigidBody.velocity = new Vector2(speedX, speedY);
         }
     }
@@ -415,6 +421,12 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Applies network data to the FSM action.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, FlingObjectsFromGlobalPoolTime action) {
+        // (coop, 0.6 enemies B) the scene host's flung ones show here instead (FlungThrows: the Bell Eater's shots, each
+        // game's own 6 to 9 units apart after 1 s; NOTES 1244)
+        if (SSMP.Game.Client.Entity.Component.ThrownComponent.SuppressesFlung(action.Fsm.GameObject, action.gameObject.Value)) {
+            return;
+        }
+
         var coroutine = MonoBehaviourUtil.Instance.StartCoroutine(Behaviour());
 
         new ActionInState {
@@ -491,6 +503,12 @@ internal static partial class EntityFsmActions {
     /// shortcut: no spawn event for its flung objects (the Time one's OnUpdate hook): add one if it ever flings an entity
     /// </summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, FlingObjectsFromGlobalPoolVelTime action) {
+        // (coop, 0.6 world A) the scene host's flung ones show here instead (FlungThrows: Plasmified Zango's Lifeblood
+        // Projectiles, each game's own 19.1 units apart after 1 s; NOTES 1260)
+        if (SSMP.Game.Client.Entity.Component.ThrownComponent.SuppressesFlung(action.Fsm.GameObject, action.gameObject.Value)) {
+            return;
+        }
+
         var coroutine = MonoBehaviourUtil.Instance.StartCoroutine(Behaviour());
 
         new ActionInState {
@@ -570,6 +588,7 @@ internal static partial class EntityFsmActions {
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, SpawnObjectFromGlobalPoolDelay action) {
         var delay = data.Packet.ReadFloat();
         var began = Time.time;
+        var realBegan = Time.realtimeSinceStartup;  // (coop, 0.6) DelaySpawns.Elapsed
         var made = false;
         var coroutine = MonoBehaviourUtil.Instance.StartCoroutine(Behaviour());
 
@@ -578,7 +597,8 @@ internal static partial class EntityFsmActions {
             StateName = action.State.Name,
             Coroutine = coroutine,
             ExitAction = () => {
-                if (DelaySpawns.AtExit(made, Time.time - began, delay)) Spawn();
+                if (DelaySpawns.AtExit(made, DelaySpawns.Elapsed(Time.time - began, Time.realtimeSinceStartup - realBegan),
+                        delay)) Spawn();
             },
             DelayedSpawns = true
         }.Register();

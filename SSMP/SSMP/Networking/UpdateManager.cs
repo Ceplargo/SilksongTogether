@@ -60,6 +60,15 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// </summary>
     private List<ushort>? _receivedSequences;
 
+    /// <summary>(coop) The packets received, by number, for dropping a resend whose first packet came already
+    /// (<see cref="ReceivedWindow"/>); and the resend counts <see cref="CountResendsAgain"/> logs (print only). Read
+    /// and written under <see cref="Lock"/>.</summary>
+    private readonly ReceivedWindow _window = new();
+    private long _resendsOutside;
+    private long _resendsAgain;
+    private long _resendsLogged;
+    private DateTime _resendsLogAt;
+
     /// <summary>
     /// Thread for running the precise send loop.
     /// Replaces System.Timers.Timer for better consistency and reduced jitter.
@@ -303,8 +312,11 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         // Add sequence to received set and manage window size
         AddReceivedSequence(sequence);
 
-        // Check for duplicate resend data using O(1) HashSet lookup
-        packet.DropDuplicateResendData(_receivedSequences!);
+        // Drop resend data whose first packet came already (ReceivedWindow)
+        lock (Lock) {
+            packet.DropDuplicateResendData(seq => _window.Has(_receivedSequences!, seq));
+            CountResendsAgain(packet.ResendNumbers, sequence);
+        }
 
         if (IsSequenceGreaterThan(sequence, _remoteSequence)) {
             _remoteSequence = sequence;
@@ -404,17 +416,30 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// <param name="sequence">The sequence number to add.</param>
     private void AddReceivedSequence(ushort sequence) {
         lock (Lock) {
-            _receivedSequences!.Add(sequence);
-
-            // Prune sequences outside the ACK window to prevent unbounded growth
-            // Keep sequences within (remoteSequence - AckSize) to remoteSequence
-            if (_receivedSequences.Count > ConnectionManager.AckSize) {
-                var threshold = (ushort) (_remoteSequence - ConnectionManager.AckSize);
-                _receivedSequences.RemoveAll(seq =>
-                    !IsSequenceGreaterThan(seq, threshold) && seq != _remoteSequence
-                );
-            }
+            ReceivedWindow.Add(_receivedSequences!, sequence, _remoteSequence);
+            _window.Came(sequence);
         }
+    }
+
+    /// <summary>
+    /// (coop, 0.6 mini PC Task 4, print only) Counts the resends this packet still carries after the drop whose number
+    /// is older than <see cref="ReceivedWindow.Kept"/> packets, and of those the ones whose first packet came here
+    /// (read again as new), logging the totals at most once a second while they grow.
+    /// </summary>
+    private void CountResendsAgain(IEnumerable<ushort> resent, ushort sequence) {
+        var oldest = (ushort) (_remoteSequence - ReceivedWindow.Kept);
+        foreach (var seq in resent) {
+            if (ReceivedWindow.IsGreater(seq, oldest)) continue;
+            _resendsOutside++;
+            var came = _window.CameAt(seq);
+            if (came != 0 && _window.Count - came < 30000) _resendsAgain++;
+        }
+
+        if (_resendsOutside == _resendsLogged || DateTime.UtcNow < _resendsLogAt) return;
+        _resendsLogged = _resendsOutside;
+        _resendsLogAt = DateTime.UtcNow.AddSeconds(1);
+        Logger.Info($"(coop) resends outside the window: {_resendsOutside} read in all, {_resendsAgain} of them " +
+                    $"after their first packet came (packet {sequence}, latest {_remoteSequence})");
     }
 
     /// <summary>
@@ -481,6 +506,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
 
         lock (Lock) {
             _receivedSequences?.Clear();
+            _window.Clear();
             _localSequence = 0;
             _remoteSequence = 0;
             Array.Clear(_arrived, 0, _arrived.Length);

@@ -47,12 +47,14 @@ internal class BossRuleServerAddon : ServerAddon {
                 ? serverApi.ServerManager.Players.Select(p => p.Id)
                 : InRoom(packet.Scene);
             var others = to.Where(p => p != id).ToArray();
+            // (0.6 mini PC) a fight's start that went in that game first names it: the scene host counts it a fighter
+            packet.State = FollowedStart.Stamp(packet.State, id);
             if (others.Length > 0) _sender.SendCollectionData(BossPacketId.ArenaFollow, packet, others);
         });
         // SSMP hands a collection's items to the handler one by one
         receiver.RegisterPacketHandler<CutsceneState>(BossPacketId.CutsceneState, (id, state) => {
             // (0.5.1 world B) her ending's last state goes to every player: a game elsewhere plays the ending too
-            var to = EndingRule.ToEveryone(state.State) ? serverApi.ServerManager.Players.Select(p => p.Id) : InRoom(state.Scene);
+            var to = EndingRule.ToEveryone(state.Name, state.State) ? serverApi.ServerManager.Players.Select(p => p.Id) : InRoom(state.Scene);
             var others = to.Where(p => p != id).ToArray();
             if (others.Length > 0) _sender.SendCollectionData(BossPacketId.CutsceneState, state, others);
         });

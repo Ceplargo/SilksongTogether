@@ -11,7 +11,6 @@
         <Compile Include="..\BossRule\WaitRule.cs" Link="WaitRule.cs"/>
         <Compile Include="..\BossRule\OwnClocks.cs" Link="OwnClocks.cs"/>
         <Compile Include="..\BossRule\StepFollows.cs" Link="StepFollows.cs"/>
-        <Compile Include="..\BossRule\CopyFacings.cs" Link="CopyFacings.cs"/>
         <Compile Include="..\BossRule\MazeLayouts.cs" Link="MazeLayouts.cs"/>
         <Compile Include="..\BossRule\HiddenArea.cs" Link="HiddenArea.cs"/>
         <Compile Include="..\BossRule\DropRule.cs" Link="DropRule.cs"/>
@@ -48,6 +47,7 @@
         <Compile Include="..\BossRule\GreetingRule.cs" Link="GreetingRule.cs"/>
         <Compile Include="..\BossRule\FightRule.cs" Link="FightRule.cs"/>
         <Compile Include="..\BossRule\MemoryReward.cs" Link="MemoryReward.cs"/>
+        <Compile Include="..\BossRule\FollowedStart.cs" Link="FollowedStart.cs"/>
     </ItemGroup>
 
     <ItemGroup>

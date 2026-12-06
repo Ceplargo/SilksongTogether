@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SSMP.Logging;
 using SSMP.Networking.Packet.Data;
 
@@ -472,23 +473,25 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
 
     /// <summary>
     /// Drops resend data that is duplicate, i.e. that we already received in an earlier packet.
-    /// Optimized to minimize iterations and avoid allocations when possible.
     /// </summary>
-    /// <param name="receivedSequenceNumbers">A list containing sequence numbers that were already
-    /// received. Uses List for efficient linear iteration.</param>
-    public void DropDuplicateResendData(List<ushort> receivedSequenceNumbers) {
+    /// <param name="received">Whether data first sent under a sequence number was already received
+    /// (ReceivedWindow.Has).</param>
+    public void DropDuplicateResendData(Func<ushort, bool> received) {
         // Handle packet data duplicates
         if (_resendPacketData.Count > 0) {
-            foreach (var seq in receivedSequenceNumbers) {
+            foreach (var seq in _resendPacketData.Keys.Where(received).ToList()) {
                 _resendPacketData.Remove(seq);
             }
         }
 
         // Handle addon data duplicates
         if (_resendAddonPacketData.Count > 0) {
-            foreach (var seq in receivedSequenceNumbers) {
+            foreach (var seq in _resendAddonPacketData.Keys.Where(received).ToList()) {
                 _resendAddonPacketData.Remove(seq);
             }
         }
     }
+
+    /// <summary>(coop, print only) The sequence numbers of the resent packet data this packet carries.</summary>
+    public IEnumerable<ushort> ResendNumbers => _resendPacketData.Keys;
 }

@@ -44,6 +44,19 @@ internal static class EntityRegistry {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static bool RegistersWardSpears() => true;
 
+    /// <summary>(coop, 0.6 enemies A) The Black Thread Cores (Black_Thread_Core and its _Citadel form, with their Abyss
+    /// Shot Attack) as an entity kind (BlackThreadCore): each game ran its own core, its whips and shots aimed at its own
+    /// hero, its own health, and the host's kill left the friend's out (NOTES 1077). Not inlined: the twin skips it (false).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersThreadCores() => true;
+
+    /// <summary>(coop, 0.6 enemies A) The Wisp Flame Lanterns (Wisp_02, Wisp_07, Wisp_08) as an entity kind
+    /// (WispFlameLantern): each game ran its own lantern, its fireball diving at its own hero (NOTES 1233; see
+    /// LanternAims). Not inlined: the twin skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersWispLanterns() => true;
+
     /// <summary>(coop, 0.5.1 enemies A) The Surgeon's Attack Threads as a child entity: their own Threads FSM starts on
     /// the parent's Attack event, which a copy never sends, so the friend's threads hit unseen and unheard (NOTES 942).
     /// Not inlined: the twin skips it (false).</summary>
@@ -135,6 +148,8 @@ internal static class EntityRegistry {
         [NotNullWhen(true)] out EntityRegistryEntry? foundEntry
     ) {
         foundEntry = null;
+        if (RegistryPick.ReadsNameOnce()) return TryGetEntryNamedOnce(entries, gameObject, out foundEntry);
+
         // (coop) the Rock Rollers wish's scent piles are no enemy, though their names and FSMs match its entry
         if (ScentPiles.Excludes() && ScentPiles.IsPile(gameObject.name)) return false;
         var longestBaseName = 0;
@@ -145,15 +160,7 @@ internal static class EntityRegistry {
         PlayMakerFSM[]? fsms = null;
 
         foreach (var entry in entries) {
-            if ((entry.Type is EntityType.MossBoneCocoon or EntityType.ShellwoodHive) && !RegistersTrapBodies()) continue;
-            if (entry.Type == EntityType.Fluttermite && entry.BaseObjectName == "Sprite" &&
-                entry.ParentName == "Mitefly" && !RegistersMiteflySprite()) continue;
-            if (entry.BaseObjectName == "Mite Trap" && !CarriesTrapChildren()) continue;
-            if (entry.Type == EntityType.FlowerQueenSpike && !RegistersFlowerSpikes()) continue;
-            if (entry.Type == EntityType.SilkFingerBlade && !RegistersSilkBlades()) continue;
-            if (entry.Type == EntityType.FirstSinnerPin && !RegistersSinnerPins()) continue;
-            if (entry.Type == EntityType.WardBossSpear && !RegistersWardSpears()) continue;
-            if (entry.Type == EntityType.Surgeon && entry.ParentName != null && !RegistersSurgeonThreads()) continue;
+            if (Skipped(entry)) continue;
             if (!gameObject.name.Contains(entry.BaseObjectName)) {
                 continue;
             }
@@ -184,6 +191,59 @@ internal static class EntityRegistry {
         // BaseObjectName would always match Contains("") but would never win the length comparison,
         // causing a false negative. foundEntry != null is strictly correct.
         return foundEntry != null;
+    }
+
+    /// <summary>
+    /// (coop, 0.6 mini PC opt-204) TryGetEntry with the object's name read once, and its parent's name once, instead
+    /// of once per entry (<see cref="RegistryPick"/>). The same pick: the longest base name that passes its filters.
+    /// </summary>
+    private static bool TryGetEntryNamedOnce(
+        IEnumerable<EntityRegistryEntry> entries,
+        GameObject gameObject,
+        [NotNullWhen(true)] out EntityRegistryEntry? foundEntry
+    ) {
+        foundEntry = null;
+        var name = gameObject.name;
+        // (coop) the Rock Rollers wish's scent piles are no enemy, though their names and FSMs match its entry
+        if (ScentPiles.Excludes() && ScentPiles.IsPile(name)) return false;
+
+        PlayMakerFSM[]? fsms = null;
+        string? parentName = null;
+        var parentRead = false;
+        foundEntry = RegistryPick.Longest(name, entries, entry => entry.BaseObjectName, entry => {
+            if (Skipped(entry)) return false;
+            if (entry.HasFsmFilter) {
+                fsms ??= gameObject.GetComponents<PlayMakerFSM>();
+                if (!HasMatchingFsm(fsms, entry)) return false;
+            }
+
+            if (entry.ParentName == null) return true;
+            if (!parentRead) {
+                var parent = gameObject.transform.parent;
+                // No parent means it trivially cannot match the required parent name.
+                parentName = parent ? parent.gameObject.name : null;
+                parentRead = true;
+            }
+
+            return parentName != null && parentName.Contains(entry.ParentName);
+        });
+        return foundEntry != null;
+    }
+
+    /// <summary>Whether this entry is switched off (its type's switch above).</summary>
+    private static bool Skipped(EntityRegistryEntry entry) {
+        if ((entry.Type is EntityType.MossBoneCocoon or EntityType.ShellwoodHive) && !RegistersTrapBodies()) return true;
+        if (entry.Type == EntityType.Fluttermite && entry.BaseObjectName == "Sprite" &&
+            entry.ParentName == "Mitefly" && !RegistersMiteflySprite()) return true;
+        if (entry.BaseObjectName == "Mite Trap" && !CarriesTrapChildren()) return true;
+        if (entry.Type == EntityType.FlowerQueenSpike && !RegistersFlowerSpikes()) return true;
+        if (entry.Type == EntityType.SilkFingerBlade && !RegistersSilkBlades()) return true;
+        if (entry.Type == EntityType.FirstSinnerPin && !RegistersSinnerPins()) return true;
+        if (entry.Type == EntityType.WardBossSpear && !RegistersWardSpears()) return true;
+        if (entry.Type == EntityType.BlackThreadCore && !RegistersThreadCores()) return true;
+        if (entry.Type == EntityType.WispFlameLantern && !RegistersWispLanterns()) return true;
+        if (entry.Type == EntityType.Surgeon && entry.ParentName != null && !RegistersSurgeonThreads()) return true;
+        return false;
     }
 
     /// <summary>

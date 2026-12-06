@@ -116,7 +116,6 @@ internal class BossRuleClientAddon : ClientAddon {
         ClockFollow.SceneHost = () => _connected && clientApi.ClientManager.IsSceneHost; ClockFollow.Connected = () => _connected;
         StepFollow.Send = TrapFollow.Send;  // (0.5 World B) the grind platforms' and junk chutes' steps, to the room
         StepFollow.SceneHost = ClockFollow.SceneHost; StepFollow.Connected = ClockFollow.Connected;
-        CopyFacing.SceneHost = ClockFollow.SceneHost; CopyFacing.Connected = ClockFollow.Connected;  // (0.5.1) the Air Spear
         MazeFollow.Send = TrapFollow.Send; MazeFollow.SceneHost = ClockFollow.SceneHost;  // (0.5 World B) the Dust Maze's trap layout
         // the players, copied when their count changes and once a second (optimization, fix C: a foreach over the
         // interface allocated each frame, mini PC job 32b)
@@ -145,7 +144,7 @@ internal class BossRuleClientAddon : ClientAddon {
         clientApi.ClientManager.PlayerDisconnectEvent += player => HeroHides.Left(player.Username);
         ArenaWins.SceneHost = MultiHits.SceneHost;
         ArenaWins.NotSceneHost = GroundBells.NotSceneHost;
-        ArenaWins.CatalogRoom = scene => _bosses.Any(e => e.Scene == scene);
+        ArenaWins.CatalogRoom = scene => BossCatalog.ArenaRoom(_bosses, scene, ArenaWins.OrdinaryCatalogArenas());
         ArenaHold.Client = clientApi.ClientManager;
         ArenaHold.SendStatus = (scene, message) =>
             sender.SendSingleData(BossPacketId.WaitStatus, new WaitStatus { Scene = scene, Message = message });
@@ -289,8 +288,9 @@ internal class BossRuleClientAddon : ClientAddon {
             }
 
             // (0.5 enemies B) a fight's start went in another player's game first: the scene host's starts too
-            if (packet.State == StartGate.StartedPrefix) {
-                if (clientApi.ClientManager.IsSceneHost) _gate?.FollowOtherStart(packet.Scene, packet.Flag);
+            // (0.6 mini PC) the server names the game it came from (FollowedStart): that player fights
+            if (FollowedStart.TryRead(packet.State, out var starter)) {
+                if (clientApi.ClientManager.IsSceneHost) _gate?.FollowOtherStart(packet.Scene, packet.Flag, starter);
                 return;
             }
 

@@ -19,7 +19,7 @@ public class BossRulePlugin : BaseUnityPlugin {
     /// server refuses a friend whose version differs, since synced values travel as positions in a list built into
     /// the mod.
     /// </summary>
-    internal const string Version = "0.5.1";
+    internal const string Version = "0.6.0";
 
     private BossRuleClientAddon? _client;
 
@@ -44,11 +44,6 @@ public class BossRulePlugin : BaseUnityPlugin {
         // the scene host's words (StepFollow)
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
             prefix: new HarmonyMethod(typeof(StepFollow), nameof(StepFollow.ProcessEventPrefix)));
-        // (0.5.1 Enemies B) the Coral King's Air Spear reads his copy's facing in a following game (CopyFacing)
-        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetScale), "OnEnter"),
-            prefix: new HarmonyMethod(typeof(CopyFacing), nameof(CopyFacing.GetScalePrefix)));
-        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.SendEventByScale), "OnEnter"),
-            prefix: new HarmonyMethod(typeof(CopyFacing), nameof(CopyFacing.SendEventByScalePrefix)));
         // (0.5 World B, 5d) the Dust Maze controller's trap picks, kept for its layout (MazeFollow)
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetRandomChildSceneSeed), "OnEnter"),
             postfix: new HarmonyMethod(typeof(MazeFollow), nameof(MazeFollow.PickPostfix)));

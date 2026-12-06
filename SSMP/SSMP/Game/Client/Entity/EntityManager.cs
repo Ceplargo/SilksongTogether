@@ -80,6 +80,9 @@ internal class EntityManager {
     /// </summary>
     private bool _sceneRoleDetermined;
 
+    /// <summary>(coop, 0.6) <see cref="_sceneRoleDetermined"/>, for a Black Thread roll's hold (ThreadedRolls).</summary>
+    public bool SceneRoleDetermined => _sceneRoleDetermined;
+
     /// <summary>
     /// Gets all currently registered active entities.
     /// </summary>
@@ -555,7 +558,8 @@ internal class EntityManager {
         // see it. A projectile whose name contains its enemy's ("Trobbio Bomb") matches the enemy's registry entry,
         // and as an entity spawn it failed in their games, so they saw nothing
         if (EntityRegistry.TryGetEntry(details.GameObject, out var spawnedEntry)) {
-            if (!EntitySpawner.CanSpawn(spawnedEntry.Type)) return false;
+            if (!EntitySpawner.CanSpawn(spawnedEntry.Type) ||
+                !EntitySpawnRules.SpawnsObject(spawnedEntry.Type, details.GameObject.name)) return false;
             if (EntitySpawnRules.WaitsForSceneRole(spawnedEntry.Type, _sceneRoleDetermined)) {
                 _startupSpawns.Add(details);
                 Logger.Debug($"Holding native startup spawn: {details.GameObject.name}");

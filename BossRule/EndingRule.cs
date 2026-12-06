@@ -12,12 +12,16 @@ namespace BossRule;
 internal static class EndingRule {
     /// <summary>What a game elsewhere plays: the cinematic's scene, the achievement and menu style key, the ending's
     /// SaveSlotCompletionIcons.CompletionState name, and whether the black thread world starts.</summary>
-    public sealed record Ending(string Scene, string Key, string Kind, bool BlackThread);
+    public sealed record Ending(string Scene, string? Key, string Kind, bool BlackThread);
 
-    /// <summary>The ending a Death Sequence state starts in a game elsewhere, or null.</summary>
-    public static Ending? Elsewhere(string state) => state switch {
-        "To End Cinematic C" => new Ending("Cinematic_Ending_C", "ENDING_C", "Act2SoulSnare", true),
-        "To End Cinematic A" => new Ending("Cinematic_Ending_A", "ENDING_A", "Act2Regular", false),
+    /// <summary>The ending a cutscene's state (its catalog name and state) starts in a game elsewhere, or null; a
+    /// null Key: no achievement or menu style of its own.</summary>
+    public static Ending? Elsewhere(string name, string state) => (name, state) switch {
+        ("silk_ending", "To End Cinematic C") => new Ending("Cinematic_Ending_C", "ENDING_C", "Act2SoulSnare", true),
+        ("silk_ending", "To End Cinematic A") => new Ending("Cinematic_Ending_A", "ENDING_A", "Act2Regular", false),
+        // (0.6 world B, 6b B) Lost Lace's: Abyss_Cocoon's Superjump Sequence's Transition To Ending (SetEndingCompleted
+        // Act3Ending, then Cinematic_Ending_E; probe_6bb_lace_ending)
+        ("lace_ending", "Transition To Ending") => new Ending("Cinematic_Ending_E", null, "Act3Ending", false),
         _ => null
     };
 
@@ -28,5 +32,5 @@ internal static class EndingRule {
         here != null && here != from && here != ending.Scene;
 
     /// <summary>Whether the server sends this cutscene state to every player, not only to its room's.</summary>
-    public static bool ToEveryone(string state) => Elsewhere(state) != null;
+    public static bool ToEveryone(string name, string state) => Elsewhere(name, state) != null;
 }

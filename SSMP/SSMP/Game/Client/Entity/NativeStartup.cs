@@ -16,7 +16,19 @@ internal static class NativeStartup {
     /// brings it out: probe_pilgrim_vanilla, 2026-11-20). Unity-free, so it is tested without the game.
     /// </summary>
     internal static bool KeepsRunning(EntityType type, bool inBattleWave) =>
-        KeepsHiveRunning(type) || KeepsGarmondRunning(type) || inBattleWave && KeepsWaveRunning();
+        KeepsHiveRunning(type) || KeepsGarmondRunning(type) || KeepsLanternRunning(type) ||
+        inBattleWave && KeepsWaveRunning();
+
+    /// <summary>
+    /// (coop, 0.6 enemies A) A Wisp Flame Lantern (WispFlameLantern): its lamp hangs on a rope of hinge joints (rope's
+    /// Pinned Joint, Attach Joint, Control Points). Switched off at registration and on again, the scene host's lamp
+    /// hung about 7 units below its lantern in all three of Wisp_08's (y 26.6 to 19.6 and so on; the friend's copy, whose
+    /// physics is off, stayed in place), so the lamp a player breaks and the fireballs' start were 7 units from the other
+    /// game's (probe_wisp_lanterns lamps, 2026-12-05). Not inlined: the twin skips it, which gives false (switched off
+    /// at registration, as before).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool KeepsLanternRunning(EntityType type) => type == EntityType.WispFlameLantern;
 
     /// <summary>
     /// (coop, 0.5.1 enemies B) Garmond (GarmondAndZaza): his room's Garmond Scene sets up his Library_09 return in its

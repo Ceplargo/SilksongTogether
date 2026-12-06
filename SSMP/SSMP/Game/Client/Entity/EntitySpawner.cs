@@ -49,7 +49,7 @@ internal static class EntitySpawner {
                         };
 
                         if (prefab != null && prefab.name.Equals(prefabName, StringComparison.OrdinalIgnoreCase)) {
-                            return spawnedType == EntityType.WoodWasp
+                            return EntitySpawnRules.Instantiates(spawnedType)
                                 ? UnityEngine.Object.Instantiate(prefab, Vector3.zero, Quaternion.identity)
                                 : prefab.Spawn(Vector3.zero, Quaternion.identity);
                         }
@@ -62,7 +62,7 @@ internal static class EntitySpawner {
                     continue;
                 }
 
-                return spawnedType == EntityType.WoodWasp
+                return EntitySpawnRules.Instantiates(spawnedType)
                     ? UnityEngine.Object.Instantiate(prefab, Vector3.zero, Quaternion.identity)
                     : prefab.Spawn(Vector3.zero, Quaternion.identity);
             }

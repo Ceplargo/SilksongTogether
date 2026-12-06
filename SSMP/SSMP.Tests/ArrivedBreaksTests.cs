@@ -98,6 +98,45 @@ public class ArrivedBreaksTests {
     public void Another_objects_drop_is_left() =>
         Assert.Null(Of("Some Plat", true, false, ["DROP"], "Drop"));
 
+    // (0.6 world A) Bone_12's Act 3 craft table (Ladybug Craft Pickup, its FSM "FSM"): the host crafted the Tool Pouch;
+    // the friend's table, idle (it reads its saved value in Init only), stayed out, and the friend crafted a second
+    // pouch there (probe_craft_pouch, ToolPouchUpgrades 2 in both games); an arrived craft takes it to its own Gone
+    [Fact]
+    public void An_arrived_craft_takes_an_idle_craft_table_away() =>
+        Assert.Equal(new ArrivedBreak(null, "Gone"), Of("Ladybug Craft Pickup", true, false, ["INTERACT"], "FSM"));
+
+    [Fact]
+    public void A_craft_table_in_its_talk_is_left() =>
+        Assert.Null(Of("Ladybug Craft Pickup", true, false, ["CONVO_END"], "FSM"));
+
+    [Fact]
+    public void Another_objects_interact_is_left() =>
+        Assert.Null(Of("Some Bench", true, false, ["INTERACT"], "FSM"));
+
+    // (0.6 world A) Shellwood_13's Bell Wall Tall (2) under lag 50 (1% loss): the host broke it, the copy's last swing
+    // was lost, and the friend's, its value arrived, stayed standing. Its Control's Idle takes DAMAGE and BREAK, and
+    // BREAK first checks this game's own hero range (Range Check 2, else CANCEL), so the arrived value enters Heavy
+    // Break, the state a BREAK in range goes to: then the game's own Hit, Strike Effect, Break and Broken
+    [Fact]
+    public void An_arrived_break_breaks_an_idle_bell_wall() =>
+        Assert.Equal(new ArrivedBreak(null, "Heavy Break"), Of("Bell Wall Tall (2)", true, false, ["DAMAGE", "FORCE DAMAGE", "BREAK"]));
+
+    // the Coral Crust walls (Coral, Slab, Arborium: Mid, Small, Sphere, Tall) and Arborium_06's Crust Wall have the same
+    // Control: Coral_26's Coral Crust Wall Tall stayed Idle in the other game when the doer's game alone broke it
+    // (probe_bell_wall, both doers)
+    [Theory]
+    [InlineData("Coral Crust Wall Tall")]
+    [InlineData("Coral Crust Wall Mid (12)")]
+    [InlineData("Coral Crust Wall Sphere (3)")]
+    [InlineData("Crust Wall")]
+    public void An_arrived_break_breaks_an_idle_crust_wall(string name) =>
+        Assert.Equal(new ArrivedBreak(null, "Heavy Break"), Of(name, true, false, ["DAMAGE", "FORCE DAMAGE", "BREAK"]));
+
+    // mid-hit (Hit and Strike Effect take BREAK too, as does Broken): not now; tried again once it is back in Idle
+    [Fact]
+    public void A_bell_wall_mid_hit_is_left() =>
+        Assert.Null(Of("Bell Wall Tall (2)", true, false, ["FINISHED", "BREAK"]));
+
     // (0.4) a break that arrives mid-hit (Belltown_basement_03's One Way Wall (4) under lag 50) is tried again till
     // the object is back in a state that takes it
     [Fact]

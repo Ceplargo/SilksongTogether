@@ -110,7 +110,7 @@ internal sealed class CutsceneFollower {
     public void Received(string scene, string name, string state, ushort seq) {
         if (scene != _scene) {
             // (0.5.1 world B) her ending, chosen in another game, while this game's player is elsewhere
-            if (EndingRule.Elsewhere(state) is { } ending && EndingRule.Plays(_scene, scene, ending) && PlaysEndingElsewhere()) {
+            if (EndingRule.Elsewhere(name, state) is { } ending && EndingRule.Plays(_scene, scene, ending) && PlaysEndingElsewhere()) {
                 _endingDue = ending;
                 _endingUntil = Time.unscaledTime + EndingWaitS;
                 Debug.Log($"[BossRule] Another game's {state} ({scene}): {ending.Scene} plays here too");
@@ -276,8 +276,10 @@ internal sealed class CutsceneFollower {
         try {
             var pd = PlayerData.instance;
             pd.SetBool("isInvincible", false);
-            gm.QueueAchievement(ending.Key);
-            MenuStyleUnlock.Unlock(ending.Key, forceChange: true);
+            if (ending.Key != null) {
+                gm.QueueAchievement(ending.Key);
+                MenuStyleUnlock.Unlock(ending.Key, forceChange: true);
+            }
             var kind = (SaveSlotCompletionIcons.CompletionState) Enum.Parse(typeof(SaveSlotCompletionIcons.CompletionState), ending.Kind);
             pd.CompletedEndings |= kind;
             pd.LastCompletedEnding = kind;

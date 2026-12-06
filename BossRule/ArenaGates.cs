@@ -94,7 +94,7 @@ internal static class ArenaGates {
     }
 
     private static bool HeroInside(Collider2D[] area) =>
-        HeroController.instance is { } hero && area.Any(c => c != null && Contains(Presence.ArenaBounds(c), hero.transform.position));
+        HeroController.instance is { } hero && area.Any(c => c != null && Contains(Presence.ArenaReach(c), hero.transform.position));
 
     private static bool Contains(Bounds b, Vector3 p) =>
         p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y;

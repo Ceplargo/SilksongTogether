@@ -881,26 +881,27 @@ internal class ClientManager : IClientManager {
                 _entityManager.InitializeSceneClient(alreadyInScene.SceneHostEpoch);
             }
 
-            foreach (var entitySpawn in alreadyInScene.EntitySpawnList) {
+            // (coop, 0.6) each entity on its own: one copy's fault no longer drops the room's updates (CatchUp)
+            CatchUp.Each(alreadyInScene.EntitySpawnList, entitySpawn => {
                 Logger.Info(
                     $"Updating already in scene spawned entity with ID: {entitySpawn.Id}, types: {entitySpawn.SpawningType}, {entitySpawn.SpawnedType}"
                 );
                 _entityManager.SpawnEntity(entitySpawn.Id, entitySpawn.SpawningType, entitySpawn.SpawnedType);
-            }
+            }, (entitySpawn, e) => Logger.Error($"(coop) catch-up of spawned entity {entitySpawn.Id} failed, the rest go on: {e}"));
 
-            foreach (var entityUpdate in alreadyInScene.EntityUpdateList) {
+            CatchUp.Each(alreadyInScene.EntityUpdateList, entityUpdate => {
                 Logger.Info($"Updating already in scene entity with ID: {entityUpdate.Id}");
                 if (_entityManager.HandleEntityUpdate(entityUpdate, true)) {
                     ObjectPool<EntityUpdate>.Return(entityUpdate);
                 }
-            }
+            }, (entityUpdate, e) => Logger.Error($"(coop) catch-up of entity {entityUpdate.Id} failed, the rest go on: {e}"));
 
-            foreach (var entityUpdate in alreadyInScene.ReliableEntityUpdateList) {
+            CatchUp.Each(alreadyInScene.ReliableEntityUpdateList, entityUpdate => {
                 Logger.Info($"Updating already in scene reliable entity data with ID: {entityUpdate.Id}");
                 if (_entityManager.HandleReliableEntityUpdate(entityUpdate, true)) {
                     ObjectPool<ReliableEntityUpdate>.Return(entityUpdate);
                 }
-            }
+            }, (entityUpdate, e) => Logger.Error($"(coop) catch-up of reliable entity data {entityUpdate.Id} failed, the rest go on: {e}"));
 
             // Whether there were players in the scene or not, we have now determined whether
             // we are the scene host

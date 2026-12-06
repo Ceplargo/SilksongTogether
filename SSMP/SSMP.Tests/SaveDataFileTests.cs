@@ -65,6 +65,36 @@ public class SaveDataFileTests {
         Assert.True(item.GetProperty("Value").GetProperty("IgnoreSceneHost").GetBoolean());
     }
 
+    // (0.6 world A) Act 3's: Bellway_01's wall and Dust_02's gate (Not in persistent bool save data values: None for
+    // the friend after a bench save, quit and rejoin; 196-o2, o4 and pair 3's probe, NOTES 1035). Listed in
+    // laterBoolItems, numbered after every other key, so each 0.5.1 key keeps its number (NOTES 1037)
+    [Theory]
+    [InlineData("Act3_Bellway_01_Breakable_wall", "Bellway_01")]
+    [InlineData("Dust_02Gate", "Dust_02")]
+    public void The_act3_saves_are_synced_and_numbered_last(string id, string scene) {
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "save-data.json")));
+        bool Is(JsonElement e) => e.GetProperty("Key").GetProperty("id").GetString() == id &&
+                                  e.GetProperty("Key").GetProperty("sceneName").GetString() == scene;
+        Assert.DoesNotContain(json.RootElement.GetProperty("persistentBoolItems").EnumerateArray(), Is);
+        var item = Assert.Single(json.RootElement.GetProperty("laterBoolItems").EnumerateArray().Where(Is));
+        Assert.True(item.GetProperty("Value").GetProperty("Sync").GetBoolean());
+        Assert.True(item.GetProperty("Value").GetProperty("IgnoreSceneHost").GetBoolean());
+    }
+
+    // (0.6 world A) Act 3's caravan troupe saves under Aqueduct_05 (its own scene Aqueduct_05_caravan, which
+    // save-data.json listed it under): the leader's talk a bool, the tall member's an int, numbered last (NOTES 1203)
+    [Theory]
+    [InlineData("laterBoolItems", "Caravan Troupe Leader Fleatopia NPC", "System.Boolean")]
+    [InlineData("laterIntItems", "Caravan Troup Member Tall - Act 3", "System.Int32")]
+    public void The_act3_caravan_troupe_is_synced_under_aqueduct_05(string section, string id, string type) {
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "save-data.json")));
+        var item = Assert.Single(json.RootElement.GetProperty(section).EnumerateArray().Where(e =>
+            e.GetProperty("Key").GetProperty("id").GetString() == id &&
+            e.GetProperty("Key").GetProperty("sceneName").GetString() == "Aqueduct_05"));
+        Assert.True(item.GetProperty("Value").GetProperty("Sync").GetBoolean());
+        Assert.Equal(type, item.GetProperty("Value").GetProperty("VarType").GetString());
+    }
+
     // (0.5) Library_04's One Way Wall saves as Top Shortcut (Found persistent bool in scene: (Top Shortcut,
     // Library_04)); save-data.json listed it as One Way Wall, an id nothing in Library_04 saves as. So an opened
     // wall was never sent ("Not in persistent bool save data values") and the friend's game lost it at a bench

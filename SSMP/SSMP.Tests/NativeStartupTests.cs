@@ -17,6 +17,8 @@ public class NativeStartupTests {
     [InlineData("MossBoneCocoon", false, false)]
     [InlineData("GarmondAndZaza", false, true)] // Library_09's Garmond, whose return his Garmond Scene sets up at once
     [InlineData("LostGarmond", false, false)]   // his black-threaded fight (Coral_33), a bosses.json fight
+    // (0.6 enemies A) Wisp_08's lanterns: switched off and on, the rope's hinge joints dropped the lamp about 7 units
+    [InlineData("WispFlameLantern", false, true)]
     public void A_hive_and_an_arena_wave_enemy_keep_their_startup_running(string type, bool inBattleWave, bool expected) =>
         Assert.Equal(expected, NativeStartup.KeepsRunning(System.Enum.Parse<EntityType>(type), inBattleWave));
 

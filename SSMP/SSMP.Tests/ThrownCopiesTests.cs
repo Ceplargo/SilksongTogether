@@ -31,4 +31,13 @@ public class ThrownCopiesTests {
     [InlineData(null, false)]
     public void A_boss_object_goes_as_the_copy_plays_its_catch(string? playing, bool expected) =>
         Assert.Equal(expected, ThrownCopies.EndsOnCatch(playing, "Catch"));
+
+    // 0.6 enemies B (NOTES 1093): the scene host's thrown update came 0.2 s before the throw's replayed spawn, this
+    // game made its own copy from the update, and the replay made a second (the Roachkeeper Chef's Maggot Blobs 8 for
+    // 4, Trobbio's bombs 6 for 3 in the friend's game)
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void A_replayed_spawn_of_a_throw_already_copied_is_left_out(bool copiedFirst, bool expected) =>
+        Assert.Equal(expected, ThrownCopies.SkipsReplay(copiedFirst));
 }

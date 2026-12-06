@@ -174,9 +174,13 @@ public class BossCatalogTests {
     [Theory]
     [InlineData("Bone_Steel_Servant", "coopSummonedSaviour")]
     [InlineData("Weave_03", "coopWeaveMossMothers")]
+    [InlineData("Tut_02", "coopMossEvolver")]
+    [InlineData("Abyss_Cocoon", "coopLostLace")]  // no "beaten" test: her candidate on every visit, as in the game
+    [InlineData("Crawl_10", "coopZango")]  // (0.6, NOTES 1088) Plasmified Zango: his death saves nothing, as hers
     public void A_win_with_no_flag_is_its_rooms_candidate_by_its_own_key(string scene, string key) {
         var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
-        Assert.Equal(new[] { key }, BossCatalog.Candidates(shipped, scene, _ => false).Select(e => e.Flag).ToArray());
+        // blackThreadWorld true: the Moss Evolver's row needs it (the other rows need nothing)
+        Assert.Equal(new[] { key }, BossCatalog.Candidates(shipped, scene, TrueOnly("blackThreadWorld")).Select(e => e.Flag).ToArray());
     }
 
     private static Func<string, bool> TrueOnly(params string[] names) => name => names.Contains(name);
@@ -190,17 +194,23 @@ public class BossCatalogTests {
         Assert.Equal(new BossBeaten("Steel Sentinel Pt2", null, "Steel Servant Scene/Battle Scene"),
             shipped.Single(b => b.Flag == "coopSummonedSaviour").Beaten);
         Assert.Equal(new BossBeaten(null, "Weave_03/Boss Scene", null), shipped.Single(b => b.Flag == "coopWeaveMossMothers").Beaten);
-        Assert.Equal(["coopSummonedSaviour", "coopWeaveMossMothers"], shipped.Where(b => b.Beaten != null).Select(b => b.Flag));
+        // (0.6 enemies B, Task 2 Step 2) the Moss Evolver's real kill saves her own saved bool and no PlayerData bool
+        // (probe_act3_wins, local/6B-act3-wins-7b.log: hasKilled alone, then Tut_02/Mossbone Mother Ambient on leaving)
+        Assert.Equal(new BossBeaten(null, "Tut_02/Mossbone Mother Ambient", null),
+            shipped.Single(b => b.Flag == "coopMossEvolver").Beaten);
+        Assert.Equal(["coopSummonedSaviour", "coopWeaveMossMothers", "coopMossEvolver"],
+            shipped.Where(b => b.Beaten != null).Select(b => b.Flag));
     }
 
     [Theory]
     [InlineData("Bone_Steel_Servant", "coopSummonedSaviour")]
     [InlineData("Weave_03", "coopWeaveMossMothers")]
+    [InlineData("Tut_02", "coopMossEvolver")]
     public void A_win_with_no_flag_is_no_candidate_once_beaten(string scene, string key) {
         var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
         var row = shipped.Single(b => b.Flag == key);
         Assert.True(BossCatalog.Won(row, _ => false, b => b == row.Beaten));
-        Assert.Empty(BossCatalog.Candidates(shipped, scene, _ => false, b => b == row.Beaten));
+        Assert.Empty(BossCatalog.Candidates(shipped, scene, TrueOnly("blackThreadWorld"), b => b == row.Beaten));
         Assert.False(BossCatalog.Won(row, _ => true, _ => false));  // its key read as a flag says nothing
     }
 
@@ -294,6 +304,25 @@ public class BossCatalogTests {
         Assert.False(BossCatalog.Load(SampleJson)[0].Release);
         var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
         Assert.Equal(["spinnerDefeated"], shipped.Where(b => b.Release).Select(b => b.Flag));
+    }
+
+    [Fact]
+    public void A_boss_room_whose_wave_arenas_are_not_its_fight_lets_them_follow_as_ordinary_arenas() {
+        // (0.6 world B, 6a) Memory_Coral_Tower: four chamber arenas before the Coral King, none of them his fight; as a
+        // catalog room they started and ended in one game only, and "friend alone" shut the friend in (NOTES 1023)
+        var e = BossCatalog.Load("""
+            [{"flag": "defeatedCoralKing", "scene": "Memory_Coral_Tower", "gate": "door_wakeInMemory", "boss": "Coral King",
+              "start": {"kind": "fsm", "object": "Coral King", "fsm": "Control", "state": "Dormant", "event": "BATTLE START"},
+              "area": {"kind": "room"}, "needs": {}, "hp": 1650, "phases": [], "ordinaryArenas": true}]
+            """);
+        Assert.True(e[0].OrdinaryArenas);
+        Assert.False(BossCatalog.Load(SampleJson)[0].OrdinaryArenas);
+        Assert.False(BossCatalog.ArenaRoom(e, "Memory_Coral_Tower", ordinaryArenas: true));
+        Assert.True(BossCatalog.ArenaRoom(e, "Memory_Coral_Tower", ordinaryArenas: false));  // the twin's switch off
+        Assert.False(BossCatalog.ArenaRoom(e, "Tut_01", ordinaryArenas: true));
+        var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
+        Assert.Equal(["defeatedCoralKing"], shipped.Where(b => b.OrdinaryArenas).Select(b => b.Flag));
+        Assert.True(BossCatalog.ArenaRoom(shipped, "Tut_03", ordinaryArenas: true));  // Moss Mother's arena is her fight
     }
 
     [Fact]

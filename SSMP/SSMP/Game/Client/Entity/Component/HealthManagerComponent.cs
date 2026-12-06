@@ -115,6 +115,59 @@ internal class HealthManagerComponent : EntityComponent {
     /// </summary>
     private int _lastHp;
 
+    /// <summary>(coop, 0.6) MonoMod hook for BlackThreadState.SetupThreaded, made once (<see cref="SetupHealth"/>).</summary>
+    private static Hook? _threadedSetupHook;
+
+    /// <summary>(coop, 0.6 enemies B) MonoMod hooks for BlackThreadState.DoAttack and CancelAttack, made once
+    /// (<see cref="ThreadAttack"/>).</summary>
+    private static Hook? _threadAttackHook, _threadCancelHook;
+
+    /// <summary>(coop, 0.6 mini PC opt-204) The one HealthManager.Die hook of every copy (<see cref="SharedDie"/>).</summary>
+    private static Hook? _sharedDieHook;
+
+    /// <summary>(coop, 0.6 enemies B, Task 9) MonoMod hook for BlackThreadState.SetVisiblyThreaded, made once
+    /// (<see cref="ThreadAttack.ShowOf"/>).</summary>
+    private static Hook? _threadShownHook;
+
+    /// <summary>(coop, 0.6 world A) MonoMod hook for BlackThreadState.OnStart, made once: a copy's destroyed cached
+    /// sprites go before its first threaded setup (<see cref="DropDestroyedSprites"/>).</summary>
+    private static Hook? _threadStartHook;
+
+    private static readonly FieldInfo? ThreadSpritesField = typeof(BlackThreadState).GetField("tk2dSprites", HookBindingFlags);
+
+    private static readonly FieldInfo? ThreadRenderersField =
+        typeof(BlackThreadState).GetField("tk2dSpriteRenderers", HookBindingFlags);
+
+    private static readonly FieldInfo?[] ThreadColorFields = [
+        typeof(BlackThreadState).GetField("initialColors", HookBindingFlags),
+        typeof(BlackThreadState).GetField("startColors", HookBindingFlags)
+    ];
+
+    private static readonly MethodInfo? SetVisiblyThreadedMethod =
+        typeof(BlackThreadState).GetMethod("SetVisiblyThreaded", HookBindingFlags);
+
+    private static readonly MethodInfo? SetBlackThreadAmountMethod =
+        typeof(BlackThreadState).GetMethod("SetBlackThreadAmount", HookBindingFlags);
+
+    private static readonly FieldInfo?[] OwnThreadWaits = [
+        typeof(BlackThreadState).GetField("waitRangeRoutine", HookBindingFlags),
+        typeof(BlackThreadState).GetField("becomeThreadedRoutine", HookBindingFlags)
+    ];
+
+    private static readonly PropertyInfo? IsInForcedSingProperty =
+        typeof(BlackThreadState).GetProperty(nameof(BlackThreadState.IsInForcedSing));
+
+    private static readonly HarmonyLib.AccessTools.FieldRef<BlackThreadState, GameObject> ActiveAttackRef =
+        HarmonyLib.AccessTools.FieldRefAccess<BlackThreadState, GameObject>("activeAttack");
+
+    private static readonly HarmonyLib.AccessTools.FieldRef<BlackThreadState, Dictionary<BlackThreadAttack, GameObject>>
+        SpawnedAttacksRef =
+            HarmonyLib.AccessTools.FieldRefAccess<BlackThreadState, Dictionary<BlackThreadAttack, GameObject>>(
+                "spawnedAttackObjs");
+
+    private static readonly PropertyInfo? CentreOffsetProperty =
+        typeof(BlackThreadState).GetProperty("CentreOffset", HookBindingFlags);
+
     /// <summary>
     /// The last value for the "invincibleFromDirection" variable of the health manager.
     /// </summary>
@@ -188,8 +241,239 @@ internal class HealthManagerComponent : EntityComponent {
             );
         }
 
-        _healthManagerDieHook = new Hook(dieMethod, HealthManagerOnDie);
+        // (coop, 0.6 mini PC opt-204) made once for every copy, not once per copy (SharedDie)
+        if (SharedDie.Shares()) {
+            _sharedDieHook ??= new Hook(dieMethod, SharedOnDie);
+        } else {
+            _healthManagerDieHook = new Hook(dieMethod, HealthManagerOnDie);
+        }
+
+        if (_threadedSetupHook == null &&
+            typeof(BlackThreadState).GetMethod("SetupThreaded", HookBindingFlags) is { } setupThreaded) {
+            _threadedSetupHook = new Hook(setupThreaded, OnSetupThreaded);
+        }
+
+        if (_threadAttackHook == null &&
+            typeof(BlackThreadState).GetMethod("DoAttack", HookBindingFlags) is { } doAttack &&
+            typeof(BlackThreadState).GetMethod(nameof(BlackThreadState.CancelAttack), HookBindingFlags) is { } cancel) {
+            _threadAttackHook = new Hook(doAttack, OnDoAttack);
+            _threadCancelHook = new Hook(cancel, OnCancelAttack);
+        }
+
+        if (_threadShownHook == null && SetVisiblyThreadedMethod != null) {
+            _threadShownHook = new Hook(SetVisiblyThreadedMethod, OnSetVisiblyThreaded);
+        }
+
+        if (_threadStartHook == null &&
+            typeof(BlackThreadState).GetMethod(nameof(BlackThreadState.OnStart), HookBindingFlags) is { } onStart) {
+            _threadStartHook = new Hook(onStart, OnThreadStart);
+        }
+
         MonoBehaviourUtil.Instance.OnUpdateEvent += OnUpdate;
+    }
+
+    /// <summary>
+    /// (coop, 0.6) A health change the game's own threaded setup makes is the entity's start health in this game, not a
+    /// change to send or, in a copy's game, a heal to put back (<see cref="SetupHealth"/>).
+    /// </summary>
+    private static void OnSetupThreaded(Action<BlackThreadState, bool> orig, BlackThreadState self, bool isFirst) {
+        var manager = self.GetComponent<HealthManager>();
+        var before = manager != null ? manager.hp : 0;
+        orig(self, isFirst);
+        if (manager == null || !ByManager.TryGetValue(manager.GetInstanceID(), out var c)) return;
+        if (manager.hp != before && SetupHealth.KeepsHost(c._hostHealthSeen)) {
+            if (LogsHealth) {
+                Logger.Debug($"(coop) threaded setup put back on a health from another game: {manager.name} " +
+                             $"{manager.hp} to {before}");
+            }
+
+            manager.hp = before;
+            return;
+        }
+
+        var start = SetupHealth.Start(c._lastHp, before, manager.hp);
+        if (start == c._lastHp) return;
+        if (LogsHealth) {
+            Logger.Debug($"(coop) threaded setup's health taken: {manager.name} {before} to {manager.hp}, last " +
+                         $"{c._lastHp} to {start}, controlled {c.IsControlled}");
+        }
+
+        c._lastHp = start;
+        c._hasPendingControlledHealCorrection = false;
+    }
+
+    /// <summary>(coop, 0.6 enemies B) The scene host's enemy began its Black Thread attack: its copies play it, facing
+    /// as it did (<see cref="ThreadAttack"/>).</summary>
+    private static void OnDoAttack(Action<BlackThreadState, BlackThreadAttack> orig, BlackThreadState self,
+        BlackThreadAttack attack) {
+        orig(self, attack);
+        var active = ActiveAttackRef(self);
+        if (attack == null || active == null || !ThreadAttack.CopiesThreadAttack()) return;
+        SendThreadAttack(self, attack.name, active.transform.localScale.x, active.transform.localEulerAngles.z);
+    }
+
+    /// <summary>(coop, 0.6 enemies B) The scene host's enemy's Black Thread attack was cut short (a stun, its death):
+    /// its copies' too.</summary>
+    private static void OnCancelAttack(Action<BlackThreadState> orig, BlackThreadState self) {
+        var was = ActiveAttackRef(self) != null;
+        orig(self);
+        if (was && ThreadAttack.CopiesThreadAttack()) SendThreadAttack(self, null, 0f, 0f);
+    }
+
+    /// <summary>(coop, 0.6 enemies B, Task 9) The scene host's enemy turned visibly threaded (its own range and sing
+    /// wait ended, or a hit): its copies turn so too (<see cref="ShowThreaded"/>).</summary>
+    private static void OnSetVisiblyThreaded(Action<BlackThreadState> orig, BlackThreadState self) {
+        orig(self);
+        if (!ThreadAttack.ShowsThreaded()) return;
+        var manager = self.GetComponent<HealthManager>();
+        if (manager == null || !ByManager.TryGetValue(manager.GetInstanceID(), out var c) ||
+            c._hostId != manager.GetInstanceID() || c.IsControlled) return;
+        var data = ObjectPool<EntityNetworkData>.Get();
+        data.Type = EntityComponentType.BlackThreadShown;
+        data.Packet.Write(true);
+        c.SendData(data);
+        if (LogsHealth) Logger.Debug($"(coop) thread shown sent: {manager.name}, frame {Time.frameCount}");
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies B, Task 9) The copy turns visibly threaded as the scene host's enemy did. Its own wait (this
+    /// game's hero in range, then a sing its FSM, which follows the host's, never reached: NOTES 1095) is stopped, as
+    /// it would end in the copy's own attack routine; the scene host's attacks come by <see cref="PlayThreadAttack"/>.
+    /// Then the game's own SetVisiblyThreaded (the pulse, the void damage, the voice, and what its death and hits
+    /// spawn), and the look BecomeThreadedRoutine gives it: the start effect, 0.4 s, the black over 0.3 s.
+    /// </summary>
+    private void ShowThreaded(bool late) {
+        var copy = _healthManager.Client;
+        var state = copy != null ? copy.GetComponent<BlackThreadState>() : null;
+        if (state == null || SetVisiblyThreadedMethod == null) return;
+        DropDestroyedSprites(state);  // a late entry can come before the copy's Start
+        var how = ThreadAttack.ShowOf(state.IsVisiblyThreaded, late);
+        if (how == ThreadAttack.Shown.None) return;
+        foreach (var wait in OwnThreadWaits) {
+            if (wait?.GetValue(state) is Coroutine running) state.StopCoroutine(running);
+            wait?.SetValue(state, null);
+        }
+
+        IsInForcedSingProperty?.SetValue(state, false);
+        SetVisiblyThreadedMethod.Invoke(state, null);
+        if (LogsHealth) Logger.Debug($"(coop) thread shown: {copy!.name} {how}, frame {Time.frameCount}");
+        if (how == ThreadAttack.Shown.AtOnce) {
+            SetBlackThreadAmountMethod?.Invoke(state, [1f]);
+            return;
+        }
+
+        var start = global::GlobalSettings.Effects.BlackThreadEnemyStartEffect;
+        var centre = CentreOffsetProperty?.GetValue(state) is Vector2 offset ? offset : Vector2.zero;
+        if (start != null) start.Spawn(state.transform, centre);
+        state.StartCoroutine(FadeInThread(state));
+    }
+
+    /// <summary>(coop, 0.6 world A) Before BlackThreadState's first setup (its Start): a copy's destroyed cached sprites
+    /// go (<see cref="DropDestroyedSprites"/>).</summary>
+    private static bool OnThreadStart(Func<BlackThreadState, bool> orig, BlackThreadState self) {
+        DropDestroyedSprites(self);
+        return orig(self);
+    }
+
+    /// <summary>(coop, 0.6 world A) The sprites a copy's BlackThreadState cached in its Awake that SSMP destroyed since
+    /// (the original's copied corpse) go from its four index-aligned arrays together (<see cref="ThreadSprites"/>); an
+    /// original's, with none destroyed, stay as they are.</summary>
+    private static void DropDestroyedSprites(BlackThreadState state) {
+        if (!ThreadSprites.DropsDestroyedSprites() || ThreadSpritesField?.GetValue(state) is not tk2dSprite[] sprites) return;
+        var renderers = ThreadRenderersField?.GetValue(state) as MeshRenderer[];
+        var alive = new bool[sprites.Length];
+        for (var i = 0; i < sprites.Length; i++) {
+            alive[i] = sprites[i] && (renderers == null || i >= renderers.Length || renderers[i]);
+        }
+
+        if (ThreadSprites.Kept(alive) is not { } kept) return;
+        ThreadSpritesField.SetValue(state, ThreadSprites.Pick(sprites, kept));
+        if (renderers is { Length: var n } && n == sprites.Length) {
+            ThreadRenderersField!.SetValue(state, ThreadSprites.Pick(renderers, kept));
+        }
+
+        foreach (var field in ThreadColorFields) {
+            if (field?.GetValue(state) is Color[] colors && colors.Length == sprites.Length) {
+                field.SetValue(state, ThreadSprites.Pick(colors, kept));
+            }
+        }
+
+        if (LogsHealth) Logger.Debug($"(coop) destroyed thread sprites dropped: {state.name} {sprites.Length} to {kept.Length}");
+    }
+
+    /// <summary>BlackThreadState.BecomeThreadedRoutine's look, without its sing wait or its attack routine.</summary>
+    private static System.Collections.IEnumerator FadeInThread(BlackThreadState state) {
+        yield return new WaitForSeconds(0.4f);
+        for (var elapsed = 0f; elapsed < 0.3f; elapsed += Time.deltaTime) {
+            SetBlackThreadAmountMethod?.Invoke(state, [elapsed / 0.3f]);
+            yield return null;
+        }
+
+        SetBlackThreadAmountMethod?.Invoke(state, [1f]);
+    }
+
+    /// <summary>(coop, 0.6 enemies B) Sends a Black Thread attack's start (its name, its x scale, its angle) or its cut,
+    /// from the scene host's game only.</summary>
+    private static void SendThreadAttack(BlackThreadState state, string? attack, float scaleX, float angle) {
+        var manager = state.GetComponent<HealthManager>();
+        if (manager == null || !ByManager.TryGetValue(manager.GetInstanceID(), out var c) ||
+            c._hostId != manager.GetInstanceID() || c.IsControlled) return;
+        var data = ObjectPool<EntityNetworkData>.Get();
+        data.Type = EntityComponentType.BlackThreadAttack;
+        data.Packet.Write(attack != null);
+        if (attack != null) {
+            data.Packet.Write(attack);
+            data.Packet.Write(scaleX);
+            data.Packet.Write(angle);
+        }
+
+        c.SendData(data);
+        if (LogsHealth) {
+            Logger.Debug($"(coop) thread attack sent: {manager.name} {attack ?? "cut"}, scale x {scaleX}, angle " +
+                         $"{angle}, frame {Time.frameCount}");
+        }
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies B) The scene host's Black Thread attack, played by the copy as BlackThreadState.DoAttack does,
+    /// facing as the host's did: the copy's own DoAttack would face its own game's hero.
+    /// shortcut: the copy's activeAttack stays set after the attack ends on its own (the host's coroutine clears it
+    /// with no call to hook), so its recoil stays 0.2 until the next attack or cut; send the end if that shows.
+    /// </summary>
+    private void PlayThreadAttack(bool attack, string name, float scaleX, float angle) {
+        var copy = _healthManager.Client;
+        var state = copy != null ? copy.GetComponent<BlackThreadState>() : null;
+        if (state == null) return;
+        if (!attack) {
+            state.CancelAttack();
+            return;
+        }
+
+        var spawned = SpawnedAttacksRef(state);
+        var keys = new List<BlackThreadAttack>(spawned.Keys);
+        var i = ThreadAttack.Pick(keys.ConvertAll(k => k != null ? k.name : ""), name);
+        if (i < 0 || !spawned.TryGetValue(keys[i], out var child) || child == null) {
+            Logger.Warn($"(coop) thread attack {name} not on {copy!.name}'s copy ({keys.Count} attacks)");
+            return;
+        }
+
+        child.SetActive(false);
+        ActiveAttackRef(state) = child;
+        var t = child.transform;
+        if (CentreOffsetProperty?.GetValue(state) is Vector2 centre) t.localPosition = centre;
+        var scale = keys[i].Prefab.transform.localScale;
+        scale.x = ThreadAttack.Facing(scaleX, scale.x);
+        t.localScale = scale;
+        if (keys[i].CounterRotate) {
+            var turn = t.localEulerAngles;
+            turn.z = angle;
+            t.localEulerAngles = turn;
+        }
+
+        child.SetActive(true);
+        if (LogsHealth) {
+            Logger.Debug($"(coop) thread attack played: {copy!.name} {name}, scale x {scale.x}, frame {Time.frameCount}");
+        }
     }
 
     /// <summary>
@@ -248,7 +532,7 @@ internal class HealthManagerComponent : EntityComponent {
     /// <param name="position">The host corpse's world position.</param>
     /// <param name="rotation">The host corpse's world rotation around the z-axis.</param>
     /// <param name="velocity">The host corpse's initial linear velocity.</param>
-    private static void ApplyCorpseSnapshot(
+    internal static void ApplyCorpseSnapshot(
         GameObject corpse,
         Vector2 position,
         float rotation,
@@ -270,6 +554,50 @@ internal class HealthManagerComponent : EntityComponent {
         rigidbody.position = position;
         rigidbody.rotation = rotation;
         rigidbody.linearVelocity = velocity;
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies B, Task 8) The scene host's game: the corpse this enemy's last EmitCorpse made outside a death
+    /// (a SimulateDeath, which sends it with its action), taken so it is sent once; null for a copy, or when none was
+    /// made since.
+    /// </summary>
+    internal static GameObject? TakeHostCorpse(GameObject enemy) {
+        var manager = enemy.GetComponent<HealthManager>();
+        if (manager == null || !ByManager.TryGetValue(manager.GetInstanceID(), out var c) ||
+            c._hostId != manager.GetInstanceID() || c.IsControlled) {
+            return null;
+        }
+
+        var corpse = c._hostCorpse;
+        c._hostCorpse = null;
+        return corpse != null ? corpse : null;
+    }
+
+    /// <summary>
+    /// (coop, 0.6 mini PC opt-204) The shared Die hook: the component that owns the health manager (its original's or
+    /// its copy's) handles it, as its own hook did; a health manager no copy owns runs the game's own Die.
+    /// </summary>
+    private static void SharedOnDie(
+        Action<HealthManager, float?, AttackTypes, NailElements, GameObject, bool, float, bool, bool> orig,
+        HealthManager self,
+        float? attackDirection,
+        AttackTypes attackType,
+        NailElements nailElements,
+        GameObject gameObject,
+        bool ignoreEvasion,
+        float corpseFlingMultiplier,
+        bool overrideSpecialDeath,
+        bool disallowDropFlying
+    ) {
+        var owner = SharedDie.Owner(ByManager, self.GetInstanceID());
+        if (owner == null) {
+            orig(self, attackDirection, attackType, nailElements, gameObject, ignoreEvasion, corpseFlingMultiplier,
+                overrideSpecialDeath, disallowDropFlying);
+            return;
+        }
+
+        owner.HealthManagerOnDie(orig, self, attackDirection, attackType, nailElements, gameObject, ignoreEvasion,
+            corpseFlingMultiplier, overrideSpecialDeath, disallowDropFlying);
     }
 
     /// <summary>
@@ -417,6 +745,11 @@ internal class HealthManagerComponent : EntityComponent {
                 if (_hasPendingControlledHealCorrection) {
                     if (Time.unscaledTime >= _pendingControlledHealCorrectionAt) {
                         _hasPendingControlledHealCorrection = false;
+                        if (LogsHealth) {  // (0.6, print only) Bone_18's threaded Pilgrims: 80 in the host's game, 20 here
+                            Logger.Debug($"(coop) controlled rise put back: {observedHealthManager.name} {newHp} to " +
+                                         $"{_lastHp}, frame {Time.frameCount}");
+                        }
+
                         ApplyHp(_lastHp, triggerHostDeath: false);
                     }
                 } else {
@@ -570,6 +903,21 @@ internal class HealthManagerComponent : EntityComponent {
                 if (!alreadyInSceneUpdate) PlayBlock(x, y, angle);
                 break;
             }
+            case EntityComponentType.BlackThreadAttack: {
+                var attack = data.Packet.ReadBool();
+                var name = attack ? data.Packet.ReadString() : "";
+                var scaleX = attack ? data.Packet.ReadFloat() : 0f;
+                var angle = attack ? data.Packet.ReadFloat() : 0f;
+                // a late entry's catch-up holds the last one, long played
+                if (!alreadyInSceneUpdate && ThreadAttack.CopiesThreadAttack()) PlayThreadAttack(attack, name, scaleX, angle);
+                break;
+            }
+            case EntityComponentType.BlackThreadShown: {
+                data.Packet.ReadBool();
+                // a late entry's catch-up holds it too: the copy turns at once, with no start effect
+                if (ThreadAttack.ShowsThreaded()) ShowThreaded(alreadyInSceneUpdate);
+                break;
+            }
         }
     }
 
@@ -625,6 +973,7 @@ internal class HealthManagerComponent : EntityComponent {
     /// </summary>
     private void UpdateHealth(EntityNetworkData data, bool alreadyInSceneUpdate) {
         _hasPendingControlledHealCorrection = false;
+        _hostHealthSeen = true;
 
         var previousHp = data.Packet.ReadInt();
         var newHp = data.Packet.ReadInt();
@@ -892,6 +1241,10 @@ internal class HealthManagerComponent : EntityComponent {
     /// </summary>
     /// <param name="newHp">The HP value to apply.</param>
     /// <param name="triggerHostDeath">Whether the scene host should run death when HP crosses zero.</param>
+    /// <summary>(coop, 0.6 enemies A, 6c A) Whether this entity has taken a health update from the other game since it
+    /// was made (<see cref="SetupHealth.KeepsHost"/>).</summary>
+    private bool _hostHealthSeen;
+
     private void ApplyHp(int newHp, bool triggerHostDeath) {
         var wasAlive = GetCurrentHp() > 0;
 

@@ -50,9 +50,20 @@ internal static class ArrivedBreaks {
         // hero range (else CANCEL), as break_floor's hits do, so its Break state (after Set PD Bool) is entered: the
         // friend broke Peak_04c's at lag 50 with a copied hit lost, the host's stayed standing and solid
         if (name.StartsWith("One Way Wall Crystal") && fsm == "Control" && stateEvents.Contains("DAMAGE")) return new ArrivedBreak(null, "Break");
+        // (0.6 world A) the bell walls (Control): Idle takes DAMAGE and BREAK, and BREAK checks this game's own hero range
+        // (Range Check 2, else CANCEL), so the state an in-range BREAK goes to is entered: Heavy Break, then the game's own
+        // Hit, Strike Effect, Break and Broken (Hit, Strike Effect and Broken take BREAK too; Idle alone takes DAMAGE). The
+        // host broke Shellwood_13's (2) at lag 50 with the copy's last swing lost; the friend's stayed standing and solid
+        // (and the Coral Crust walls and Arborium_06's Crust Wall, the same Control: Coral_26's stayed Idle in the other game)
+        if ((name.StartsWith("Bell Wall") || name.Contains("Crust Wall")) && fsm == "Control" && stateEvents.Contains("DAMAGE") && stateEvents.Contains("BREAK"))
+            return new ArrivedBreak(null, "Heavy Break");
         // (0.4.1) Greymoor_06's drop platform (Drop: Idle takes DROP, then Jitter, Go to BG, Drop, Land): the load hid it
         // in place in the other game, with no fall, shake or sounds (the mini PC's jobs 143 and 144)
         if (name.StartsWith("belltown_lever_drop_plat") && fsm == "Drop" && stateEvents.Contains("DROP")) return new ArrivedBreak("DROP", null);
+        // (0.6 world A) Bone_12's Act 3 craft table (FSM: Idle takes INTERACT; it reads its saved value in Init only):
+        // the other game's craft left it out here, and the friend crafted a second Tool Pouch at it (probe_craft_pouch);
+        // its own Gone takes the table and its materials away
+        if (name.StartsWith("Ladybug Craft Pickup") && fsm == "FSM" && stateEvents.Contains("INTERACT")) return new ArrivedBreak(null, "Gone");
         return null;
     }
 

@@ -64,6 +64,18 @@ internal static class MazeLayouts {
     /// <summary>Whether a following game's candidate (a picked set or trap, or one left under Trap Sets) is on.</summary>
     public static bool Wants(Dictionary<string, HashSet<string>> layout, string pick) => layout.ContainsKey(pick);
 
+    /// <summary>(0.6 World B, Task 6c) A layout key for one of the room's ActivateRandomChildren: "@" and its path from
+    /// the scene's root (a pick's name never starts with "@"); its value is the places of its children on.</summary>
+    public const string At = "@";
+
+    public static string RandomKey(string path) => At + path;
+
+    /// <summary>The scene host's randoms read back: each one's path and the places (sibling indices) of its children on.
+    /// </summary>
+    public static IEnumerable<(string Path, HashSet<int> On)> Randoms(Dictionary<string, HashSet<string>> layout) =>
+        layout.Where(kv => kv.Key.StartsWith(At, StringComparison.Ordinal)).Select(kv => (kv.Key.Substring(At.Length),
+            new HashSet<int>(kv.Value.Select(v => int.TryParse(v, out var i) ? i : -1).Where(i => i >= 0))));
+
     /// <summary>Whether a trap in a picked set is on in the scene host's layout.</summary>
     public static bool WantsTrap(Dictionary<string, HashSet<string>> layout, string set, string trap) =>
         layout.TryGetValue(set, out var on) && on.Contains(trap);

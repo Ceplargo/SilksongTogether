@@ -108,6 +108,11 @@ internal static partial class EntityFsmActions {
     private static ILHook? _flingPoolTimeUpdateHook;
 
     /// <summary>
+    /// (coop, 0.6 world A) ILHook for FlingObjectsFromGlobalPoolVelTime.OnUpdate: each fling told to ThrownComponent.Flung.
+    /// </summary>
+    private static ILHook? _flingPoolVelTimeUpdateHook;
+
+    /// <summary>
     /// ILHook for FlingObjectsFromGlobalPoolTime.OnEnter (NOP emit).
     /// </summary>
     private static ILHook? _flingPoolTimeEnterNopHook;
@@ -178,6 +183,13 @@ internal static partial class EntityFsmActions {
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
             )!,
             FlingObjectsFromGlobalPoolTimeOnUpdate
+        );
+        _flingPoolVelTimeUpdateHook = new ILHook(
+            typeof(FlingObjectsFromGlobalPoolVelTime).GetMethod(
+                "OnUpdate",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+            )!,
+            FlingObjectsFromGlobalPoolVelTimeOnUpdate
         );
         _spawnPoolHook = new ILHook(
             typeof(SpawnObjectFromGlobalPool).GetMethod(
@@ -580,6 +592,8 @@ internal static partial class EntityFsmActions {
 
             // Emit a delegate that pops the spawned object off the stack and pushes it onto it again
             c.EmitDelegate<Func<GameObject, FlingObjectsFromGlobalPoolTime, GameObject>>((gameObject, action) => {
+                    // (coop, 0.6 enemies B) an enemy's throw's fling: followed from the scene host's game (FlungThrows)
+                    SSMP.Game.Client.Entity.Component.ThrownComponent.Flung(action.Fsm?.GameObject, gameObject);
                     EntitySpawnEvent?.Invoke(
                         new EntitySpawnDetails {
                             Type = EntitySpawnType.FsmAction,
@@ -593,6 +607,30 @@ internal static partial class EntityFsmActions {
             );
         } catch (Exception e) {
             Logger.Error($"Could not change FlingObjectsFromGlobalPoolTime#OnUpdate IL:\n{e}");
+        }
+    }
+
+    /// <summary>
+    /// (coop, 0.6 world A) IL edit for FlingObjectsFromGlobalPoolVelTime.OnUpdate: each flung object told to
+    /// ThrownComponent.Flung, so a listed fling (FlungThrows: Plasmified Zango's Lifeblood Projectiles) is followed in
+    /// the scene host's game; each game flung its own at its own random speed (NOTES 1098, 1260).
+    /// </summary>
+    private static void FlingObjectsFromGlobalPoolVelTimeOnUpdate(ILContext il) {
+        try {
+            var c = new ILCursor(il);
+            var found = 0;
+            while (c.TryGotoNext(MoveType.After, i => i.MatchCall(typeof(ObjectPoolExtensions), "Spawn"))) {
+                c.Emit(OpCodes.Ldarg_0);
+                c.EmitDelegate<Func<GameObject, FlingObjectsFromGlobalPoolVelTime, GameObject>>((go, action) => {
+                    SSMP.Game.Client.Entity.Component.ThrownComponent.Flung(action.Fsm?.GameObject, go);
+                    return go;
+                });
+                found++;
+            }
+
+            if (found == 0) Logger.Error("No ObjectPoolExtensions.Spawn call in FlingObjectsFromGlobalPoolVelTime to hook");
+        } catch (Exception e) {
+            Logger.Error($"Could not change FlingObjectsFromGlobalPoolVelTime#OnUpdate IL:\n{e}");
         }
     }
 

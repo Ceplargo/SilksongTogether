@@ -262,6 +262,12 @@ internal class SaveManager {
         // (coop) First, so a one-of-a-kind action's marker is closed before the frame's changes are compared
         ClaimHooks.Register();
         FleaCampSeats.Register();
+        // (coop, 0.6) the room's scene host rolls each Black Thread World enemy's thread, the others read it
+        ThreadedRolls.Register(
+            () => _netClient.IsConnected, () => _entityManager.SceneRoleDetermined, () => _entityManager.IsSceneHost,
+            (index, value) => SendSaveUpdate(index, value, "")
+        );
+        MonoBehaviourUtil.Instance.OnUpdateEvent += ThreadedRolls.OnUpdate;
         // (coop, 0.3.22) after ClaimHooks, so its hand-in hook is the outer one: a refused hand-in opens no marker
         DeliveryCarrier.Register();
         try {
@@ -310,6 +316,8 @@ internal class SaveManager {
         MonoBehaviourUtil.Instance.OnUpdateEvent -= ClaimHooks.OnUpdate;
         ClaimHooks.Deregister();
         FleaCampSeats.Deregister();
+        MonoBehaviourUtil.Instance.OnUpdateEvent -= ThreadedRolls.OnUpdate;
+        ThreadedRolls.Deregister();
         DeliveryCarrier.Deregister();
         _saveGameHook?.Dispose();
         _saveGameHook = null;
@@ -569,6 +577,7 @@ internal class SaveManager {
     // (coop, fix L) WatchPersistents' reused lists: the room's roots, and per component type the look's finds and one
     // root's (one look at a time, on the main thread; mini PC job 96)
     private readonly List<GameObject> _roots = [];
+    private readonly List<GameObject> _partRoots = [];
 
     private static class Found<T> where T : Component {
         public static readonly List<T> All = [];
@@ -587,6 +596,19 @@ internal class SaveManager {
         var sceneOnly = SceneScan.SavesSceneOnly();
         _roots.Clear();
         if (sceneOnly && newScene.isLoaded) newScene.GetRootGameObjects(_roots);
+        // (coop, 0.6 world A) and the scenes loaded beside the room as its parts (SaveScenes: Aqueduct_05_caravan)
+        var gm = global::GameManager.SilentInstance;
+        var moveTarget = gm != null && gm.IsInSceneTransition ? gm.nextSceneName : null;
+        bool InRoom(Scene scene) => scene == newScene ||
+                                    (scene.isLoaded && SaveScenes.Watched(scene.name, newScene.name, moveTarget));
+        if (sceneOnly && newScene.isLoaded) {
+            for (var i = 0; i < SceneManager.sceneCount; i++) {
+                var part = SceneManager.GetSceneAt(i);
+                if (part == newScene || !InRoom(part)) continue;
+                part.GetRootGameObjects(_partRoots);
+                _roots.AddRange(_partRoots);
+            }
+        }
         List<T> Out<T>() where T : Component {
             var all = Found<T>.All;
             all.Clear();
@@ -614,7 +636,7 @@ internal class SaveManager {
         foreach (var geoRock in Out<GeoRock>()) {
             var geoRockObject = geoRock.gameObject;
 
-            if (geoRockObject.scene != newScene || !_seenPersistents.Add(geoRock)) {
+            if (!InRoom(geoRockObject.scene) || !_seenPersistents.Add(geoRock)) {
                 continue;
             }
 
@@ -656,7 +678,7 @@ internal class SaveManager {
         foreach (var persistentBoolItem in Out<PersistentBoolItem>()) {
             var itemObject = persistentBoolItem.gameObject;
 
-            if (itemObject.scene != newScene || !_seenPersistents.Add(persistentBoolItem)) {
+            if (!InRoom(itemObject.scene) || !_seenPersistents.Add(persistentBoolItem)) {
                 continue;
             }
 
@@ -729,6 +751,24 @@ internal class SaveManager {
                 };
             }
 
+            // (0.6 world A) a silk pod another game broke: its own break here if it is out (no silk or shake: those were
+            // that player's), and marked broken, which its save reads; the load alone hid it unmarked, so leaving the
+            // room saved it whole (PersistentApply.ForSilkPod)
+            var silkPod = itemObject.GetComponent<SilkcatcherPlant>();
+            if (silkPod) {
+                getCurrentBoolFunc = persistentBoolItem.GetCurrentValue;
+                setCurrentBoolAction = value => {
+                    if (!PersistentApply.ForSilkPod(value, (bool) SilkPodDestroyed.GetValue(silkPod))) {
+                        if (LoadsArrivedObjects()) persistentBoolItem.PreSetup();
+                        return;
+                    }
+                    Logger.Info($"Arrived break: {itemObject.name} breaks here");
+                    if (silkPod.isActiveAndEnabled) SilkPodBreak.Invoke(silkPod, [false]);
+                    else persistentBoolItem.PreSetup();
+                    SilkPodDestroyed.SetValue(silkPod, true);
+                };
+            }
+
             var dreamPlant = itemObject.GetComponent<DreamPlant>();
             if (dreamPlant) {
                 getCurrentBoolFunc = () => dreamPlant.completed;
@@ -771,6 +811,19 @@ internal class SaveManager {
                     } else if (action == LeverArrival.Load) {
                         persistentBoolItem.PreSetup();
                     }
+                };
+            }
+
+            // (coop, 0.6 enemies A) a lantern's copy (its FSM off) takes an arrived break with its lamp's own break
+            var lamp = SSMP.Game.Client.Entity.Component.LanternBreaks.BreaksCopy(itemObject.name)
+                ? itemObject.GetComponentInChildren<Breakable>()
+                : null;
+            if (lamp) {
+                getCurrentBoolFunc = persistentBoolItem.GetCurrentValue;
+                setCurrentBoolAction = value => {
+                    if (!PersistentApply.ForBreakable(value, lamp.IsBroken, lamp.isActiveAndEnabled)) return;
+                    Logger.Info($"Arrived break: {itemObject.name}'s lamp breaks here");
+                    lamp.BreakSelf();
                 };
             }
 
@@ -894,7 +947,7 @@ internal class SaveManager {
         foreach (var persistentIntItem in Out<PersistentIntItem>()) {
             var itemObject = persistentIntItem.gameObject;
 
-            if (itemObject.scene != newScene || !_seenPersistents.Add(persistentIntItem)) {
+            if (!InRoom(itemObject.scene) || !_seenPersistents.Add(persistentIntItem)) {
                 continue;
             }
 
@@ -1092,6 +1145,12 @@ internal class SaveManager {
     // (coop, optimization fix B) made once: a lambda here was a new delegate every frame
     private Predicate<PersistentFsmData?>? _isDestroyed;
 
+    // (0.6 world A) a silk pod's own break and its broken flag (both private in the game)
+    private static readonly System.Reflection.FieldInfo SilkPodDestroyed = typeof(SilkcatcherPlant).GetField(
+        "destroyed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+    private static readonly System.Reflection.MethodInfo SilkPodBreak = typeof(SilkcatcherPlant).GetMethod(
+        "Destroy", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
     /// <summary>(0.4.1) The stored entry to write an arriving value into, apart from a live item's own data
     /// (<see cref="StoredApart"/>): a copy stored in its place if it is one.</summary>
     private PersistentItemData<T> Apart<T>(PersistentItemData<T> stored, Action<PersistentItemData<T>> store)
@@ -1164,6 +1223,9 @@ internal class SaveManager {
     /// inlined: the enemy sweep's twin (--skip-save) skips it.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool KeepsArrivedDeaths() => true;
+
+    /// <summary>(coop, 0.6 mini PC Task 3) Whether a game room is loaded: not the main menu or another non-play scene.</summary>
+    internal static bool RoomLoaded() => !SceneUtil.IsNonGameplayScene(SceneUtil.GetCurrentSceneName());
 
     /// <summary>(coop, 0.3.21) How many enemies of the loaded rooms save under this id (SSMP's copies have their own).</summary>
     private static int EnemiesWithId(string id, string scene, PersistentBoolItem[]? items = null) {
@@ -1732,10 +1794,13 @@ internal class SaveManager {
                 case bool decodedBool:
                     _lastPlayerData?.SetBool(name, decodedBool);
                     pd.SetBool(name, decodedBool);
-                    FleaArrival.Apply(name, decodedBool);
-                    TollArrival.Apply(name, decodedBool);
-                    GrindleArrival.Apply(name, decodedBool);
-                    MelodyArrival.Apply(name, decodedBool);
+                    if (SaveSyncRules.LooksIntoRooms(_joining, RoomLoaded())) {
+                        FleaArrival.Apply(name, decodedBool);
+                        TollArrival.Apply(name, decodedBool);
+                        GrindleArrival.Apply(name, decodedBool);
+                        MelodyArrival.Apply(name, decodedBool);
+                    }
+
                     break;
                 case float decodedFloat:
                     _lastPlayerData?.SetFloat(name, decodedFloat);
@@ -1930,7 +1995,7 @@ internal class SaveManager {
             // (coop, 0.3.21) a following game keeps the original enemy switched off, which the scan of items skips:
             // its own save on leaving the room wrote it alive over the arrived death (Bone_04's Rock Roller,
             // e-arrived-green-p3-2), so the death is kept on it here
-            if (!matched && value && KeepsArrivedDeaths()) {
+            if (!matched && value && KeepsArrivedDeaths() && !SaveDataMapping.BlackThreadRolls.Contains(itemData)) {
                 foreach (var item in Object.FindObjectsByType<PersistentBoolItem>(
                              FindObjectsInactive.Include, FindObjectsSortMode.None
                          )) {

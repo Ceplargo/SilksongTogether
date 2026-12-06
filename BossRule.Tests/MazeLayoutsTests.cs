@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using BossRule;
 using Xunit;
 
@@ -58,5 +59,25 @@ public class MazeLayoutsTests {
         Assert.False(MazeLayouts.Kept("Dust Trap Spike Dropper"));
         Assert.True(MazeLayouts.IsSet("Level Set (12)"));
         Assert.False(MazeLayouts.IsSet("Dust Trap Spike Dropper"));
+    }
+
+    [Fact]
+    public void Each_random_in_the_room_is_followed_by_its_path_and_its_childrens_places() {
+        // (0.6 World B, Task 6c; probe_maze_random) the room's own Level Sets draw too: Dust_Maze_01's "Mist Maze
+        // Controller/Level Set" had Break L on in the host's game and Safe (1) in the friend's; Dust_Maze_06's
+        // picked "Level Set (17)" has two children named Dust Trap Spike Dropper, so a name cannot say which is on
+        var word = MazeLayouts.Word([
+            ("Level Set (17)", []),
+            (MazeLayouts.RandomKey("Mist Maze Controller/Level Set"), ["2"]),
+            (MazeLayouts.RandomKey("Level Set (17)"), ["0", "3"]),
+        ]);
+        var layout = MazeLayouts.Parse(word)!;
+        Assert.True(MazeLayouts.Wants(layout, "Level Set (17)"));
+        Assert.False(MazeLayouts.Wants(layout, "Level Set"));  // a random's key is never a pick's name
+        var randoms = MazeLayouts.Randoms(layout).ToDictionary(r => r.Path, r => r.On);
+        Assert.Equal(2, randoms.Count);
+        Assert.Equal(new HashSet<int> { 2 }, randoms["Mist Maze Controller/Level Set"]);
+        Assert.Equal(new HashSet<int> { 0, 3 }, randoms["Level Set (17)"]);
+        Assert.Empty(MazeLayouts.Randoms(MazeLayouts.Parse("@Level Set=x")!).Single().On);  // a broken place is none
     }
 }

@@ -138,5 +138,16 @@ internal enum EntityComponentType : ushort {
     /// <summary>(coop) A bone segment an enemy began or stopped touching in the scene host's game (CopyPresses).</summary>
     BonePress,
     /// <summary>(coop) The scene host's enemy showed its block of a world object's hit (<see cref="BlockedHits"/>).</summary>
-    BlockedHit
+    BlockedHit,
+    /// <summary>(coop, 0.6 enemies B) A Black Thread enemy began or stopped its extra attack in the scene host's game
+    /// (<see cref="ThreadAttack"/>).</summary>
+    BlackThreadAttack,
+
+    /// <summary>(coop, 0.6) Another game's copy of a thrown object broke on that game's player
+    /// (<see cref="ThrownBreaks"/>).</summary>
+    ThrownBreak,
+
+    /// <summary>(coop, 0.6 enemies B, Task 9) A Black Thread enemy turned visibly threaded in the scene host's game
+    /// (<see cref="ThreadAttack.ShowOf"/>).</summary>
+    BlackThreadShown
 }

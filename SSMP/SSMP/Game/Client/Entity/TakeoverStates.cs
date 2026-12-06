@@ -63,7 +63,8 @@ internal static class TakeoverStates {
     /// 3; probe_takeover_fly). Not inlined: takeover_rooms' twin skips DetachesNodePoints, which gives false.
     /// </summary>
     public static bool InitsLikeDeparents(string state, string fsm = "", string entity = "") =>
-        state == "start at node?" && DetachesNodePoints() || FreesFlySpikePoints(state, fsm, entity);
+        state == "start at node?" && DetachesNodePoints() || FreesFlySpikePoints(state, fsm, entity) ||
+        SetsCoreWhipSign(state, fsm, entity);
 
     /// <summary>
     /// (coop, 0.5 enemies A) Whether this state of this FSM (entity: its object's base name, BaseName) runs with the
@@ -77,6 +78,32 @@ internal static class TakeoverStates {
     public static bool FreesFlySpikePoints(string state, string fsm, string entity) => state == "deparent" && fsm == "Control" && entity == "Song Automaton Fly Spike" && TakesOverFlySpikes();
 
     /// <summary>
+    /// (coop, 0.6 enemies A) Whether this state of this FSM (entity: BaseName) runs with the init states, after
+    /// "deparents": a Black Thread Core's FSM goes from Init to "Abyss Whip Match Scale Sign", which leaves at once when
+    /// the core faces right (SendEventByScale) and otherwise turns its Abyss Whip Attack's x scale so the whip faces
+    /// right in the world (MatchScaleSignV2, InvertScaleSign). Its Whip state aims the whip by a world angle, so a copy
+    /// that never ran it whipped the opposite way: in a room whose core faces left the friend's whip box stood mirrored
+    /// through the core, up to 6.7 units from the host's (Ant_05b 69 of 69 samples, Dust_11's second core 67 of 85;
+    /// local/runs/2026-12-04_011657-enemies, 2026-12-04_012240-enemies-pair2). Not inlined: its twin skips
+    /// MatchesCoreWhips, which gives false.
+    /// </summary>
+    public static bool SetsCoreWhipSign(string state, string fsm, string entity) =>
+        state == "abyss whip match scale sign" && fsm == "FSM" && entity.StartsWith("Black_Thread_Core") &&
+        MatchesCoreWhips();
+
+    /// <summary>(coop, 0.6 enemies A) The switch of SetsCoreWhipSign.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool MatchesCoreWhips() => true;
+
+    /// <summary>
+    /// (coop, 0.6 enemies A) Whether a SendEventByScale leaves its state: the event it sends for the sign of the scale it
+    /// reads names one. The game then runs none of the state's later actions, so a copy's init runs none either (the
+    /// cores' whip state, SetsCoreWhipSign, matches the whip only for a core that faces left).
+    /// </summary>
+    public static bool ScaleEventLeaves(float scale, string? positiveEvent, string? negativeEvent) =>
+        !string.IsNullOrEmpty(scale > 0f ? positiveEvent : negativeEvent);
+
+    /// <summary>
     /// (coop, 0.5 enemies A) The variable a taken-over FSM's Destination is set from when the takeover left it None
     /// (Entity.MakeHost), or null: a Song Automaton Fly Spike's To Patrol V and To Patrol H fly at Destination every
     /// frame, which Start and Patrol set (Pick Destination: Start Point when Returning, else Patrol Point). The takeover
@@ -87,6 +114,22 @@ internal static class TakeoverStates {
         fsm == "Control" && entity == "Song Automaton Fly Spike" && TakesOverFlySpikes()
             ? returning ? "Start Point" : "Patrol Point"
             : null;
+
+    /// <summary>
+    /// (coop, 0.6 enemies A) The child a taken-over FSM's GetChildNum had picked, by the index the takeover carried, or
+    /// null when the index is outside the parent's children. The takeover carries no GameObject variable, so a Dragonfly
+    /// Large taken over in Move Pos had no Next Node (its Get Child picks Node Index of Nodes Parent): its Move Pos read
+    /// the node's place as about (0, 0), flew there through Clover_18's spikes and died, two or three of the nine in
+    /// each run (the Act 3 takeover pass, 2026-12-05; probe_dragonfly_nodes). Entity.MakeHost refills such a variable
+    /// that the takeover left None. Unity-free, so it is tested without the game.
+    /// </summary>
+    public static int? ChildPick(int index, int childCount) =>
+        index >= 0 && index < childCount && RefillsChildPicks() ? index : null;
+
+    /// <summary>(coop, 0.6 enemies A) The switch of ChildPick. Not inlined: its twin skips it, which gives false
+    /// (no child refilled, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool RefillsChildPicks() => true;
 
     /// <summary>(coop, 0.5 enemies A) The switch of FreesFlySpikePoints and DestinationFrom.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

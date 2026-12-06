@@ -19,6 +19,17 @@ internal static class DelaySpawns {
     public static bool AtExit(bool spawned, float elapsed, float delay) =>
         !spawned && elapsed + Tolerance >= delay && SpawnsAtExit();
 
+    /// <summary>(coop, 0.6) The replay's elapsed seconds at the exit, on the real clock: the copy's game time can stand
+    /// still while its frames run (time scale 0 from a freeze frame), and the host's exit then found a due slash under a
+    /// game-time elapsed of 0.012 s and dropped it (widow_slams, gate 2026-12-02_174853, round 2 plan2). The host's state
+    /// runs on its own clock; the copy's real clock since the replay is what has passed of it.</summary>
+    public static float Elapsed(float gameElapsed, float realElapsed) => UsesRealClock() ? realElapsed : gameElapsed;
+
+    /// <summary>(0.6) Not inlined: widow_slams' frozen twin (widow_slams+frozen) skips it, which gives false: the game's
+    /// time, as before 0.6.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool UsesRealClock() => true;
+
     /// <summary>Not inlined: widow_slams' twin skips it, which gives false (the spawn dropped at the exit, as before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool SpawnsAtExit() => true;

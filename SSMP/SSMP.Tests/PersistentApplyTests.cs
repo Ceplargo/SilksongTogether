@@ -77,6 +77,18 @@ public class PersistentApplyTests {
         Assert.Equal(breaks, PersistentApply.ForBreakable(arriving, broken, live));
     }
 
+    // (0.6 world A) Clover_03's Clover_Silk_Pod: the friend's nail broke it, the host's game had only the arrived value,
+    // whose load hid it with its destroyed flag still false, so leaving the room saved it whole there (enemies A's
+    // sweep: the host's False, the friend's True)
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    public void A_silk_pod_broken_elsewhere_breaks_here(bool arriving, bool destroyed, bool breaks) {
+        Assert.Equal(breaks, PersistentApply.ForSilkPod(arriving, destroyed));
+    }
+
     // Bone_04's Shell Shard Fossil Tiny Front (2): the friend's hit reached the host's game as its value before the copy
     // of the friend's swing, whose load broke it there with no break shake or sound
     [Theory]

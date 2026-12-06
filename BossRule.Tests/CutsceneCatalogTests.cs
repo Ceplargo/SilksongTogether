@@ -10,7 +10,7 @@ public class CutsceneCatalogTests {
     [Fact]
     public void The_shipped_catalog_loads_every_cutscene_with_its_room_fsm_and_start() {
         var entries = CutsceneCatalog.Load(Shipped);
-        Assert.Equal(44, entries.Count);  // 28 cutscenes, the Bell Beast's heart's memory part and the Widow's (Memory_Needolin) (0.4 world Task 17; no Fourth Chorus heart: the game has no Memory_Silk_Heart_SongGolem); Act 2's 7 (0.5 world B Task 4); Under_20's Architect crest and Under_18's Clawline shrine (0.5 world B, UNDERSTORE); Act 2's two Silk Hearts and their memories (0.5 world B, 5d); Grand Mother Silk's ending (0.5.1 world B)
+        Assert.Equal(49, entries.Count);  // 28 cutscenes, the Bell Beast's heart's memory part and the Widow's (Memory_Needolin) (0.4 world Task 17; no Fourth Chorus heart: the game has no Memory_Silk_Heart_SongGolem); Act 2's 7 (0.5 world B Task 4); Under_20's Architect crest and Under_18's Clawline shrine (0.5 world B, UNDERSTORE); Act 2's two Silk Hearts and their memories (0.5 world B, 5d); Grand Mother Silk's ending (0.5.1 world B); the Flea Festival's opening, Abandoned_town's memento, the Ant Queen's and Coral_Tower_01's deep memories (0.6 world B); Lost Lace's ending (0.6 world B, 6b B)
         Assert.Equal(entries.Count, entries.Select(e => e.Name).Distinct().Count());
         Assert.All(entries, e => Assert.True(e.Scenes.Count > 0 && e.Object != "" && e.Fsm != "" && e.Start.Count > 0, e.Name));
     }
@@ -52,18 +52,22 @@ public class CutsceneCatalogTests {
         Assert.Equal(new[] { "churchkeeper_intro", "greymoor_crash", "widow_intro", "widow_win", "widow_win/memory", "silk_heart_bellbeast",
                 "silk_heart_bellbeast/memory", "shrine_silkspear",
                 "shrine_swift_step", "shrine_silk_charge", "shrine_thread_storm", "shrine_cling_grip", "crest_beast",
-                "crest_wanderer", "crest_reaper", "crest_toolmaster", "shrine_harpoon_dash", "drifters_cloak", "charge_slash", "needolin_deep_shellwood", "bellway_ride",
-                "caravan_ride", "first_sinner_intro", "silk_intro", "silk_ending" },
+                "crest_wanderer", "crest_reaper", "crest_toolmaster", "shrine_harpoon_dash", "drifters_cloak", "charge_slash", "needolin_deep_antqueen", "needolin_deep_coraltower", "needolin_deep_shellwood", "bellway_ride",
+                "caravan_ride", "first_sinner_intro", "silk_intro", "silk_ending", "flea_festival_intro",
+                "abandoned_town_memento", "lace_ending" },
             entries.Where(e => e.Follow).Select(e => e.Name));
         // (0.4 world Task 17) the Bell Beast's heart and its memory: each game's own Silk Heart Memory Return gives
         // its hero back; Shellwood_11b's deep memory (0.4 world Task 17 Step 4): the Flower Queen's own death in each
         // game (her corpse's Heart Death) brings its hero back
+        // (0.6 world B, 6a B) the Ant Queen's deep memory (Ant_Queen) and Coral_Tower_01's, split out of needolin_memory
+        // as Shellwood_11b's was
         Assert.Equal(new[] { "End", null, "End", null, null, null, null, "Set Finished", "Set Finished", "Set Finished", "Set Finished",
-                "Set Finished", "End 2", "End 2", "End 2", "End 2", "Set Finished", "Talk End 3", "Down To Idle", null, null, null, null,
-                "Silk Enter", null },
+                "Set Finished", "End 2", "End 2", "End 2", "End 2", "Set Finished", "Talk End 3", "Down To Idle", null, null, null, null, null, null,
+                "Silk Enter", null, "Start Festival", null, null },
             entries.Where(e => e.Follow).Select(e => e.Release));
         // (0.5.1 world B) her ending is the one cutscene a player's choice starts: the first game to choose decides
-        Assert.Equal(new[] { "silk_ending" }, entries.Where(e => e.OneChoice).Select(e => e.Name));
+        // (0.6 world B, 6b B) and Lost Lace's: the first game to interact with her decides
+        Assert.Equal(new[] { "silk_ending", "lace_ending" }, entries.Where(e => e.OneChoice).Select(e => e.Name));
         Assert.Null(CutsceneCatalog.Load("""[{"name": "a", "scenes": ["R"], "object": "O", "fsm": "F", "start": ["S"]}]""")[0].Release);
     }
 
@@ -85,7 +89,7 @@ public class CutsceneCatalogTests {
     [Fact]
     public void A_ride_is_followed_without_the_followers_hero() {
         var entries = CutsceneCatalog.Load(Shipped);
-        Assert.Equal(new[] { "bellway_ride", "caravan_ride" }, entries.Where(e => e.KeepsHero).Select(e => e.Name));
+        Assert.Equal(new[] { "bellway_ride", "caravan_ride", "abandoned_town_memento" }, entries.Where(e => e.KeepsHero).Select(e => e.Name));
         var beast = entries.Single(e => e.Name == "bellway_ride");
         Assert.Equal(new[] { "Appear Delay" }, beast.Start);
         Assert.Subset(beast.Skip!.ToHashSet(), new[] { "Open map", "Fade", "Hero Jump", "Hero Fire", "Jump Sing",

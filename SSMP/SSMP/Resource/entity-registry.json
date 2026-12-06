@@ -3390,5 +3390,29 @@
     "components": ["Rotation"],
     "internal_name": "Ward Boss Spear",
     "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Black_Thread_Core",
+    "type": "BlackThreadCore",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Black_Thread_Core",
+    "fsm_names": ["FSM"],
+    "children": [
+      {
+        "base_object_name": "Abyss Shot Attack",
+        "type": "BlackThreadCore",
+        "parent_name": "Black_Thread_Core",
+        "fsm_names": ["Control"]
+      }
+    ]
+  },
+  {
+    "base_object_name": "Wisp Flame Lantern",
+    "type": "WispFlameLantern",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Wisp Flame Lantern",
+    "fsm_names": ["Control"]
   }
 ]

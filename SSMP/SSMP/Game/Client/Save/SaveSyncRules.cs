@@ -22,6 +22,21 @@ internal static class SaveSyncRules {
     };
 
     /// <summary>
+    /// (coop, 0.6 mini PC Task 3) Whether an arrived value's looks into the loaded rooms (FleaArrival, TollArrival,
+    /// GrindleArrival, MelodyArrival, SaveChanges.HidePickupsKeptBy) run for it. The join's snapshot is applied at the main
+    /// menu, where no room's objects are loaded, so those looks found nothing there; each searched every loaded object of
+    /// its type, and with a long session's pool they took most of a reconnect's 6 to 8 s frame (TollArrival.Apply 18.7 s
+    /// of a 19.7 s sync with 40,000 more pooled objects, 839 of 984 ms fresh: mini PC opt-190). A live arrival, or a snapshot applied with a game room loaded, still looks.
+    /// </summary>
+    /// <param name="joining">Whether the value came with the join's snapshot (SaveManager.SetSaveWithData).</param>
+    /// <param name="roomLoaded">Whether a game room is loaded (SaveManager.RoomLoaded): then the looks run anyway.</param>
+    public static bool LooksIntoRooms(bool joining, bool roomLoaded) => !joining || roomLoaded || !JoinSkipsRoomLooks();
+
+    /// <summary>Its twin's switch: skipped (CoopQA skip), the join's snapshot looks into the rooms again.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool JoinSkipsRoomLooks() => true;
+
+    /// <summary>
     /// (0.3.22, from the original SSMP's 4d7ca26) Apply each value of the save a joining player gets. A value whose
     /// apply throws is reported and skipped, so one bad value no longer stops the join before the game is entered.
     /// </summary>

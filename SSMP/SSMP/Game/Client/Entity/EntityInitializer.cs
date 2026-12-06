@@ -67,7 +67,8 @@ internal static class EntityInitializer {
             var stateName = state.Name.ToLower();
             var index = Array.IndexOf(InitStateNames, stateName);
             // (coop, 0.4) a Swamp Mosquito's "Start at Node?" sets its Idle Point free (TakeoverStates.InitsLikeDeparents);
-            // (0.5) a Song Automaton Fly Spike's Control's "Deparent" its Patrol and Start Point
+            // (0.5) a Song Automaton Fly Spike's Control's "Deparent" its Patrol and Start Point; (0.6) a Black Thread
+            // Core's "Abyss Whip Match Scale Sign" its whip's x scale
             if (index == -1 && TakeoverStates.InitsLikeDeparents(stateName, fsm.FsmName,
                     TakeoverStates.BaseName(fsm.gameObject.name))) index = Array.IndexOf(InitStateNames, "deparents");
             // Check if it is a "init" state
@@ -93,6 +94,12 @@ internal static class EntityInitializer {
                     continue;
                 }
 
+                // (coop, 0.6 enemies A) the game runs none of a state's later actions once a SendEventByScale leaves
+                // it (a core facing right skips its whip's match: TakeoverStates.SetsCoreWhipSign)
+                if (action is SendEventByScale byScale && LeavesByScale(byScale)) {
+                    break;
+                }
+
                 if (ToSkipTypes.Contains(action.GetType())) {
                     continue;
                 }
@@ -111,6 +118,21 @@ internal static class EntityInitializer {
                 EntityFsmActions.ApplyNetworkDataFromAction(null, action);
             }
         }
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies A) Whether this SendEventByScale leaves its state on the copy, as it would in the game: the
+    /// scale it reads (world or local, x or y) and the event it sends for that scale's sign (TakeoverStates).
+    /// </summary>
+    private static bool LeavesByScale(SendEventByScale action) {
+        var target = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
+        if (target == null) {
+            return false;
+        }
+
+        var scale = action.space == Space.World ? target.transform.lossyScale : target.transform.localScale;
+        return TakeoverStates.ScaleEventLeaves(action.xScale ? scale.x : scale.y, action.positiveEvent?.Name,
+            action.negativeEvent?.Name);
     }
 
     /// <summary>

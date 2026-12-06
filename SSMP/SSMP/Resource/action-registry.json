@@ -236,6 +236,10 @@
     "targeted_fsm": true
   },
   {
+    "type": "ChaseObjectWisp",
+    "targeted_fsm": true
+  },
+  {
     "type": "DistanceFly",
     "targeted_fsm": true
   },

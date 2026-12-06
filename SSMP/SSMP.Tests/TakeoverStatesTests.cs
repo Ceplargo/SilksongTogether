@@ -4,6 +4,22 @@ using Xunit;
 namespace SSMP.Tests;
 
 public class TakeoverStatesTests {
+    // (0.6 enemies A) Clover_18's Dragonfly Large taken over in Move Pos: Node Index 1 of its Nodes' 4 children
+    [Theory]
+    [InlineData(1, 4, 1)]
+    [InlineData(0, 4, 0)]
+    [InlineData(3, 4, 3)]
+    public void A_carried_index_picks_that_child(int index, int count, int expected) =>
+        Assert.Equal(expected, TakeoverStates.ChildPick(index, count));
+
+    // an index outside the children (a parent with fewer, or none) picks nothing: the variable stays None, as before
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(-1, 4)]
+    [InlineData(0, 0)]
+    public void An_index_outside_the_children_picks_none(int index, int count) =>
+        Assert.Null(TakeoverStates.ChildPick(index, count));
+
     // Coral_02's Pilgrim BellThrower at the takeover (probe_room_cycles, 2026-11-14): its Patrol's walk refused
     [Fact]
     public void Unitys_refused_coroutine_line_is_a_refusal() => Assert.True(TakeoverStates.RefusedCoroutine(
@@ -113,4 +129,29 @@ public class TakeoverStatesTests {
     // a copy the runner's game had hidden (a Child still in Jump In Ready): the original stays hidden
     [Fact]
     public void An_original_whose_copy_was_hidden_stays_hidden() => Assert.False(TakeoverStates.Drawn(false, true));
+
+    // (0.6 enemies A) a Black Thread Core's whip sign state: its copy never ran it, so where the core faces left the
+    // friend's whip box stood mirrored through the core (Ant_05b 69 of 69 samples apart, up to 6.7 units)
+    [Theory]
+    [InlineData("Black_Thread_Core")]
+    [InlineData("Black_Thread_Core_Citadel")]
+    public void A_thread_cores_whip_sign_state_runs_with_the_init_states(string entity) =>
+        Assert.True(TakeoverStates.InitsLikeDeparents("abyss whip match scale sign", "FSM", entity));
+
+    [Theory]
+    [InlineData("whip", "FSM", "Black_Thread_Core")]
+    [InlineData("abyss whip match scale sign", "Control", "Black_Thread_Core")]
+    [InlineData("abyss whip match scale sign", "FSM", "Abyss Shot Attack")]
+    public void Its_other_states_and_other_objects_do_not(string state, string fsm, string entity) =>
+        Assert.False(TakeoverStates.InitsLikeDeparents(state, fsm, entity));
+
+    // the state leaves at its SendEventByScale for a core facing right (FINISHED), and runs on to the match facing left
+    // (no event); the Bloom Shooter's Init sends L or R either way
+    [Theory]
+    [InlineData(1f, "FINISHED", null, true)]
+    [InlineData(-1f, "FINISHED", null, false)]
+    [InlineData(-1f, "L", "R", true)]
+    [InlineData(1f, null, "", false)]
+    public void A_scale_event_leaves_its_state_when_it_names_an_event(float scale, string? positive, string? negative,
+        bool leaves) => Assert.Equal(leaves, TakeoverStates.ScaleEventLeaves(scale, positive, negative));
 }

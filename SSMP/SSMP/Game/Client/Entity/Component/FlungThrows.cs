@@ -25,23 +25,86 @@ internal static class FlungThrows {
     private static readonly Dictionary<string, (string[] Throwers, string Flung)> Table = new() {
         ["Spinner Boss"] = (["Spinner_vertical_slash", "Spinner BellShot"], "Spinner AtkBell"),
         ["Last Judge"] = (["Last Judge"], "Last Judge Charge Bomb"),
-        ["Rock Roller"] = (["Corpse Rock Roller"], "Rock Roller Bomb")
+        ["Rock Roller"] = (["Corpse Rock Roller"], "Rock Roller Bomb"),
+        // (0.6 enemies A, Task 4) its Throw state flings its globe (FlingObjectsFromGlobalPool): each game ran its own,
+        // so one that broke on that game's own player flew on in the other's for up to 1 s (NOTES 951)
+        ["Lightbearer"] = (["Lightbearer"], "Lightbearer Globe Projectile"),
+        // (0.6 enemies B, NOTES 1244) the Bell Eater's Spit Floor and Spit Roof fling a shot every 0.1 to 0.2 s at a random
+        // speed (FlingObjectsFromGlobalPoolVelTime, FlingObjectsFromGlobalPoolTime): the other games' replay flung its
+        // own, so the friend's shots flew 6 to 9 units from the host's 1 s on, hurting (NOTES 1098)
+        ["Giant Centipede Head"] = (["Giant Centipede Head"], "Shot Giant Centipede"),
+        // (0.6 world A) Plasmified Zango's Shake states fling Lifeblood Projectiles at random speeds
+        // (FlingObjectsFromGlobalPoolVelTime): each game flung its own, 19.1 units apart after 1 s (NOTES 1098, 1260)
+        ["Blue Assistant"] = (["Blue Assistant"], "Lifeblood Projectile"),
+        // (0.6 enemies B, NOTES 1246) the Black Thread World's Crawlspace turrets (Crawl_03, Crawl_03b): Shoot flings a
+        // Lifeblood Projectile from each of three points every 0.3 s at random speeds (FlingObjectsFromGlobalPoolVelTime);
+        // each game flung its own, up to 7 units apart 1 s on, in every order
+        ["Bone Worm BlueTurret"] = (["Bone Worm BlueTurret"], "Lifeblood Projectile"),
+        // (0.6 enemies B, Task 10 Step 1a) Lost Lace's Summon Bullets FSM puts each Summon Bullet where the scene host's
+        // went (SetPosition2d), and each bullet flings an Abyss Bullet (FlingObjectsFromGlobalPool), each game its own:
+        // one that burst on the host's hero flew on to the floor in the friend's game (Abyss_Cocoon, 4 of 24)
+        ["Lost Lace Boss"] = (["Lost Lace Summon Bullet"], "Abyss Bullet"),
+        // (0.6 enemies B, Task 10 Step 1a) Memory_Coral_Tower's Coral Bubble Brute flings Coral Bubbles at random speeds
+        // and angles (Bub Cloud, Stomp, Charge: FlingObjectsFromGlobalPoolTime; Stomp Land, Charge Bonk:
+        // FlingObjectsFromGlobalPool), each game its own: 14 to 18.5 units apart 1 s on in every order. The room has three
+        // brutes; each bubble goes to the one that flung it (Owner)
+        ["Coral Bubble Brute"] = (["Coral Bubble Brute"], "Coral Bubble"),
+        // (0.6 world A, NOTES 1270) Dust_02's Roachfeeder Short: its Caltrop Ball breaks in step in both games, and its
+        // Break flings two Caltrops from its Burst child (FlingObjectsFromGlobalPool, speed 15 to 20), each game its own:
+        // up to about 20 units apart 1.5 s on, each a hurt box for about 9.5 s
+        ["Roachfeeder Short"] = (["Caltrop Ball"], "Caltrop"),
+        // (0.6 enemies B, Task 11 Step 4) Library_13's Tormented Trobbio drops a Delayed Pop Explosion every 0.15 s in
+        // his Tornado state (SpawnObjectFromGlobalPoolOverTime at Tornado Pop Spawn Point), and so do his Tornado
+        // projectiles' rising columns, each game its own. The other games' copy of the state timed its own pops from the
+        // state's arrival: one the host's game dropped 0.01 s before it left the state never came in the friend's game
+        // (run 2026-12-05_071723-sweep-pair2), and under lag one came that the host's never had, a hurt box out of step
+        // either way. His name starts his tornadoes' ("Tormented Trobbio Tornado(Clone)"), so their pops follow too
+        ["Tormented Trobbio"] = (["Tormented Trobbio"], "Delayed Pop Explosion Trobbio")
     };
 
+    /// <summary>(coop, 0.6) A table entry by the enemy's name, or by its base name: a room's numbered one
+    /// ("Lightbearer (1)") and a spawned one ("Lightbearer(Clone)") are the listed enemy.</summary>
+    private static bool Entry(string enemy, out (string[] Throwers, string Flung) entry) {
+        if (Table.TryGetValue(enemy, out entry)) return true;
+        var name = enemy;
+        while (name.EndsWith("(Clone)")) name = name.Substring(0, name.Length - "(Clone)".Length);
+        var open = name.LastIndexOf(" (", StringComparison.Ordinal);
+        if (open > 0 && name.EndsWith(")") && name.Length > open + 3 &&
+            name.Substring(open + 2, name.Length - open - 3).All(char.IsDigit)) name = name.Substring(0, open);
+        return Table.TryGetValue(name, out entry);
+    }
+
     /// <summary>Whether an enemy of this name has throws that fling something followed.</summary>
-    public static bool Has(string enemy) => Table.ContainsKey(enemy);
+    /// <summary>
+    /// (0.6 enemies B, Task 10 Step 1a) Which flinging component tracks a flung object: of those whose enemy's entry names
+    /// its thrower and what it flung (Matches), the one whose own object threw it (Owns), else the first. A room with two
+    /// of one enemy matched by name alone: Memory_Coral_Tower's three Coral Bubble Brutes' bubbles all went to the first,
+    /// a brute out of the fight. -1 when none matches.
+    /// </summary>
+    public static int Owner(IReadOnlyList<(bool Matches, bool Owns)> components) {
+        var first = -1;
+        for (var i = 0; i < components.Count; i++) {
+            if (!components[i].Matches) continue;
+            if (components[i].Owns) return i;
+            if (first < 0) first = i;
+        }
+
+        return first;
+    }
+
+    public static bool Has(string enemy) => Entry(enemy, out _);
 
     /// <summary>The name of what this enemy's throws fling (the pool prefab's), or null.</summary>
-    public static string? Flung(string enemy) => Table.TryGetValue(enemy, out var entry) ? entry.Flung : null;
+    public static string? Flung(string enemy) => Entry(enemy, out var entry) ? entry.Flung : null;
 
     /// <summary>Whether an object of this name (a pooled one ends in "(Clone)") is one of this enemy's throws.</summary>
     public static bool ThrownBy(string enemy, string thrower) =>
-        Table.TryGetValue(enemy, out var entry) && System.Array.Exists(entry.Throwers, thrower.StartsWith);
+        Entry(enemy, out var entry) && System.Array.Exists(entry.Throwers, thrower.StartsWith);
 
     /// <summary>Whether an object of this name (a pooled one ends in "(Clone)") is what this enemy's throws fling.
     /// </summary>
     public static bool IsFlungObject(string enemy, string name) =>
-        Table.TryGetValue(enemy, out var entry) && name.StartsWith(entry.Flung);
+        Entry(enemy, out var entry) && name.StartsWith(entry.Flung);
 
     /// <summary>
     /// Whether another game makes a copy of a flung throw from the scene host's update: once per throw, until the scene

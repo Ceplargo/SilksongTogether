@@ -102,6 +102,16 @@ internal static class PersistentApply {
     public static bool ForBreakable(bool arriving, bool broken, bool live) => arriving && !broken && live;
 
     /// <summary>
+    /// (0.6 world A) Whether an arriving break for a silk pod (SilkcatcherPlant) breaks it here and marks it broken: one
+    /// not broken here. The game marks a pod broken (its destroyed flag, which its save reads) only on a nail hit; the
+    /// load of a saved True only hides it, so Clover_03's Clover_Silk_Pod, broken by the friend's nail, saved False in
+    /// the host's game on leaving the room and True in the friend's (enemies A's sweep, NOTES 1225). False is the old rule
+    /// (the load), so CoopQA skip switches it off (silk_pod_arrives' twin).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool ForSilkPod(bool arriving, bool destroyed) => arriving && !destroyed;
+
+    /// <summary>
     /// (coop, 0.5 enemies B) Whether a saved object's change goes to the other games: only one the game itself saves.
     /// Hang_04's floor tiles (SmashableTile, cracked by the Song Heavy Sentry's slam) have a save condition that is not
     /// met, so the game alone skips them on leaving the room and they are whole on the next visit; sent, each crack went

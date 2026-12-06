@@ -15,6 +15,12 @@ internal static class LocalTraps {
         // a hero lands on it (COLLIDE, its checks) or hits it (DAMAGED): it crumbles, breaks and rebuilds
         ("bone_crumble_plat", "bone_plat_", ["Idle", "Check Collision", "Check Collision 2", "Try H Crumble"],
             [("Crumble Antic", "CRUMBLE")]),
+        // (0.6) the same FSM on Mount Fay's crumble_plat_peak_small and _tall (Peak_01: probe_timed_solids, NOTES 1056)
+        ("bone_crumble_plat", "crumble_plat_", ["Idle", "Check Collision", "Check Collision 2", "Try H Crumble"],
+            [("Crumble Antic", "CRUMBLE")]),
+        // (0.6) and under the name Control on the tall ones (crumble_plat_peak_tall: Peak_01, Peak_05c, Peak_07)
+        ("Control", "crumble_plat_", ["Idle", "Check Collision", "Check Collision 2", "Try H Crumble"],
+            [("Crumble Antic", "CRUMBLE")]),
         // (0.3.21) the same platform's FSM under another name: Bone_03's bone_plat_02_crumble (probe_touch_sources)
         ("Control", "bone_plat_02_crumble", ["Idle", "Check Collision", "Check Collision 2", "Try H Crumble"],
             [("Crumble Antic", "CRUMBLE")]),
@@ -74,6 +80,10 @@ internal static class LocalTraps {
         // good (its Terrain Collider then a solid). Under lag, a copy the other game never saw in range left that
         // game's dropper up (Dust_Maze_08's Level Set (10), the world sweep's lag rows, two of four orders)
         ("Control", "Dust Trap Spike Dropper", ["Idle"], [("Fall Antic", "FALL")]),
+        // (0.6 World B, 6a B) the memories' Tilt Plats: a hero's landing sends the plat's memory_ground_plat Control
+        // TILT PLAT LANDED, and its Break moves the plat 1000 units away for 2.25 s, then Reform brings it back. In the
+        // lander's game only: the other game's stayed Idle, a floor there (Memory_Red's Entry plat: probe_6ab_red_plat)
+        ("Control", "memory_ground_plat", ["Idle"], [("Break Antic", "TILT PLAT LANDED")]),
     ];
 
     /// <summary>(0.3.21) The word a state-told kind ("@") going off in its set state tells the room: the Lech's Wounded
@@ -116,6 +126,10 @@ internal static class LocalTraps {
         Resets = [
             ("bone_crumble_plat", "bone_plat_", "HAZARD RESPAWNED", ["Hazard Respawn Reset", "Idle"],
                 ["Crumble Antic", "Break", "Core Antic"], ["Crumble Antic", "Break", "Core Antic", "Rebuild"]),
+            ("bone_crumble_plat", "crumble_plat_", "HAZARD RESPAWNED", ["Hazard Respawn Reset", "Idle"],
+                ["Crumble Antic", "Break", "Core Antic"], ["Crumble Antic", "Break", "Core Antic", "Rebuild"]),
+            ("Control", "crumble_plat_", "HAZARD RESPAWNED", ["Hazard Respawn Reset", "Idle"],
+                ["Crumble Antic", "Break", "Core Antic"], ["Crumble Antic", "Break", "Core Antic", "Rebuild"]),
             // the same FSM under another name: Bone_03's bone_plat_02_crumble (probe_traps falling, 2026-11-10)
             ("Control", "bone_plat_02_crumble", "HAZARD RESPAWNED", ["Hazard Respawn Reset", "Idle"],
                 ["Crumble Antic", "Break", "Core Antic"], ["Crumble Antic", "Break", "Core Antic", "Rebuild"]),
@@ -127,6 +141,8 @@ internal static class LocalTraps {
     /// played a Core Antic or Rebuild the setting-off game never did (probe_traps fall, 2026-11-10_174448).</summary>
     public static readonly (string Fsm, string Name, (string From, string To)[] Steps)[] Steps = [
         ("bone_crumble_plat", "bone_plat_", [("Break", "Core Antic"), ("Core Antic", "Rebuild")]),
+        ("bone_crumble_plat", "crumble_plat_", [("Break", "Core Antic"), ("Core Antic", "Rebuild")]),
+        ("Control", "crumble_plat_", [("Break", "Core Antic"), ("Core Antic", "Rebuild")]),
         ("Control", "bone_plat_02_crumble", [("Break", "Core Antic"), ("Core Antic", "Rebuild")]),
     ];
 

@@ -119,6 +119,33 @@ internal class SaveDataMapping {
     public BiLookup<PersistentItemKey, ushort> PersistentIntIndices { get; private set; }
 
     /// <summary>
+    /// (coop, 0.6) Deserialized keys of each enemy's Black Thread roll (<see cref="ThreadedRolls"/>): synced semi-persistent
+    /// scene bools, numbered after the scene ints so every earlier key keeps its number.
+    /// </summary>
+#pragma warning disable 0649
+    [JsonProperty("blackThreadRolls")]
+    private readonly List<PersistentItemKey> _blackThreadRolls;
+#pragma warning restore 0649
+
+    /// <summary>
+    /// (coop, 0.6) Deserialized scene bools listed after 0.5.1, numbered last so every released key keeps its number.
+    /// </summary>
+#pragma warning disable 0649
+    [JsonProperty("laterBoolItems")]
+    private readonly List<KeyValuePair<PersistentItemKey, VarProperties>> _laterBoolsDataValues;
+#pragma warning restore 0649
+
+    /// <summary>(coop, 0.6) Deserialized scene ints listed after 0.5.1, numbered after the later bools.</summary>
+#pragma warning disable 0649
+    [JsonProperty("laterIntItems")]
+    private readonly List<KeyValuePair<PersistentItemKey, VarProperties>> _laterIntsDataValues;
+#pragma warning restore 0649
+
+    /// <summary>(coop, 0.6) The Black Thread roll keys, also in the persistent bool lookups.</summary>
+    [JsonIgnore]
+    public HashSet<PersistentItemKey> BlackThreadRolls { get; private set; }
+
+    /// <summary>
     /// Deserialized list of strings that represent variable names with the type of a string list.
     /// </summary>
     [JsonProperty("stringListVariables")]
@@ -194,6 +221,35 @@ internal class SaveDataMapping {
         PersistentIntIndices = new BiLookup<PersistentItemKey, ushort>();
         foreach (var persistentIntData in PersistentIntVarProperties.Keys) {
             PersistentIntIndices.Add(persistentIntData, index++);
+        }
+
+        // (coop, 0.6) after the scene ints: a 0.5.1 save's and server's numbers keep their meaning
+        BlackThreadRolls = new HashSet<PersistentItemKey>();
+        if (_blackThreadRolls != null) {
+            foreach (var roll in _blackThreadRolls) {
+                if (PersistentBoolIndices.ContainsFirst(roll)) continue;
+                PersistentBoolVarProperties[roll] = new VarProperties {
+                    Sync = true, SyncType = SyncType.Server, IgnoreSceneHost = false, VarType = "System.Boolean"
+                };
+                PersistentBoolIndices.Add(roll, index++);
+                BlackThreadRolls.Add(roll);
+            }
+        }
+
+        // (coop, 0.6) scene bools listed after 0.5.1: numbered last, as the rolls
+        if (_laterBoolsDataValues != null) {
+            foreach (var later in _laterBoolsDataValues) {
+                PersistentBoolVarProperties[later.Key] = later.Value;
+                PersistentBoolIndices.Add(later.Key, index++);
+            }
+        }
+
+        // (coop, 0.6) scene ints listed after 0.5.1: numbered last
+        if (_laterIntsDataValues != null) {
+            foreach (var later in _laterIntsDataValues) {
+                PersistentIntVarProperties[later.Key] = later.Value;
+                PersistentIntIndices.Add(later.Key, index++);
+            }
         }
 
         // Process special "InitialValue" values in the PlayerData variable properties

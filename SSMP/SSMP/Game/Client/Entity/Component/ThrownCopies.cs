@@ -39,4 +39,18 @@ internal static class ThrownCopies {
     /// <summary>(0.4 enemies Task 5) Not inlined: censer_catch's twin skips it, which gives false.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool EndsOnOwnCatch() => true;
+
+    /// <summary>
+    /// (coop, 0.6 enemies B) Whether a copy's replayed spawn of a followed throw is left out: the scene host's thrown
+    /// update reached this game first (0.2 s before the replay in the recorded rows; a lost update whose resend came
+    /// without its thrown objects, ResendRules.DropsOldThrows, does that), so this game already made its own copy of
+    /// the throw from it (CopiesLate, RestoresMissingThrows), and the replay made a second that flew on unfollowed:
+    /// the Roachkeeper Chef's Maggot Blobs 8 for 4, Trobbio's bombs 6 for 3 in the friend's game (NOTES 1093).
+    /// </summary>
+    internal static bool SkipsReplay(bool copiedFirst) => copiedFirst && SkipsCopiedReplays();
+
+    /// <summary>(0.6 enemies B) Not inlined: thrown_first's twin skips it, which gives false (both made, as before).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool SkipsCopiedReplays() => true;
 }

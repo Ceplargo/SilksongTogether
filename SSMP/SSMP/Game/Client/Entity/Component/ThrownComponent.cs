@@ -92,6 +92,19 @@ internal class ThrownComponent : EntityComponent {
     };
 
     /// <summary>
+    /// (coop, 0.6 world A, 6d A) A StageFollowed stage's own FSM that picks its objects and sets them off, held off in
+    /// the other games while the scene host's follow leads (<see cref="HoldsStageSender"/>): the Skull King's Boulders
+    /// Battle Drop, sent DROP by the friend's copy of his stomp, picked a boulder the host's word had just switched on
+    /// there and sent it DROP, which shook it (heard) before the follow set it back (NOTES 1302's fault (b)).
+    /// </summary>
+    private static readonly Dictionary<string, (string Container, string Fsm)> StageSenders = new() {
+        ["Skull King"] = ("Boulders Battle", "Drop")
+    };
+
+    /// <summary>(coop, <see cref="StageSenders"/>) This room's such FSM, if the enemy has one.</summary>
+    private PlayMakerFSM? _sender;
+
+    /// <summary>
     /// (coop, 0.4 enemies) Stage objects found from a scene root (GameObject.Find of the path), whose children with
     /// names starting with the prefix are followed as StageFollowed's, never at rest: the Beastfly's arena platforms. Her
     /// fight breaks them (PLAT BREAK: Break, the collider off, then Reform at a target place) in the scene host's game
@@ -210,6 +223,13 @@ internal class ThrownComponent : EntityComponent {
         public bool Recovered;
         public readonly PlayMakerFSM[] Fsms;
         public readonly byte[] Given;
+
+        /// <summary>(coop, 0.6) Each FSM's state at the last late update (OwnBreak).</summary>
+        public readonly byte[] Last;
+
+        /// <summary>(coop, 0.6) Each FSM whose own break was sent to the scene host (OwnBreak): its state stays its own.
+        /// </summary>
+        public readonly bool[] Held;
         public readonly Object[] Parts;
 
         /// <summary>(coop) Its hero damagers, in the scene host's object's order (StageDamage).</summary>
@@ -254,8 +274,11 @@ internal class ThrownComponent : EntityComponent {
                 SolidBody = body;
             }
             Given = new byte[Fsms.Length];
+            Last = new byte[Fsms.Length];
+            Held = new bool[Fsms.Length];
             for (var i = 0; i < Given.Length; i++) {
                 Given[i] = NoState;
+                Last[i] = NoState;
             }
 
             foreach (var fsm in Fsms) {
@@ -377,6 +400,12 @@ internal class ThrownComponent : EntityComponent {
     private readonly HashSet<byte> _rested = [];
 
     /// <summary>
+    /// (coop, 0.6 world A, 6d A) Each stage object with a rest state: its parent and place as the room loaded (at rest),
+    /// where WakesAtRest puts it back before it is switched on again.
+    /// </summary>
+    private readonly Dictionary<byte, (Transform? Parent, Vector3 Position, Quaternion Rotation)> _restPoses = new();
+
+    /// <summary>
     /// (coop) Other games: each copy's body given the scene host's speed, with the game time it was placed then; a
     /// physics step <see cref="RunOn.Limit"/> past that stops it (<see cref="OnFixedUpdate"/>).
     /// </summary>
@@ -427,6 +456,11 @@ internal class ThrownComponent : EntityComponent {
 
     private static MonoMod.RuntimeDetour.Hook? _noneTrueHook;
 
+    /// <summary>(coop, 0.6 enemies A, Task 4) Every thrown component, for a copy's touch (OwnTouch).</summary>
+    private static readonly List<ThrownComponent> All = [];
+
+    private static MonoMod.RuntimeDetour.Hook? _touchHook;
+
     private static readonly System.Reflection.FieldInfo? FireballActive =
         typeof(FireballProjectile).GetField("isActive", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
@@ -474,7 +508,19 @@ internal class ThrownComponent : EntityComponent {
             _noneTrueHook = new MonoMod.RuntimeDetour.Hook(none, OwnRays);
         }
 
+        if (_touchHook == null && typeof(Trigger2dEventLayer).GetMethod("DoTriggerEnter2D",
+                BindingFlags.Instance | BindingFlags.Public, null, [typeof(Collider2D)], null) is { } enter) {
+            _touchHook = new MonoMod.RuntimeDetour.Hook(enter, OwnTouch);
+        }
+
+        All.Add(this);
+
         var original = gameObject.Host;
+        // (coop, 0.6 enemies B) its Black Thread attack children's spawns (ThreadAttack.SpawnMarker)
+        if (original != null && original.GetComponent<BlackThreadState>() != null) {
+            Action.FsmActionHooks.RegisterFsmStateActionType(typeof(SpawnObjectFromGlobalPool), OnThreadSpawn);
+        }
+
         if (original != null && (FlungThrows.Has(original.name) || FlungThrows.DropsFollowed(original.name))) {
             _flinger = original.name;
             Flinging.Add(this);
@@ -499,6 +545,11 @@ internal class ThrownComponent : EntityComponent {
 
         if (original == null || original.transform.parent == null) {
             return;
+        }
+
+        if (StageSenders.TryGetValue(original.name, out var sender) &&
+            original.transform.parent.Find(sender.Container) is { } senderObject) {
+            _sender = System.Array.Find(senderObject.GetComponents<PlayMakerFSM>(), f => f.FsmName == sender.Fsm);
         }
 
         foreach (var (container, parts, rest) in StageFollowed.TryGetValue(original.name, out var stageObjects) ? stageObjects : []) {
@@ -592,6 +643,10 @@ internal class ThrownComponent : EntityComponent {
     private bool AddStage(Transform child, string[] parts, string? rest, ref byte number) {
         if (number > NoState - 1 - parts.Length) {
             return false;
+        }
+
+        if (rest != null) {
+            _restPoses[number] = (child.parent, child.position, child.rotation);
         }
 
         _stage[number++] = (child.gameObject, true, rest);
@@ -773,6 +828,80 @@ internal class ThrownComponent : EntityComponent {
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies A, Task 4) Other games: an object's trigger entered by this game's own player (its hero box, its
+    /// swing: anything under its HeroController; another player's copy has none), with the frame (OwnBreak).
+    /// </summary>
+    private static void OwnTouch(System.Action<Trigger2dEventLayer, Collider2D> orig, Trigger2dEventLayer self,
+        Collider2D other) {
+        if (other != null && self.Fsm?.GameObject is { } owner && other.GetComponentInParent<HeroController>() != null) {
+            TouchedOwn[owner] = Time.frameCount;
+        }
+
+        orig(self, other);
+    }
+
+    /// <summary>(coop, 0.6) Frames after a touch by this game's player in which a copy's own change of state is sent.
+    /// </summary>
+    private const int TouchFrames = 2;
+
+    /// <summary>(coop, 0.6) The objects this game's own player last touched, by the frame.</summary>
+    private static readonly Dictionary<GameObject, int> TouchedOwn = new();
+
+    /// <summary>
+    /// (coop, 0.6) Other games, each late update: a copy whose FSM went by itself (not to the scene host's state, given)
+    /// to another state within TouchFrames of this game's player touching it sends that change to the scene host
+    /// (ThrownBreaks) and is held (Give gives it no more of the scene host's states); its states are then noted for the
+    /// next frame. Also looked for just before an update of the scene host's is given: one made before the break gave
+    /// the copy its Air back in the same frame, and the break was never seen (globe_breaks, run 2026-12-03_133039).
+    /// </summary>
+    private void OwnBreak(byte number, Copy copy) {
+        var touched = TouchedOwn.TryGetValue(copy.GameObject, out var frame) && Time.frameCount - frame <= TouchFrames;
+        for (var i = 0; i < copy.Fsms.Length; i++) {
+            if (copy.Fsms[i] == null) continue;
+            var now = StateIndex(copy.Fsms[i]);
+            // a copy made on this game's player breaks in its first frame: it left the state the scene host gave it
+            // (a guard, 53fa604: no run showed it alone; kept on the project's ruling, 2026-12-03)
+            var was = copy.Last[i] != NoState ? copy.Last[i] : copy.Given[i];
+            copy.Last[i] = now;
+            if (!ThrownBreaks.Sends(now != was && now != copy.Given[i] && was != NoState, touched, i < MaxFsms)) continue;
+            copy.Given[i] = now; // the scene host's same state, when its update brings it, is not entered again here
+            copy.Held[i] = true;
+            var data = new EntityNetworkData {
+                Type = EntityComponentType.ThrownBreak
+            };
+            data.Packet.Write(number);
+            data.Packet.Write((byte) i);
+            data.Packet.Write(was);
+            data.Packet.Write(now);
+            SendData(data);
+            Logger.Info($"(coop) Thrown {number} ({copy.GameObject.name}) went from state {was} to " +
+                        $"{copy.Fsms[i].ActiveStateName} on this game's player; sent to the scene host");
+        }
+    }
+
+    /// <summary>
+    /// (coop, 0.6) The scene host: another game's copy broke on that game's player; this game's object, if still in the
+    /// state the copy left, goes to the copy's new one (ThrownBreaks), and the next update carries it to every game.
+    /// </summary>
+    private void TakesBreak(EntityNetworkData data, bool alreadyInSceneUpdate) {
+        var number = data.Packet.ReadByte();
+        var index = data.Packet.ReadByte();
+        var from = data.Packet.ReadByte();
+        var to = data.Packet.ReadByte();
+        if (IsControlled || alreadyInSceneUpdate || !_followed.TryGetValue(number, out var followed) ||
+            index >= followed.Fsms.Length || followed.Fsms[index] == null) return;
+        var fsm = followed.Fsms[index];
+        if (!ThrownBreaks.Applies(StateIndex(fsm), from, to, fsm.FsmStates.Length)) {
+            Logger.Info($"(coop) Thrown {number}: another game's break to state {to} not taken, here in {fsm.ActiveStateName}");
+            return;
+        }
+
+        fsm.SetState(fsm.FsmStates[to].Name);
+        _changed = true;
+        Logger.Info($"(coop) Thrown {number} ({followed.GameObject.name}) broke on another game's player: {fsm.ActiveStateName}");
     }
 
     /// <summary>(coop) The switch a twin skips: each fireball copy runs its own fuse again.</summary>
@@ -1177,6 +1306,7 @@ internal class ThrownComponent : EntityComponent {
                 continue;
             }
 
+            OwnBreak(number, copy);
             if (!_targets.TryGetValue(number, out var target)) {
                 // (coop, 0.4 enemies) a copy made by the scene host's spawn action whose object never came in an update
                 // (pruned before it was sent) is skipped each frame, and no update leaves it out: it ends as one let go
@@ -1599,7 +1729,7 @@ internal class ThrownComponent : EntityComponent {
             }
 
             var state = target.States[i];
-            if (state == copy.Given[i] || state >= fsm.FsmStates.Length) {
+            if (copy.Held[i] || state == copy.Given[i] || state >= fsm.FsmStates.Length) {
                 continue;
             }
 
@@ -1623,6 +1753,53 @@ internal class ThrownComponent : EntityComponent {
         if (_copies.TryGetValue(number, out var copy)) copy.Recovered = true;
     }
 
+    /// <summary>(coop, 0.6 enemies B) Whether this game made its own copy of that throw from the scene host's update
+    /// (CopiesLate) before the throw's replayed spawn came: the replay is then left out (ThrownCopies.SkipsReplay).
+    /// </summary>
+    internal bool CopiedFirst(byte number) => _copies.TryGetValue(number, out var copy) && copy.Recovered;
+
+    /// <summary>
+    /// (coop, 0.6 enemies B) A pool spawn of one of this enemy's Black Thread attack children (ThreadAttack). The attack
+    /// child's FSM is not the entity's, so each game threw its own at its own random speed (World A's Song_02 rows: the
+    /// Abyss Vomit Globs 13.4 units apart after 1 s). The scene host's game follows its own, marked by the spawn's state
+    /// and action in the attack child's FSM; the other games put theirs back in the pool, and the scene host's shows
+    /// there instead (ThreadSpawnPrefab).
+    /// </summary>
+    private void OnThreadSpawn(HutongGames.PlayMaker.FsmStateAction self) {
+        if (self is not SpawnObjectFromGlobalPool spawn || spawn.storeObject.Value is not { } spawned ||
+            self.Fsm?.GameObject == null || self.Fsm.GameObject.transform.parent is not { } parent ||
+            !ThreadAttack.FollowsThreadSpawns()) return;
+        var role = ThreadAttack.RoleOf(GameObject.Host != null && parent.gameObject == GameObject.Host,
+            GameObject.Client != null && parent.gameObject == GameObject.Client, IsControlled);
+        if (role == ThreadAttack.SpawnRole.Track) {
+            var state = System.Array.IndexOf(self.Fsm.States, self.State);
+            var action = self.State != null ? System.Array.IndexOf(self.State.Actions, self) : -1;
+            if (state is < 0 or >= NoState || action is < 0 or >= NoState) return;
+            Track(spawned, ThreadAttack.SpawnMarker, (byte) state, (byte) action);
+        } else if (role == ThreadAttack.SpawnRole.PutBack) {
+            ObjectPool.Recycle(spawned);
+        }
+    }
+
+    /// <summary>
+    /// (coop, 0.6 enemies B) The prefab the copy's own attack child spawns at that state and action: the scene host's
+    /// spawn of the same attack. The attack children are the copy's direct children (BlackThreadState spawns them
+    /// under the enemy).
+    /// </summary>
+    private GameObject? ThreadSpawnPrefab(byte state, byte action) {
+        if (GameObject.Client == null) return null;
+        foreach (var fsm in GameObject.Client.GetComponentsInChildren<PlayMakerFSM>(true)) {
+            if (fsm.transform.parent != GameObject.Client.transform) continue;
+            var states = fsm.FsmStates;
+            if (state < states.Length && action < states[state].Actions.Length &&
+                states[state].Actions[action] is SpawnObjectFromGlobalPool spawn && spawn.gameObject?.Value is { } prefab) {
+                return prefab;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// (coop) Called by the FlingObjectsFromGlobalPool hook for every object flung from the pool, with the object whose FSM
     /// flung it. One of an enemy's throws' (FlungThrows): the scene host's game follows it; the other games put their
@@ -1630,22 +1807,35 @@ internal class ThrownComponent : EntityComponent {
     /// </summary>
     internal static void Flung(GameObject? thrower, GameObject? spawned) {
         if (thrower == null || spawned == null) return;
-        foreach (var component in Flinging) {
-            if (component._flinger == null || !FlungThrows.ThrownBy(component._flinger, thrower.name) ||
-                !FlungThrows.IsFlungObject(component._flinger, spawned.name)) continue;
-            if (!component.IsControlled) {
-                component.Track(spawned, FlungThrows.Marker, 0, 0);
-            } else if (FollowsFlung()) {
-                if (RecyclesFlung()) {
-                    ObjectPool.Recycle(spawned);
-                } else {
-                    spawned.SetActive(false);
-                }
-            }
+        // (0.6 enemies B) the thrower's own component first (FlungThrows.Owner): a room can have two of one enemy
+        FlingMatches.Clear();
+        foreach (var each in Flinging) {
+            FlingMatches.Add((each._flinger != null && FlungThrows.ThrownBy(each._flinger, thrower.name) &&
+                              FlungThrows.IsFlungObject(each._flinger, spawned.name), each.Owns(thrower)));
+        }
 
-            return;
+        var index = FlungThrows.Owner(FlingMatches);
+        if (index < 0) return;
+        var component = Flinging[index];
+        if (!component.IsControlled) {
+            component.Track(spawned, FlungThrows.Marker, 0, 0);
+        } else if (FollowsFlung()) {
+            if (RecyclesFlung()) {
+                ObjectPool.Recycle(spawned);
+            } else {
+                spawned.SetActive(false);
+            }
         }
     }
+
+    /// <summary>(0.6 enemies B) Flung's matches, kept to spare a list per fling.</summary>
+    private static readonly List<(bool Matches, bool Owns)> FlingMatches = [];
+
+    /// <summary>(0.6 enemies B) Whether this entity's own object (this game's original or its copy), or a child of it,
+    /// is that thrower.</summary>
+    private bool Owns(GameObject thrower) =>
+        GameObject.Host != null && thrower.transform.IsChildOf(GameObject.Host.transform) ||
+        GameObject.Client != null && thrower.transform.IsChildOf(GameObject.Client.transform);
 
     /// <summary>
     /// (coop, 0.3.21) Followed item drops out in this game (the scene host's own and the other games' made ones): an
@@ -1857,6 +2047,7 @@ internal class ThrownComponent : EntityComponent {
 
     /// <inheritdoc />
     public override void InitializeHost(uint sceneHostEpoch) {
+        HoldsStageSender(false);
         WakesResting();
         LetsPickupsFall();
         foreach (var copy in _copies.Values) GiveBack(copy);
@@ -1927,11 +2118,48 @@ internal class ThrownComponent : EntityComponent {
     private void WakesResting() {
         foreach (var number in _rested) {
             if (_stage.TryGetValue(number, out var stage) && stage.GameObject != null && !stage.GameObject.activeSelf) {
-                stage.GameObject.SetActive(true);
+                if (!WakesAtRest(number, stage.GameObject, stage.AtRest)) {
+                    stage.GameObject.SetActive(true);
+                }
             }
         }
 
         _rested.Clear();
+    }
+
+    /// <summary>
+    /// (coop, 0.6 world A, 6d A) A woken rest object starts from its rest, not where and as it last lay: put back under
+    /// its parent at its place as the room loaded, its speed zeroed, then switched on, and its first FSM set back by its
+    /// own states if it is not at rest (<see cref="StageEnds.WakeState"/>). Its place first: switched on, a boulder's FSM
+    /// starts over, and its Init takes its rest (Start Pos) from where it lies (it was woken on the floor, 8 of 20
+    /// boulder_drops runs on the first fix). False if it has no rest place (the caller switches it on as before). Not
+    /// inlined: a twin skips it, which gives false.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private bool WakesAtRest(byte number, GameObject gameObject, string? rest) {
+        if (rest == null || !_restPoses.TryGetValue(number, out var pose)) return false;
+        var transform = gameObject.transform;
+        var lay = transform.position;
+        if (pose.Parent != null && transform.parent != pose.Parent) transform.SetParent(pose.Parent, true);
+        transform.SetPositionAndRotation(pose.Position, pose.Rotation);
+        if (gameObject.TryGetComponent<Rigidbody2D>(out var body)) {
+            body.linearVelocity = Vector2.zero;
+            body.position = pose.Position;
+        }
+
+        gameObject.SetActive(true);
+        string? state = null, woke = null;
+        if (gameObject.TryGetComponent<PlayMakerFSM>(out var fsm)) {
+            woke = fsm.ActiveStateName;
+            var reset = System.Array.Find(fsm.FsmStates, s => s.Name == "Reset");
+            var leads = reset != null && System.Array.Exists(reset.Transitions, t => t.ToState == rest);
+            state = StageEnds.WakeState(woke, rest, leads);
+            if (state != null) fsm.SetState(state);
+        }
+
+        Logger.Info($"(coop) Stage object {gameObject.name} woken at its rest {pose.Position} (it lay at {lay}) in " +
+                    $"{woke ?? "no FSM"}, set to {state ?? "nothing"}");
+        return true;
     }
 
     /// <summary>
@@ -2040,6 +2268,19 @@ internal class ThrownComponent : EntityComponent {
         _stageSentOut.Clear();
         _lastOrder = -1;
         RestsUntilTold();
+        HoldsStageSender(true);
+    }
+
+    /// <summary>
+    /// (coop, 0.6 world A, 6d A) The stage's own picker (<see cref="StageSenders"/>) off in the other games, on again as
+    /// this game takes the room over, so its own stomps drop its own boulders there. Not inlined: boulder_drops' own-pick
+    /// red skips it (the picker left on, as before).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void HoldsStageSender(bool held) {
+        if (_sender == null || _sender.enabled != held) return;
+        _sender.enabled = !held;
+        Logger.Info($"(coop) {_sender.gameObject.name}'s {_sender.FsmName} {(held ? "held off: the scene host's follow leads" : "on again: this game leads")}");
     }
 
     /// <summary>
@@ -2060,6 +2301,11 @@ internal class ThrownComponent : EntityComponent {
 
     /// <inheritdoc />
     public override void Update(EntityNetworkData data, bool alreadyInSceneUpdate) {
+        if (data.Type == EntityComponentType.ThrownBreak) {
+            TakesBreak(data, alreadyInSceneUpdate);
+            return;
+        }
+
         // The server's stored update for a player entering the room is an old one; the next comes within a frame
         if (!IsControlled || alreadyInSceneUpdate) {
             return;
@@ -2143,7 +2389,18 @@ internal class ThrownComponent : EntityComponent {
             if (number < FirstStageNumber) {
                 target.Spawner = (data.Packet.ReadByte(), data.Packet.ReadByte(), data.Packet.ReadByte());
                 target.Scale = new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat());
-                if (FlungThrows.IsFlung(target.Spawner.Fsm) && FlungThrows.IsDropKind(target.Spawner.State)) {
+                if (ThreadAttack.IsThreadSpawn(target.Spawner.Fsm)) {
+                    // (coop, 0.6 enemies B) a Black Thread attack child's spawn: this game's own went back to the pool
+                    // (OnThreadSpawn), and a copy of the scene host's follows it
+                    if (FlungThrows.NeedsCopy(_copies.ContainsKey(number), _flungCopied.Contains(number)) &&
+                        ThreadAttack.FollowsThreadSpawns()) {
+                        if (ThreadSpawnPrefab(target.Spawner.State, target.Spawner.Action) is { } prefab) {
+                            Follow(number, prefab.Spawn(target.Position));
+                        }
+
+                        _flungCopied.Add(number);
+                    }
+                } else if (FlungThrows.IsFlung(target.Spawner.Fsm) && FlungThrows.IsDropKind(target.Spawner.State)) {
                     // (coop) an enemy's item drop: made here from the same drop table, it follows the scene host's
                     if (FlungThrows.NeedsCopy(_copies.ContainsKey(number), _flungCopied.Contains(number)) && FollowsDrops()) {
                         if (SpawnsDrop(target.Spawner.Action) is { } made) Follow(number, made);
@@ -2171,6 +2428,9 @@ internal class ThrownComponent : EntityComponent {
             }
 
             if (_copies.TryGetValue(number, out var copy)) {
+                // looked for again before the scene host's update is given, and a sent break Held (a guard, 9f95576: no run
+                // showed it alone; kept on the project's ruling, 2026-12-03)
+                if (copy.GameObject != null && copy.GameObject.activeInHierarchy) OwnBreak(number, copy);
                 Give(copy, target);
             } else if (_stageCopies.TryGetValue(number, out var stageCopy)) {
                 Give(stageCopy, target);
@@ -2284,6 +2544,8 @@ internal class ThrownComponent : EntityComponent {
 
         _letGo.Clear();
         Flinging.Remove(this);
+        All.Remove(this);
+        if (All.Count == 0) TouchedOwn.Clear(); // its room unloads
         MonoBehaviourUtil.Instance.OnLateUpdateEvent -= OnLateUpdate;
         MonoBehaviourUtil.Instance.OnFixedUpdateEvent -= OnFixedUpdate;
     }

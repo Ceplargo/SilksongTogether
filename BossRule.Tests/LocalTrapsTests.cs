@@ -35,6 +35,32 @@ public class LocalTrapsTests {
         Assert.False(LocalTraps.Echoes("Control", "bone_plat_02_crumble (6)", "Break", "CRUMBLE"));
     }
 
+    // 0.6 World B (NOTES 1056): Mount Fay's crumble_plat_peak_small and _tall run bone_crumble_plat under names that
+    // don't start bone_plat_: stood on in the host's game (gone 0.5 to 3.8 s, as the game alone), never in the friend's
+    [Fact]
+    public void Mount_Fays_crumbling_platforms_tell_the_room_their_crumble_and_reset() {
+        Assert.Equal("CRUMBLE", LocalTraps.Sets("bone_crumble_plat", "crumble_plat_peak_small (2)", "Idle", "Crumble Antic"));
+        Assert.True(LocalTraps.Echoes("bone_crumble_plat", "crumble_plat_peak_tall (1)", "Idle", "CRUMBLE"));
+        Assert.Equal("HAZARD RESPAWNED",
+            LocalTraps.Sets("bone_crumble_plat", "crumble_plat_peak_small (3)", "Break", "Idle"));
+        // the tall ones (Peak_01, Peak_05c, Peak_07: 7 in the dumps) run it under the name Control
+        Assert.Equal("CRUMBLE", LocalTraps.Sets("Control", "crumble_plat_peak_tall (1)", "Check Collision", "Crumble Antic"));
+        Assert.True(LocalTraps.Echoes("Control", "crumble_plat_peak_tall", "Idle", "CRUMBLE"));
+        Assert.Equal("HAZARD RESPAWNED", LocalTraps.Sets("Control", "crumble_plat_peak_tall", "Core Antic", "Idle"));
+    }
+
+    // 0.6 World B, 6a B (probe_6ab_red_plat): a hero landing on a memory plat breaks it (its Tilt Plat's landing sends
+    // its parent's Control TILT PLAT LANDED; Break moves the plat away for 2.25 s) in the lander's game only: the
+    // other game's stayed Idle, a floor there where the lander's had none
+    [Fact]
+    public void A_memory_plat_tells_the_room_its_break() {
+        Assert.Equal("TILT PLAT LANDED", LocalTraps.Sets("Control", "memory_ground_plat (6)", "Idle", "Break Antic"));
+        Assert.Equal("TILT PLAT LANDED", LocalTraps.Sets("Control", "memory_ground_plat", "Idle", "Break Antic"));
+        Assert.True(LocalTraps.Echoes("Control", "memory_ground_plat (3)", "Idle", "TILT PLAT LANDED"));
+        Assert.False(LocalTraps.Echoes("Control", "memory_ground_plat (3)", "Break", "TILT PLAT LANDED"));
+        Assert.Null(LocalTraps.Sets("Control", "memory_ground_plat (6)", "Break", "Reform"));
+    }
+
     // 0.4 Stage 2's check: Bone_East_20's Wind Rock (8) struck in one game only (the doer's copy's swing there, the
     // doer's own swing missing in its own) stayed whole in the doer's game, Idle with the arrived saved value. Its
     // Control is the explode wall's sequence under other names: STRIKE passes Set PD into Strike inside one frame

@@ -75,6 +75,35 @@ internal static class Presence {
 
     private static bool Contains(Bounds b, Vector3 p) =>
         p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y;
+
+    /// <summary>(coop, 0.6 world A) How far below an ordinary arena's box its floor is looked for (ArenaReach).</summary>
+    private const float FloorReachY = 12f;
+
+    /// <summary>
+    /// (coop, 0.6 world A) An ordinary arena's reach (ArenaHold's and ArenaGates' inside): its box (ArenaBounds), down to
+    /// the floor below it when it floats above one (ArenaGate.ReachBottom; Greymoor_04's Black Thread band, NOTES 1267).
+    /// The floor is the Terrain straight below the box's two ends and middle; a ray starting inside Terrain hits at once,
+    /// so a box on its floor keeps its bottom.
+    /// </summary>
+    public static Bounds ArenaReach(Collider2D c) {
+        var bounds = ArenaBounds(c);
+        if (!ReachesFloor()) return bounds;
+        var mask = LayerMask.GetMask("Terrain");
+        var floors = new[] { bounds.min.x + 0.1f, bounds.center.x, bounds.max.x - 0.1f }.Select(x => {
+            var hit = Physics2D.Raycast(new Vector2(x, bounds.min.y), Vector2.down, FloorReachY, mask);
+            return hit.collider != null ? hit.point.y : float.NaN;
+        }).ToArray();
+        var bottom = ArenaGate.ReachBottom(bounds.min.y, floors);
+        if (bottom < bounds.min.y) bounds.SetMinMax(new Vector3(bounds.min.x, bottom, bounds.min.z), bounds.max);
+        return bounds;
+    }
+
+    /// <summary>
+    /// (coop, 0.6 world A) Whether an ordinary arena reaches down to its floor (ArenaReach). Not inlined: the band arena's
+    /// twin switches it off, and a hero on Greymoor_04's floor reads outside again.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool ReachesFloor() => true;
 }
 
 /// <summary>

@@ -6,6 +6,18 @@ namespace SSMP.Tests;
 public class StageEndsTests {
     private const float Grace = 0.3f;
 
+    // (0.6 world A, 6d A; NOTES 1302) a boulder the host had reset to Dormant, woken at the take-over in its last state
+    [Fact]
+    public void A_boulder_woken_mid_drop_goes_back_by_its_reset() =>
+        Assert.Equal("Reset", StageEnds.WakeState("Drop", "Dormant", resetLeadsToRest: true));
+
+    [Fact]
+    public void One_with_no_reset_goes_straight_to_its_rest() =>
+        Assert.Equal("Dormant", StageEnds.WakeState("Shoot", "Dormant", resetLeadsToRest: false));
+
+    [Fact]
+    public void One_at_rest_is_left() => Assert.Null(StageEnds.WakeState("Dormant", "Dormant", resetLeadsToRest: true));
+
     [Fact]
     public void One_that_ended_here_stays_off_while_the_hosts_word_catches_up() {
         var endedAt = StageEnds.None;

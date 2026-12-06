@@ -195,6 +195,13 @@ internal static class ArenaWins {
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool ResendsWins() => true;
 
+    /// <summary>
+    /// (0.6 world B, 6a) The switch the twin turns off: a boss room whose catalog entry says ordinaryArenas keeps the
+    /// catalog's arena rules, as before (Memory_Coral_Tower's chambers end in one game only). BossCatalog.ArenaRoom.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool OrdinaryCatalogArenas() => true;
+
     /// <summary>Open's rest plays the arena's fanfare. Not inlined: arena_fanfare's twin skips it.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool PlaysFanfare() => true;

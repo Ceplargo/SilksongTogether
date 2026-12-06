@@ -14,6 +14,16 @@ public class SaveSyncRulesTests {
     public void Kind_decides_sharing(object kind, bool legacy, bool itemSharing, bool shared) =>
         Assert.Equal(shared, SaveSyncRules.IsShared((SaveKind) kind, legacy, itemSharing));
 
+    // (0.6 mini PC Task 3) the join's snapshot, applied at the main menu, looks into no room; a live arrival does, and
+    // so does a snapshot applied with a game room loaded (the project's ruling: the skip can't hide a real arrival)
+    [Fact]
+    public void The_joins_snapshot_looks_into_no_room() {
+        Assert.False(SaveSyncRules.LooksIntoRooms(joining: true, roomLoaded: false));
+        Assert.True(SaveSyncRules.LooksIntoRooms(joining: true, roomLoaded: true));
+        Assert.True(SaveSyncRules.LooksIntoRooms(joining: false, roomLoaded: false));
+        Assert.True(SaveSyncRules.LooksIntoRooms(joining: false, roomLoaded: true));
+    }
+
     [Fact]
     public void No_kind_falls_back_to_legacy() => Assert.True(SaveSyncRules.IsShared(null, true, false));
 

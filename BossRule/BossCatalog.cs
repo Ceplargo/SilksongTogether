@@ -99,7 +99,8 @@ internal record BossEntry(
     BossEnd? End = null,
     bool Release = false,
     IReadOnlyList<BossStart>? Refights = null,
-    BossBeaten? Beaten = null
+    BossBeaten? Beaten = null,
+    bool OrdinaryArenas = false
 ) {
     /// <summary>
     /// A body's base health, which the boss's health settings multiply.
@@ -210,7 +211,17 @@ internal static class BossCatalog {
                 (string?) start["fsm"], (string?) r["state"], (string?) r["event"])).ToList() ?? new List<BossStart>(),
             e["beaten"] is JObject beaten
                 ? new BossBeaten((string?) beaten["quest"], (string?) beaten["saved"], (string?) beaten["battle"])
-                : null
+                : null,
+            (bool?) e["ordinaryArenas"] ?? false
         );
     }
+
+    /// <summary>
+    /// Whether the arena rules treat scene as a boss room (ArenaWins.CatalogRoom): its wave arenas start, shut and end
+    /// by the fight's own rules (StartGate), not as ordinary arenas. (0.6 world B, 6a) A boss whose room's wave arenas
+    /// are not its fight says ordinaryArenas, and while the switch is on they follow as any room's: Memory_Coral_Tower's
+    /// four chambers before the Coral King started and ended in one game only, so the friend was shut in (NOTES 1023).
+    /// </summary>
+    public static bool ArenaRoom(IEnumerable<BossEntry> bosses, string scene, bool ordinaryArenas) =>
+        bosses.Any(e => e.Scene == scene && !(ordinaryArenas && e.OrdinaryArenas));
 }

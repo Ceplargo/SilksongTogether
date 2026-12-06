@@ -46,6 +46,12 @@ internal static class StepFollows {
         // picked its own holder (the final build's boss sweep: Holder 1 on one screen, Holder 3 on the other). A following
         // game leaves its own pick's SPIKE UP to the scene host's, told as the scene host's holder takes it
         ("Spike Holder", "Control", ["SPIKE UP"], ["State 1"], ["State 2"], ["State 2"], false, [], "", "", true),
+        // (0.6 World B, 6a B) the Bell Eater's death (Bellway_Centipede_Arena): Centipede Control's Can Die waits for
+        // CENTIPEDE DYING from the head's and butt's own Death Control, which a following game's copies never run; its
+        // fight stayed at Can Die, the arena's BodyWall Hero Blockers shut and no Bell Beast NPC (NOTES 1303). A
+        // following game takes the scene host's Death Head Antic (a 1.5 s Wait) and runs the rest itself: the walls'
+        // WALL EXPLODE, Spit Head Out, Bell Best Appear
+        ("Centipede Control", "Control", [], [], ["Death Head Antic"], ["Death Head Antic"], false, [], "", "", false),
     ];
 
     /// <summary>A following game's word to the scene host, in a word's state: wake this FSM (its own hero is in range).

@@ -123,7 +123,7 @@ internal static class ArenaHold {
 
     private static WaitResult Evaluate(BattleScene battle, IClientManager client) {
         var area = battle.GetComponents<Collider2D>();
-        bool Inside(Vector3 p) => area.Length == 0 || area.Any(c => c != null && Contains(Presence.ArenaBounds(c), p));
+        bool Inside(Vector3 p) => area.Length == 0 || area.Any(c => c != null && Contains(Presence.ArenaReach(c), p));
 
         var hero = HeroController.instance;
         var players = new List<(PlayerPresence, bool)> {

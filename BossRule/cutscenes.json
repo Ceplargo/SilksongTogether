@@ -680,11 +680,9 @@
     "name": "needolin_memory",
     "kind": "memory",
     "scenes": [
-      "Ant_Queen",
       "Aqueduct_06",
       "Aqueduct_07",
       "Bone_East_18b",
-      "Coral_Tower_01",
       "Crawl_01",
       "Crawl_10",
       "Dock_02b",
@@ -700,12 +698,63 @@
     "needs": {
       "hasNeedolin": true
     },
-    "note": "The Needolin played in its region (CheckHeroPerformanceRegion) takes control and moves the camera into a memory and back. Also as thread_memory vassal (Aqueduct_05, Aspid_01, Bone_East_14, Shellwood_26) and thread_memory_tank (Organ_01). Ant_Queen's waits for her Deep Melody talk. Shellwood_11b's deep memory is needolin_deep_shellwood.",
+    "note": "The Needolin played in its region (CheckHeroPerformanceRegion) takes control and moves the camera into a memory and back. Also as thread_memory vassal (Aqueduct_05, Aspid_01, Bone_East_14, Shellwood_26) and thread_memory_tank (Organ_01). Ant_Queen's deep memory is needolin_deep_antqueen, Coral_Tower_01's needolin_deep_coraltower, Shellwood_11b's needolin_deep_shellwood.",
     "probe": {
       "at": "thread_memory",
       "length_s": 30
     },
     "follow": false
+  },
+  {
+    "name": "needolin_deep_antqueen",
+    "kind": "memory",
+    "scenes": [
+      "Ant_Queen"
+    ],
+    "object": "Memory Group/here/thread_memory",
+    "fsm": "FSM",
+    "start": [
+      "Deep Memory Enter"
+    ],
+    "values": [],
+    "how": "needolin",
+    "needs": {
+      "hasNeedolin": true,
+      "hasNeedolinMemoryPowerup": true,
+      "antQueenNPC_deepMelodyConvo": true
+    },
+    "note": "(0.6 world B, 6a B) The Ant Queen's deep memory, split out of needolin_memory as Shellwood_11b's was: her BG NPC's Deep Melody talk (with hasNeedolinMemoryPowerup, the Snail Shamans') sets antQueenNPC_deepMelodyConvo and opens it, and with that value the room loads it open (Init, Did Deep Melody Convo?, Idle Active). The Needolin played in its region takes control (Deep Memory Enter) and loads Memory_Ant_Queen, her fight. Followed: each game goes in with the setter's.",
+    "probe": {
+      "at": "thread_memory",
+      "length_s": 30
+    },
+    "follow": true
+  },
+  {
+    "name": "needolin_deep_coraltower",
+    "kind": "memory",
+    "scenes": [
+      "Coral_Tower_01"
+    ],
+    "object": "Memory Group/before/thread_memory",
+    "fsm": "FSM",
+    "start": [
+      "Deep Memory Enter"
+    ],
+    "values": [],
+    "how": "needolin",
+    "needs": {
+      "hasNeedolin": true,
+      "hasNeedolinMemoryPowerup": true,
+      "defeatedCoralKing": false,
+      "tool:Conch Drill": true
+    },
+    "note": "(0.6 world B, 6a B) Coral_Tower_01's deep memory, split out of needolin_memory as the Ant Queen's was: Memory Group/before (off once defeatedCoralKing) sets thread_memory's Allow Memory Enter on PICKUP or PICKED UP with hasNeedolinMemoryPowerup, sent by the Conch Drill's pickups (Collectable Item Pickup Stand or Fling): OnPickup as it is taken, OnPreviouslyPickedUp as the room loads with the drill owned (in co-op the other game's pickup sends PICKED UP as the drill's take reaches it). The Needolin played in its region takes control (Deep Memory Enter) and loads Memory_Coral_Tower. Followed: each game goes in with the setter's.",
+    "probe": {
+      "at": "thread_memory",
+      "length_s": 30
+    },
+    "follow": true
   },
   {
     "name": "needolin_deep_shellwood",
@@ -1111,5 +1160,96 @@
     "check": "snare_ending",
     "follow": true,
     "one_choice": true
+  },
+  {
+    "name": "flea_festival_intro",
+    "kind": "story",
+    "scenes": [
+      "Aqueduct_05"
+    ],
+    "object": "Caravan_States/Flea_Festival_Intro/Caravan Troupe Leader Festival Intro",
+    "fsm": "Dialogue",
+    "start": [
+      "Take Control"
+    ],
+    "skip": [
+      "Offer Quest"
+    ],
+    "release": "Start Festival",
+    "values": [
+      "FleaGamesStarted"
+    ],
+    "needs": {
+      "FleaGamesCanStart": true,
+      "blackThreadWorld": true,
+      "CaravanTroupeLocation": "Aqueduct"
+    },
+    "how": "touch",
+    "note": "The Flea Festival's opening in Act 3 (Aqueduct_05_festival, once a death's TimePasses has set FleaGamesCanStart: NOTES 924): a hero walking into the Troupe Leader's Cutscene Trigger takes control (Take Control), her talk offers the quest Flea Games (Offer Quest: a yes/no only the setter answers, so never followed), and Start Festival sends FESTIVAL BEGIN, which brings the festival and its three games out (Caravan_States' Conditions to Festival) and sets FleaGamesStarted. Without a follow the other game stayed at Wait For Enter with no festival while both stood in the room (0.6 World B Task 4, probe_flea_games, local/runs/unit/2026-12-03-world-b-flea-coop-*.txt, every doer and order).",
+    "probe": {
+      "at": "Caravan Troupe Leader Festival Intro",
+      "presses": {
+        "Offer Quest": "advance"
+      },
+      "length_s": 60
+    },
+    "follow": true
+  },
+  {
+    "name": "abandoned_town_memento",
+    "kind": "memory",
+    "scenes": [
+      "Abandoned_town"
+    ],
+    "object": "Memory Group",
+    "fsm": "Memory Sequence",
+    "start": [
+      "Drop Item Animator"
+    ],
+    "keeps_hero": true,
+    "values": [],
+    "needs": {
+      "hasNeedolin": true
+    },
+    "how": "needolin",
+    "note": "Abandoned_town's thread memory (Memory Group/thread_memory, Not Deep Memory: the plain kind): the Needolin played in its region fills it (THREAD MEMORY FULL), and once the Needolin stops Memory Sequence's Drop Item Animator turns the memento dropper on, which drops a Collectable Item Pickup; its Activated bool is the group's saved bool, so the room comes back with it dropped (Activated). Without a follow the other game stayed at Wait with no memento while both stood in the room, and showed it only after coming back (0.6 World B, 6a, probe_memento_drop, local/runs/unit/2026-12-03-world-b-memento-2.txt; the red: -memento-red-1.txt). Followed: the other game drops its memento with the setter's; the setter's hero is never held (the drop comes after its Needolin), so each game keeps its own hero (keeps_hero): a follow that took the other's hero left it held (-memento-green-1.txt, rule3), and giving it back at once would still stop a moving hero.",
+    "probe": {
+      "at": "thread_memory",
+      "needolin_s": 10,
+      "length_s": 30
+    },
+    "follow": true
+  },
+  {
+    "name": "lace_ending",
+    "kind": "ending",
+    "scenes": [
+      "Abyss_Cocoon"
+    ],
+    "object": "Boss Control/Superjump Sequence",
+    "fsm": "Control",
+    "start": [
+      "Lift 1"
+    ],
+    "values": [
+      "CompletedEndings"
+    ],
+    "how": "interact",
+    "note": "(0.6 World B, 6b B) Lost Lace's ending: after her death each game's Superjump Sequence goes from Dormant (LACE DEFEATED) to Interactible in step; a player's INTERACT starts Lift 1 (the Hornet Dummy lifts Lace), then Look Back, Silk Look, Silk Scream and Can Superjump, which waits for Down and SuperDash held together (BoolTestMulti), Charge New (4.9 s), Charged, and the let go's Superjump Throw, Launch and Rising, then Crash and Transition To Ending (RecordJournalKill Lost Lace, SetEndingCompleted Act3Ending, Cinematic_Ending_E). Without a follow only the doer's game played it: the other stayed at Interactible in Abyss_Cocoon while the doer's went to Cinematic_Ending_E (probe_6bb_lace_ending, local/runs/unit/2026-12-04-world-b-laceend-b-host.txt and -b-friend.txt). The first game to interact decides for every game in the room (one_choice): the others follow its states, their own presses held, and their own Transition To Ending plays the ending there; a game elsewhere plays it by EndingRule. Its row is the cutscene probe's (0.6 World B, 6d B): her real death by hits first (probe win, real), the setter's press at the Superjump Sequence, Down and SuperDash held at Can Superjump, a restart from a fresh save after each case; probe_6bb_lace_ending found it.",
+    "follow": true,
+    "one_choice": true,
+    "probe": {
+      "win": "coopLostLace",
+      "real": true,
+      "ready": "Interactible",
+      "walk_to": true,
+      "path": "Boss Control/Superjump Sequence",
+      "presses": {
+        "Can Superjump": "hold:Down|SuperDash:7"
+      },
+      "length_s": 45,
+      "ending": "Cinematic_Ending_E",
+      "unhurt": true
+    }
   }
 ]

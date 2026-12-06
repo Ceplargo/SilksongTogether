@@ -249,5 +249,7 @@ internal enum EntityType {
     FlowerQueenSpike,
     SilkFingerBlade,
     FirstSinnerPin,
-    WardBossSpear
+    WardBossSpear,
+    BlackThreadCore,
+    WispFlameLantern
 }
