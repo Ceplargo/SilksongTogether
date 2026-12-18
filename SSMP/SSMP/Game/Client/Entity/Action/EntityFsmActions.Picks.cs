@@ -95,6 +95,8 @@ internal static partial class EntityFsmActions {
 
         var clip = orig(self, forcePlay);
         _lastPick = (self, clip, Time.frameCount);
+        // (0.7 sounds A) a FaceObject's turn keeps each of its tables' picks (EntityFsmActions.Turns)
+        _turnPicks?.Add((self, clip));
         return clip;
     }
 

@@ -80,6 +80,9 @@ internal class EntityManager {
     /// </summary>
     private bool _sceneRoleDetermined;
 
+    // (coop, 0.7 hits) the scene host epoch this game last learned: an entity loaded late as host stamps with it
+    private uint _sceneHostEpoch;
+
     /// <summary>(coop, 0.6) <see cref="_sceneRoleDetermined"/>, for a Black Thread roll's hold (ThreadedRolls).</summary>
     public bool SceneRoleDetermined => _sceneRoleDetermined;
 
@@ -110,6 +113,8 @@ internal class EntityManager {
         MusicComponent.RegisterHooks();
         // (coop, 0.3.23) a room's random child pick leaves out SSMP's copies (Crawl_03's Crypt Worms)
         RandomChildPicks.Register();
+        // (coop, 0.7 looks) Silk Boss's Rubble Fields drop their boulders alike in every game
+        SilkRubble.Register();
 
         EntityFsmActions.EntitySpawnEvent += OnGameObjectSpawned;
         SceneManager.sceneLoaded += OnSceneLoaded;
@@ -131,6 +136,7 @@ internal class EntityManager {
         FsmActionHooks.DeregisterHooks();
         MusicComponent.DeregisterHooks();
         RandomChildPicks.Deregister();
+        SilkRubble.Deregister();
 
         EntityFsmActions.EntitySpawnEvent -= OnGameObjectSpawned;
         SceneManager.sceneLoaded -= OnSceneLoaded;
@@ -150,6 +156,7 @@ internal class EntityManager {
     public void InitializeSceneHost(uint sceneHostEpoch = 0) {
         Logger.Info($"We are scene host, releasing control of all registered entities (epoch {sceneHostEpoch})");
         IsSceneHost = true;
+        _sceneHostEpoch = sceneHostEpoch;
         foreach (var entity in _entities.Values) entity.InitializeHost(sceneHostEpoch);
         _sceneRoleDetermined = true;
         ResolveStartupSpawns();
@@ -163,6 +170,7 @@ internal class EntityManager {
     public void InitializeSceneClient(uint sceneHostEpoch = 0) {
         Logger.Info($"We are scene client, taking control of all registered entities (epoch {sceneHostEpoch})");
         IsSceneHost = false;
+        _sceneHostEpoch = sceneHostEpoch;
         foreach (var entity in _entities.Values) entity.InitializeClient(sceneHostEpoch);
         _sceneRoleDetermined = true;
         ResolveStartupSpawns();
@@ -176,6 +184,7 @@ internal class EntityManager {
     public void BecomeSceneHost(uint sceneHostEpoch = 0) {
         Logger.Info($"Becoming scene host (epoch {sceneHostEpoch})");
         IsSceneHost = true;
+        _sceneHostEpoch = sceneHostEpoch;
         foreach (var (id, entity) in _entities) {
             // (coop) one entity's throw must not stop the takeover of the rest (and the retarget and the event below)
             try {
@@ -229,6 +238,7 @@ internal class EntityManager {
             GameObject = spawnedObject,
             IsSceneHost = IsSceneHost,
             IsSceneHostDetermined = _sceneRoleDetermined,
+            SceneHostEpoch = _sceneHostEpoch,
             LateLoad = true,
             SpawnedId = id
         }.Process();
@@ -263,7 +273,9 @@ internal class EntityManager {
             entity.UpdateAnimation(
                 update.AnimationId,
                 (tk2dSpriteAnimationClip.WrapMode) update.AnimationWrapMode,
-                alreadyInSceneUpdate
+                alreadyInSceneUpdate,
+                update.AnimationEpoch,
+                update.AnimationOrder
             );
         }
 
@@ -312,7 +324,8 @@ internal class EntityManager {
 
         // Active state and host FSM are driven by the scene host; clients are consumers only.
         if (!IsSceneHost) {
-            if (update.UpdateTypes.Contains(EntityUpdateType.Active) && !hideAfterDeath)
+            if (update.UpdateTypes.Contains(EntityUpdateType.Active) && !hideAfterDeath &&
+                entity.TakesActive(update.IsActive, update.ActiveEpoch, update.ActiveNumber))
                 entity.UpdateIsActive(update.IsActive);
 
             if (update.UpdateTypes.Contains(EntityUpdateType.HostFsm))
@@ -334,7 +347,7 @@ internal class EntityManager {
             }
         }
 
-        if (hideAfterDeath)
+        if (hideAfterDeath && entity.TakesActive(false, update.ActiveEpoch, update.ActiveNumber))
             entity.UpdateIsActive(false);
 
         return true;
@@ -368,6 +381,7 @@ internal class EntityManager {
         HookUnload();
         Logger.Info("Scene changed, clearing registered entities");
         ClearEntities();
+        Component.ThrownComponent.ForgetsCopies(); // (Hits, NOTES 2395) the room's copy sets with its entities
 
         if (!_netClient.IsConnected) return;
 
@@ -431,6 +445,7 @@ internal class EntityManager {
                 GameObject = obj,
                 IsSceneHost = IsSceneHost,
                 IsSceneHostDetermined = _sceneRoleDetermined,
+                SceneHostEpoch = _sceneHostEpoch,
                 LateLoad = lateLoad,
                 UseStableSceneId = true
             }.Process();
@@ -571,6 +586,7 @@ internal class EntityManager {
             GameObject = details.GameObject,
             IsSceneHost = IsSceneHost,
             IsSceneHostDetermined = _sceneRoleDetermined,
+            SceneHostEpoch = _sceneHostEpoch,
             LateLoad = true
         }.Process();
 
@@ -669,6 +685,8 @@ internal class EntityManager {
 
         _held.Clear();
         MusicComponent.ClearInstance();
+        // (coop, 0.7 sounds A, NOTES 2393) the thunk boxes' static map, which held every room's damagers
+        DamageHeroComponent.ClearBoxes();
     }
 
     /// <summary>
@@ -694,6 +712,8 @@ internal class EntityManager {
             pending.UpdateTypes.Add(EntityUpdateType.Animation);
             pending.AnimationId = update.AnimationId;
             pending.AnimationWrapMode = update.AnimationWrapMode;
+            pending.AnimationEpoch = update.AnimationEpoch;
+            pending.AnimationOrder = update.AnimationOrder;
         }
 
         ReleaseUpdate(update);

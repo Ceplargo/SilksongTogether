@@ -15,6 +15,16 @@ public class ShakeViewTests {
     }
 
     [Theory]
+    [InlineData(false, false, true, false)] // this game's hero's hit: not another player's
+    [InlineData(true, true, true, true)] // another player's hit
+    [InlineData(true, false, true, false)] // an enemy's or a boss's hit (Moorwing's sickle on Greymoor_05's sign)
+    [InlineData(true, false, false, true)] // the switch off: every hit not of this game's hero, as before 0.7
+    public void Only_another_players_own_hit_counts_for_the_rule(bool notOwnHero, bool otherPlayer, bool onlyPlayers,
+        bool counts) {
+        Assert.Equal(counts, ShakeView.Counts(notOwnHero, otherPlayer, onlyPlayers));
+    }
+
+    [Theory]
     [InlineData(true, true, false, true, true)] // the local player's tink
     [InlineData(false, true, true, true, true)] // a remote tink in view
     [InlineData(false, true, false, true, false)] // ... out of view

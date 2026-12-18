@@ -262,7 +262,37 @@ internal static partial class EntityFsmActions {
         }
 
         var transform = gameObject.transform.Find(action.childName.Value);
+        // (coop, 0.7 looks) a child that is an entity of its own was taken out of the copy (the Fourth Chorus's SG_head,
+        // her voice's spawn point): the original's, as its copy, the one shown; never the original's own child
+        var original = Entity.OriginalOf(gameObject);
+        var taken = transform == null && original != null ? original.transform.Find(action.childName.Value) : null;
+        var takenCopy = taken != null ? Entity.CopyOf(taken.gameObject) : null;
+        if (HiddenFsms.TakesChild(transform != null, original != null, takenCopy != null)) {
+            transform = takenCopy!.transform;
+            // the fallback's reach, read from the friend's log (the project's request)
+            Logger.Info($"FindChild on copy '{gameObject.name}' ({action.Fsm.Name} / {action.State?.Name}): " +
+                        $"'{action.childName.Value}' taken from its original, now '{transform.name}'");
+        }
+
         action.storeResult.Value = transform == null ? null : transform.gameObject;
+    }
+
+    #endregion
+
+    #region GetGuidReferenceHolderGameObject
+
+    /// <summary>Builds network data from the FSM action.</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, GetGuidReferenceHolderGameObject action) => true;
+
+    /// <summary>
+    /// (coop, 0.7 looks) Applies network data to the FSM action: as the action, the object its target's
+    /// GuidReferenceHolder names. Uncopied, the Fourth Chorus's copy kept her parent, a holder named Boss Scene, as her
+    /// Boss Scene, so her Init's lookups under it came out empty (her floors, rocks, Lava Rock Dust, Updraft Antic and
+    /// the rest): her Punch's dust and her Summon 3's updraft lava never showed on the friend's screen (NOTES 2213). Not
+    /// copied when the twin's switch is off (HiddenFsms.FollowsGuidHolders).
+    /// </summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, GetGuidReferenceHolderGameObject action) {
+        if (HiddenFsms.FollowsGuidHolders()) action.OnEnter();
     }
 
     #endregion
@@ -352,8 +382,10 @@ internal static partial class EntityFsmActions {
 
         var parent = action.parent.Value;
         // An independent Wasp follows world coordinates; the native hive's hidden pool must not hide its copy.
+        // (coop, 0.7 hits) Nor Silk Boss's native hands her Finger Blade copies (KeepsBladeDetached).
         if (parent != null && Entity.OriginalOf(gameObject) is { } original &&
-            EntityRegistry.TryGetEntry(original, out var entry) && EntityParenting.KeepsWaspDetached(entry.Type)) {
+            EntityRegistry.TryGetEntry(original, out var entry) &&
+            (EntityParenting.KeepsWaspDetached(entry.Type) || EntityParenting.KeepsBladeDetached(entry.Type))) {
             return;
         }
         gameObject.transform.parent = parent != null ? parent.transform : null;

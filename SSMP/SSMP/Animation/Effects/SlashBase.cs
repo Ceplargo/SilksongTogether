@@ -36,10 +36,11 @@ internal abstract class SlashBase : ParryableEffect {
             slashEffects.Add(SlashEffect.BeastRageMode);
         }
 
-        var currentElement = HeroController.instance.NailImbuement.CurrentElement;
-        if (currentElement == NailElements.Fire) {
+        // (coop, 0.7 update) the game's 1.1 build has no CurrentElement; a slash's element, its new Salt mixes with it
+        var currentElement = HeroController.instance.NailImbuement.GetCurrentElement(includeNailArt: false);
+        if (currentElement is NailElements.Fire or NailElements.FireSalt) {
             slashEffects.Add(SlashEffect.Flintslate);
-        } else if (currentElement == NailElements.Poison) {
+        } else if (currentElement is NailElements.Poison or NailElements.PoisonSalt) {
             slashEffects.Add(SlashEffect.FlintslatePollip);
         }
 

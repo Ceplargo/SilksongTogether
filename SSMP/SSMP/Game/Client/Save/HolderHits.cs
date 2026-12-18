@@ -16,7 +16,7 @@ internal static class HolderHits {
         AccessTools.FieldRefAccess<BreakableHolder, double>("lastHitTime");
 
     private static readonly System.Reflection.MethodInfo DoHit = AccessTools.Method(typeof(BreakableHolder), "DoHit",
-        new[] { typeof(AttackTypes), typeof(float), typeof(GameObject), typeof(float) });
+        new[] { typeof(AttackTypes), typeof(float), typeof(GameObject), typeof(float), typeof(ToolDamageFlags), typeof(bool) });
 
     public static int Left(BreakableHolder holder) => HitsLeft(holder);
 
@@ -28,7 +28,7 @@ internal static class HolderHits {
             // a player ever notices
             for (var hits = HitsLeft(holder) - Mathf.Max(value, 0); hits > 0; hits--) {
                 LastHitTime(holder) = 0;
-                if (!(bool) DoHit.Invoke(holder, new object[] { AttackTypes.Generic, 0f, holder.gameObject, 1f })) break;
+                if (!(bool) DoHit.Invoke(holder, new object[] { AttackTypes.Generic, 0f, holder.gameObject, 1f, ToolDamageFlags.None, false })) break;
             }
         } finally {
             RemoteShakes.End();

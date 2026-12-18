@@ -8,6 +8,14 @@ public class DialogueShareTests {
         new(talker, talk, page, "Titles", "MAPPER", "Mapper", "MAPPER_TALK_1", scene, x, y);
 
     private static readonly View Near = new(0f, 0f, 20f, 12f);
+
+    [Fact]
+    public void Another_players_own_line_in_this_room_plays_the_hero_voice() {
+        // (0.7 sounds B) Lace's LACE_MEET_3, the host's Hornet's reply: talk7 in the host's game, nothing in the friend's
+        Assert.True(DialogueShare.HeroVoice(Page(0), true, "Bone_04"));
+        Assert.False(DialogueShare.HeroVoice(Page(0), false, "Bone_04"));
+        Assert.False(DialogueShare.HeroVoice(Page(0), true, "Bone_05"));
+    }
     private static readonly View Far = new(100f, 0f, 120f, 12f);
 
     [Fact]

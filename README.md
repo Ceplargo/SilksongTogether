@@ -9,7 +9,7 @@ It's an unofficial mod and a work in progress. **Acts 1, 2 and 3 are playable:**
 ## Get it
 
 1. Open [Releases](https://github.com/Ceplargo/SilksongTogether/releases/latest) and download `SilksongTogether-<version>.zip`.
-2. Back up your saves, then unzip it into your game folder. `INSTALL.txt` in the zip walks you through every step.
+2. Unzip it and double-click `Install Silksong Together.bat`. It finds your Steam game, copies your saves to a backup folder and installs the mod. `INSTALL.txt` in the zip walks you through every step, and through installing by hand.
 3. Everyone who plays together needs the same version. If yours differs from the host's, joining stops with a line that names both versions.
 
 You need the Steam version of the game, on Windows. Invites go through Steam.
@@ -51,7 +51,7 @@ You need the Steam version of the game, on Windows. Invites go through Steam.
 | 0.5 | Act 2 playable (out) |
 | 0.5.1 | The Act 2 bosses and enemies 0.5 didn't reach (out) |
 | 0.6 | Act 3 playable (out) |
-| 0.7 | Boss polish, part 1: the Act 1 bosses the same on every screen, sounds and effects included |
+| 0.7 | Boss polish, part 1: the Act 1 bosses the same on every screen, sounds and effects included (out) |
 | next | An update for the game's DLC, then boss polish part 2 (Acts 2 and 3) |
 | 0.8 | Polish: the small differences between screens, a group of areas at a time |
 | 0.9 | Groups of 3 and 4 tested |
@@ -72,7 +72,7 @@ Please send problems with this mod here, not to the authors of SSMP.
 
 ## Remove the mod
 
-Close the game, then delete `BepInEx`, `winhttp.dll`, `doorstop_config.ini` and `.doorstop_version` from your game folder. `INSTALL.txt` also says where the mod's own save files are. Steam's own game files are never changed.
+Close the game, then double-click `Uninstall Silksong Together.bat` (in the unzipped folder or in your game folder). By hand instead: delete `BepInEx`, `winhttp.dll`, `doorstop_config.ini` and `.doorstop_version` from your game folder. `INSTALL.txt` also says where the mod's own save files are. Steam's own game files are never changed.
 
 ## For developers
 

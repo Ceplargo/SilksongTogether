@@ -43,4 +43,10 @@ public class TollRuleTests {
     [Fact]
     public void A_machine_this_player_is_paying_at_plays_its_own() =>
         Assert.False(TollRule.PlaysCoinsHere("Prompt", false));
+
+    // (0.7, known-differences row 97) Bellway_03: the payer's coins played on the payer's screen only; the station's
+    // machine is the same FSM under another name
+    [Fact]
+    public void A_bellway_stations_machine_is_a_toll_machine() =>
+        Assert.True(TollRule.IsMachine("Unlock Behaviour", "Bellway Toll Machine"));
 }

@@ -35,8 +35,13 @@ internal static class SpecialDeath {
     /// E2, probe_drifter_respawn). (0.5 enemies A, 5c A) The Swamp Mosquito (SwampSquit) too: its Control's Die marks
     /// it dead, and Pick New Node, Respawn Antic and Respawn bring it back about 5 s later. After a hazard kill (a spike,
     /// a Bounce Pod's blast) the scene host's mosquito flew and hurt again while the friend's copy was gone for good
-    /// (Shadow_19's Swamp Mosquito (3), "no copy in 5" of 10).</summary>
-    internal static bool KindRespawns(EntityType type) => (type is EntityType.Driftlin or EntityType.SwampSquit) && CopiesRespawns();
+    /// (Shadow_19's Swamp Mosquito (3), "no copy in 5" of 10). (0.7 Sounds A, known-differences row 68) Ward_02's
+    /// Respawn Scene husks (Slasher: DregHusk, Slammer: Dregwheel): their Control's Die marks them dead, and Death Air,
+    /// Death Land and Reset put them back in Dormant for the scene to send out again; each kill removed a copy for good,
+    /// and the husks sent out again were not on the friend's screen (probe_husk_respawn). A battle's husks set their
+    /// special death off, so they still die the regular way.</summary>
+    internal static bool KindRespawns(EntityType type) =>
+        (type is EntityType.Driftlin or EntityType.SwampSquit or EntityType.DregHusk or EntityType.Dregwheel) && CopiesRespawns();
 
     /// <summary>Not inlined: its check's twin skips it, which gives false (the drifter's copy dies the regular way).
     /// </summary>

@@ -18,6 +18,21 @@ public class TakeoverBodiesTests {
     [Fact]
     public void An_original_with_no_gravity_is_made_dynamic() => Assert.True(TakeoverBodies.MakesDynamic(false, false));
 
+    // (0.7) Organ_01's Phantom, hidden in the friend's game since the load: her body box is her tk2d sprite's own, made
+    // the first time the sprite sets a frame, so the taken-over original had no collider and stayed kinematic in the air
+    [Fact]
+    public void A_sprite_original_with_no_collider_builds_its_box_first() =>
+        Assert.True(TakeoverBodies.BuildsSpriteBoxFirst(false, true));
+
+    // Ant_05b's Wave 5 Bone Hunter Child: its box is there, switched off by its hiding states; left as 0.3.23 has it
+    [Fact]
+    public void An_original_with_a_collider_builds_nothing() =>
+        Assert.False(TakeoverBodies.BuildsSpriteBoxFirst(true, true));
+
+    [Fact]
+    public void An_original_with_no_sprite_builds_nothing() =>
+        Assert.False(TakeoverBodies.BuildsSpriteBoxFirst(false, false));
+
     // Room_CrowCourt_02's Dagger Juror's Control FSM (its dump), the states around its crowd wait; Crowd Start and
     // Summon Ready set it kinematic, Activate and Emerge Activate dynamic
     private static TakeoverBodies.State K(bool? kinematic, params string[] to) => new(kinematic, to);
@@ -135,4 +150,85 @@ public class TakeoverBodiesTests {
 
     [Fact]
     public void An_unknown_state_is_not_held() => Assert.False(Held("Nowhere"));
+
+    // (0.7) Ant_19's Beastfly: the lead turned his special death off, the hidden original kept the prefab's on
+    [Fact]
+    public void The_original_takes_the_copys_special_death_off() =>
+        Assert.False(TakeoverBodies.SpecialDeathAfter(original: true, copy: false));
+
+    [Fact]
+    public void The_original_takes_the_copys_special_death_on() =>
+        Assert.True(TakeoverBodies.SpecialDeathAfter(original: false, copy: true));
+
+    // (0.7 sounds A, NOTES 2097) the Conchflies' Driller A, kinematic in the lead's game since its last Drill In and held
+    // against terrain (7) in Air Antic1 D: today's rules made the original dynamic (no gravity), the walls pushed it onto
+    // a ledge, and its Fly D never reached the drill floor (11 stands in 21)
+    [Fact]
+    public void The_original_takes_the_leads_kinematic_body() =>
+        Assert.Equal(TakeoverBodies.BodyKind.Kinematic, TakeoverBodies.BodyAtTakeover(lead: TakeoverBodies.BodyKind.Kinematic, todays: TakeoverBodies.BodyKind.Dynamic));
+
+    // the fight's first dive: the scene's own dynamic body, which the lead's game sent
+    [Fact]
+    public void The_original_takes_the_leads_dynamic_body() =>
+        Assert.Equal(TakeoverBodies.BodyKind.Dynamic, TakeoverBodies.BodyAtTakeover(lead: TakeoverBodies.BodyKind.Dynamic, todays: TakeoverBodies.BodyKind.Kinematic));
+
+    // Greymoor_16's waiting Mite Traps hang as Static bodies: sent as "not kinematic", they came out of a takeover
+    // dynamic and were let go (takeover_rooms, 2026-12-16)
+    [Fact]
+    public void The_original_stays_static_as_the_leads() =>
+        Assert.Equal(TakeoverBodies.BodyKind.Static, TakeoverBodies.BodyAtTakeover(lead: TakeoverBodies.BodyKind.Static,
+            todays: TakeoverBodies.BodyKind.Kinematic));
+
+    // a trap that springs goes from Static to dynamic: both "not kinematic", the change is still sent
+    [Fact]
+    public void A_static_body_let_go_is_sent() =>
+        Assert.Equal<(TakeoverBodies.BodyKind, float)?>((TakeoverBodies.BodyKind.Dynamic, 1f), TakeoverBodies.BodyToSend(
+            TakeoverBodies.BodyKind.Dynamic, 1f, sentBody: TakeoverBodies.BodyKind.Static, sentGravity: 1f, sinceLast: 0.1f));
+
+    // no value came from the lead: today's rules decide, as before
+    [Fact]
+    public void With_no_lead_value_todays_rules_decide() {
+        Assert.Equal(TakeoverBodies.BodyKind.Kinematic, TakeoverBodies.BodyAtTakeover(lead: null, todays: TakeoverBodies.BodyKind.Kinematic));
+        Assert.Equal(TakeoverBodies.BodyKind.Dynamic, TakeoverBodies.BodyAtTakeover(lead: null, todays: TakeoverBodies.BodyKind.Dynamic));
+    }
+
+    // (0.7 sounds A, NOTES 2153) the lead's gravity, sent with its body type: Moorwing's root g0.35 in the lead's game,
+    // g0 on the original; the Skull King's g3 there, g2 here
+    [Fact]
+    public void The_original_takes_the_leads_gravity() {
+        Assert.Equal(0.35f, TakeoverBodies.GravityAtTakeover(lead: 0.35f, todays: 0f));
+        Assert.Equal(3f, TakeoverBodies.GravityAtTakeover(lead: 3f, todays: 2f));
+    }
+
+    [Fact]
+    public void With_no_lead_gravity_the_original_keeps_its_own() =>
+        Assert.Equal(2f, TakeoverBodies.GravityAtTakeover(lead: null, todays: 2f));
+
+    // (0.7 sounds A, NOTES 2175) the lead's sends: the Skull King's gravity ramps every frame (461 sends in one row, 55 a
+    // second); a body type goes at once, a gravity change at most every GravitySendGapS
+    [Fact]
+    public void The_first_body_goes_at_once() =>
+        Assert.Equal<(TakeoverBodies.BodyKind, float)?>((TakeoverBodies.BodyKind.Kinematic, 2f), TakeoverBodies.BodyToSend(TakeoverBodies.BodyKind.Kinematic, 2f, sentBody: null, sentGravity: 0f, sinceLast: 0f));
+
+    [Fact]
+    public void A_gravity_change_inside_a_gap_waits_and_its_newest_value_goes_at_the_gaps_end() {
+        Assert.Null(TakeoverBodies.BodyToSend(TakeoverBodies.BodyKind.Dynamic, 1.2f, sentBody: TakeoverBodies.BodyKind.Dynamic, sentGravity: 0.5f, sinceLast: 0.2f));
+        Assert.Equal<(TakeoverBodies.BodyKind, float)?>((TakeoverBodies.BodyKind.Dynamic, 2.9f), TakeoverBodies.BodyToSend(TakeoverBodies.BodyKind.Dynamic, 2.9f, sentBody: TakeoverBodies.BodyKind.Dynamic, sentGravity: 0.5f,
+            sinceLast: TakeoverBodies.GravitySendGapS));
+    }
+
+    [Fact]
+    public void The_last_gravity_rides_with_a_body_type_send() =>
+        Assert.Equal<(TakeoverBodies.BodyKind, float)?>((TakeoverBodies.BodyKind.Kinematic, 1.2f), TakeoverBodies.BodyToSend(TakeoverBodies.BodyKind.Kinematic, 1.2f, sentBody: TakeoverBodies.BodyKind.Dynamic, sentGravity: 0.5f,
+            sinceLast: 0.01f));
+
+    // (NOTES 1999) the Skull King's case 4: the lead leaves inside a gap after his ramp; its newest gravity goes at once
+    [Fact]
+    public void A_leaving_lead_sends_its_newest_gravity_at_once() =>
+        Assert.Equal<(TakeoverBodies.BodyKind, float)?>((TakeoverBodies.BodyKind.Dynamic, 3.05f), TakeoverBodies.BodyToSend(TakeoverBodies.BodyKind.Dynamic, 3.05f, sentBody: TakeoverBodies.BodyKind.Dynamic,
+            sentGravity: 2.4f, sinceLast: 0.1f, leaving: true));
+
+    [Fact]
+    public void No_change_sends_nothing() =>
+        Assert.Null(TakeoverBodies.BodyToSend(TakeoverBodies.BodyKind.Kinematic, 2f, sentBody: TakeoverBodies.BodyKind.Kinematic, sentGravity: 2f, sinceLast: 9f));
 }

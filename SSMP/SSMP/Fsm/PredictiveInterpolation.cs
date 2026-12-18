@@ -232,6 +232,21 @@ internal class PredictiveInterpolation : MonoBehaviour {
             py + _visualOffset.y,
             pz + _visualOffset.z
         );
+        LastPlaced = _cachedTransform.position;
+    }
+
+    /// <summary>(coop, 0.7 hits) Where this frame's update last placed the object (CopyClamps.PlacesForPhysics).</summary>
+    internal Vector3? LastPlaced { get; private set; }
+
+    /// <summary>(coop, 0.7 sounds A) The newest place sent for it, null before the first (ThrownComponent.StartBody).
+    /// </summary>
+    internal Vector3? LastSent => _hasNewServerData ? _lastServerPosition : null;
+
+    /// <summary>(coop, 0.7 looks) This frame's place moved inside the copy's clamp (CopyClamps.Placed).</summary>
+    internal void PlaceAt(Vector3 at) {
+        EnsureTransformCached();
+        _cachedTransform.position = at;
+        LastPlaced = at;
     }
 
     /// <summary>
@@ -343,6 +358,19 @@ internal class PredictiveInterpolation : MonoBehaviour {
     /// Forces the position to the given position.
     /// </summary>
     /// <param name="position">Vector3 containing the position to snap to.</param>
+    /// <summary>
+    /// (coop, 0.7 looks) The host's depth word (ZPositionComponent, CopyDepth): the depth this smoother writes from
+    /// now on, until the next place update (which carries the same word).
+    /// </summary>
+    internal void SetDepth(float z) {
+        EnsureTransformCached();
+        _lastServerPosition.z = z;
+        _logicalPosition.z = z;
+        _velocity.z = 0f;
+        _visualOffset.z = 0f;
+        _visualOffsetVelocity.z = 0f;
+    }
+
     private void ForceSnap(Vector3 position) {
         EnsureTransformCached();
 

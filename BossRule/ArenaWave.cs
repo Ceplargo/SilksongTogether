@@ -22,6 +22,16 @@ internal static class ArenaWave {
         : kicked < hostWave ? WaveStep.Wave : WaveStep.None;
 
     /// <summary>
+    /// (0.7 looks, the Slab Key) The waves a following arena starts as the scene host's win ends it here: each the
+    /// host's reached and this game has not started yet. A last wave that ends at once comes in the same frame as its
+    /// win: Slab_16's reward wave (Battle Cloaked Scene's Wave 5 - Item, 9 ms before the win), whose start flings
+    /// Slab Key B, never ran in the following game, so the key showed in one game only. None while this arena's own
+    /// battle never started (it only opens).
+    /// </summary>
+    public static int[] AtEnd(bool started, int kicked, int hostWave) =>
+        started && hostWave > kicked ? Enumerable.Range(kicked + 1, hostWave - kicked).ToArray() : [];
+
+    /// <summary>
     /// (0.5 enemies A, 5c A) Whether ArenaWaves follows a room's arenas: every ordinary room's, and a room the boss
     /// catalog lists too while followsCatalog (the twin's switch). The Swamp Shaman's Shadow_18 is a catalog room: the
     /// friend's arena counted its own enemies and stopped at its third wave of six, so its Wave 5 trap swings and the

@@ -67,6 +67,12 @@ internal static class DialogueChat {
                   $"{page.TextSheet}/{page.TextKey} to the {where} (here {gm.sceneName}, view {view}, NPC at " +
                   $"{page.NpcX:0.#}, {page.NpcY:0.#} in {page.Scene}{(busy == "" ? "" : ", busy: " + busy)})");
         DialogueOverlay.Took(where.Value, page, speaker, DialogueShare.Plain(line.Text));
+        if (DialogueShare.HeroVoice(page, line.IsPlayer, gm.sceneName) && HeroTalkAnimation.TalkAudioTable is { } voice) {
+            // (0.7 sounds B) the talker's Hornet speaks here too, at the talk's NPC (the talker stands by it)
+            NPCSpeakingAudio.PlayVoice(voice, new Vector3(page.NpcX, page.NpcY));
+            Debug.Log($"[BossRule] Dialogue voice played: {page.Talker}'s line, talk {page.Talk} page {page.Page}");
+        }
+
         if (where == Where.Screen) {
             DialogueOverlay.Show(page, line);
         } else {

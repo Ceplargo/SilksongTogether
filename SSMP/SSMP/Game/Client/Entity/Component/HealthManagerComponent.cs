@@ -291,7 +291,8 @@ internal class HealthManagerComponent : EntityComponent {
             return;
         }
 
-        var start = SetupHealth.Start(c._lastHp, before, manager.hp);
+        var active = manager == (c.IsControlled ? c._healthManager.Client : c._healthManager.Host);
+        var start = SetupHealth.Start(c._lastHp, before, manager.hp, active);
         if (start == c._lastHp) return;
         if (LogsHealth) {
             Logger.Debug($"(coop) threaded setup's health taken: {manager.name} {before} to {manager.hp}, last " +
@@ -481,6 +482,7 @@ internal class HealthManagerComponent : EntityComponent {
     /// </summary>
     private void OnHostCorpseEmitted(GameObject corpse) {
         _hostCorpse = corpse;
+        KeepAnimating(corpse);
     }
 
     /// <summary>
@@ -493,6 +495,22 @@ internal class HealthManagerComponent : EntityComponent {
 
         _clientCorpse = corpse;
         RestoreCorpsePhysics(corpse);
+        KeepAnimating(corpse);
+    }
+
+    /// <summary>
+    /// (coop, 0.7 hits Task 7b, E4) A corpse that always animates (CorpseAnimators): its Animators stop culling, in the
+    /// scene host's game and the others, so its blast goes off and ends on camera or not. The game makes each
+    /// enemy's corpse once (its death effects' child), so the mode stays with it.
+    /// </summary>
+    private static void KeepAnimating(GameObject? corpse) {
+        if (corpse == null || !CorpseAnimators.Runs(corpse.name)) {
+            return;
+        }
+
+        foreach (var animator in corpse.GetComponentsInChildren<Animator>(true)) {
+            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        }
     }
 
     /// <summary>
@@ -763,6 +781,7 @@ internal class HealthManagerComponent : EntityComponent {
             _hasPendingControlledHealCorrection = false;
             var previousHp = _lastHp;
             _lastHp = newHp;
+            if (IsControlled) TakeOwnDrop(newHp);
 
             // Obtain a pooled network data instance to avoid new allocations
             var hpData = ObjectPool<EntityNetworkData>.Get();
@@ -788,16 +807,42 @@ internal class HealthManagerComponent : EntityComponent {
         return true;
     }
 
+    /// <summary>
+    /// (coop, 0.7 sounds A) Whether a hit here or in another follower's game took the copy to 0 or less and the runner's
+    /// death for it has not come (<see cref="TakeoverHealth.Dies"/>).
+    /// </summary>
+    private bool _killPending;
+
+    /// <summary>
+    /// (coop, 0.7 sounds A) A controlled copy's own drop, as it is sent: the hidden original takes it too
+    /// (<see cref="TakeoverHealth"/>), and its game's own late threaded setup leaves that health alone (KeepsHost).
+    /// </summary>
+    private void TakeOwnDrop(int newHp) {
+        _killPending = newHp <= 0;
+        var original = _healthManager.Host;
+        if (original == null) return;
+        original.hp = TakeoverHealth.OriginalAfter(original.hp, newHp);
+        _hostHealthSeen |= original.hp == newHp;
+    }
+
     /// <inheritdoc />
     public override void InitializeHost(uint sceneHostEpoch) {
-        ResetHealthOrderingForEpoch(sceneHostEpoch);
+        ResetHealthOrderingForEpoch(sceneHostEpoch, "InitializeHost");
         var currentHp = GetCurrentHp();
         ApplyHp(currentHp, triggerHostDeath: false);
+
+        var original = _healthManager.Host;
+        var dies = original != null && TakeoverHealth.Dies(_killPending, original.hp, original.isDead,
+            original.gameObject.activeInHierarchy);
+        _killPending = false;
+        if (!dies) return;
+        if (LogsHealth) Logger.Debug($"(coop) killed before the takeover, dies at it: {original!.name} {original.hp}");
+        original!.Die(null, AttackTypes.Generic, true);
     }
 
     /// <inheritdoc />
     public override void InitializeClient(uint sceneHostEpoch) {
-        ResetHealthOrderingForEpoch(sceneHostEpoch);
+        ResetHealthOrderingForEpoch(sceneHostEpoch, "InitializeClient");
         var currentHp = GetCurrentHp();
         ApplyHp(currentHp, triggerHostDeath: false);
     }
@@ -806,10 +851,19 @@ internal class HealthManagerComponent : EntityComponent {
     /// Resets health epoch tracking for a new scene-host epoch.
     /// </summary>
     /// <param name="sceneHostEpoch">The new scene-host epoch assigned by the server.</param>
-    private void ResetHealthOrderingForEpoch(uint sceneHostEpoch) {
+    private void ResetHealthOrderingForEpoch(uint sceneHostEpoch, string by) {
+        if (LogsHealth) {
+            Logger.Debug($"(coop) health epoch set: {EpochName()} by {by}, {_currentHealthEpoch}/{_lastReceivedHealthEpoch} " +
+                         $"to {sceneHostEpoch}, controlled {IsControlled}, frame {UnityEngine.Time.frameCount}");
+        }
+
         _currentHealthEpoch = sceneHostEpoch;
         _lastReceivedHealthEpoch = sceneHostEpoch;
     }
+
+    /// <summary>(print only, Hang_04's lost friend hits) the enemy the epoch lines name.</summary>
+    private string EpochName() => _healthManager.Host != null ? _healthManager.Host.name
+        : _healthManager.Client != null ? _healthManager.Client.name : "?";
 
     /// <inheritdoc />
     public override void Update(EntityNetworkData data, bool alreadyInSceneUpdate) {
@@ -848,6 +902,7 @@ internal class HealthManagerComponent : EntityComponent {
 
                 // Set a boolean to indicate that the client health manager is allowed to execute the Die method
                 _allowDeath = true;
+                _killPending = false;
                 _clientCorpse = null;
                 // The copy dies when the scene host's enemy died and only takes the hit when that did, whatever its own
                 // special death says: a summon its boss kills past its special death (the Beastfly's spitters), a copy
@@ -982,17 +1037,29 @@ internal class HealthManagerComponent : EntityComponent {
         var kind = data.Packet.ReadInt();
 
         if (alreadyInSceneUpdate) {
-            ResetHealthOrderingForEpoch(healthEpoch);
+            ResetHealthOrderingForEpoch(healthEpoch, "in-scene update");
             ApplyHp(newHp, triggerHostDeath: false);
         } else {
             // Cache once; avoids re-evaluating the IsControlled check twice below on every packet
             var isControlled = IsControlled;
 
             if (healthEpoch < _lastReceivedHealthEpoch) {
+                if (LogsHealth) {
+                    Logger.Debug($"(coop) health dropped, older epoch: {EpochName()} {previousHp} to {newHp}, epoch " +
+                                 $"{healthEpoch} against {_lastReceivedHealthEpoch} (sending {_currentHealthEpoch}), " +
+                                 $"controlled {isControlled}, frame {UnityEngine.Time.frameCount}");
+                }
+
                 return;
             }
 
             if (healthEpoch > _lastReceivedHealthEpoch) {
+                if (LogsHealth) {
+                    Logger.Debug($"(coop) health epoch raised: {EpochName()} by a received change, " +
+                                 $"{_currentHealthEpoch}/{_lastReceivedHealthEpoch} to {healthEpoch}, controlled {isControlled}, " +
+                                 $"frame {UnityEngine.Time.frameCount}");
+                }
+
                 _lastReceivedHealthEpoch = healthEpoch;
                 if (isControlled) {
                     _currentHealthEpoch = healthEpoch;
@@ -1032,6 +1099,9 @@ internal class HealthManagerComponent : EntityComponent {
                 _lastHp = lastSent + change;
             }
 
+            // (coop, 0.7 sounds A) a third player's killing hit: this game may be the one that takes the room over
+            if (isControlled && HitKind.IsHit(kind) && GetCurrentHp() <= 0) _killPending = true;
+
             if (LogsHealth) {
                 Logger.Debug($"(coop) health received: {previousHp} to {newHp} ({change}); here {before} to {GetCurrentHp()}, " +
                              $"last sent {lastSent} to {_lastHp}, controlled {isControlled}, stun {stun}, kind {kind}");
@@ -1056,7 +1126,8 @@ internal class HealthManagerComponent : EntityComponent {
             var (attack, element, effects) = HitKind.Unpack(due[i].Kind);
             var played = HitKind.Plays();
             if (played && !HitKind.IsHit(due[i].Kind)) continue;
-            var source = NearestRemotePlayer(healthManager.transform.position);
+            var source = MissedHitSource.Of(NearestRemotePlayer(healthManager.transform.position),
+                () => StandIn(healthManager.transform.position));
             var hit = new HitInstance {
                 Source = source,
                 AttackType = played ? (AttackTypes) attack : AttackTypes.Nail,
@@ -1092,9 +1163,33 @@ internal class HealthManagerComponent : EntityComponent {
             }
 
             var hp = healthManager.hp;
-            healthManager.Hit(hit);
-            healthManager.hp = hp;
+            try {
+                healthManager.Hit(hit);
+            } catch (Exception e) {
+                // (coop, 0.7 hits) one hit that fails leaves the enemy's other hits and the rest of the update to play
+                Logger.Error($"(coop) a replayed landed hit on {healthManager.name} failed: {e}");
+            } finally {
+                healthManager.hp = hp;
+            }
         }
+    }
+
+    /// <summary>(coop, 0.7 hits) MissedHitSource's stand-in: one hidden object kept across rooms, placed at the enemy, so
+    /// the hit's effects come from its middle. It counts as another player's source (GamePatcher.IsRemotePlayerSource),
+    /// as the hitter's own object would.</summary>
+    private static GameObject? _standIn;
+
+    internal static bool IsStandIn(GameObject? source) => source != null && source == _standIn;
+
+    private static GameObject StandIn(Vector3 at) {
+        if (_standIn == null) {
+            _standIn = new GameObject("Coop Missed Hit Source");
+            _standIn.SetActive(false);
+            UnityEngine.Object.DontDestroyOnLoad(_standIn);
+        }
+
+        _standIn.transform.position = at;
+        return _standIn;
     }
 
     /// <summary>
@@ -1203,7 +1298,9 @@ internal class HealthManagerComponent : EntityComponent {
     /// </summary>
     internal static bool LogsHealth;
 
-    /// <summary>The nearest other player's object in this game to that place, or null if none.</summary>
+    /// <summary>The nearest other player's object in this game to that place, or null if none. Not inlined: missed_gone
+    /// skips it in the scene host's game, as if the hitter had left the room.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static GameObject? NearestRemotePlayer(Vector3 at) {
         var hero = HeroController.instance != null ? HeroController.instance.gameObject : null;
         GameObject? nearest = null;

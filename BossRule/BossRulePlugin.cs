@@ -19,7 +19,7 @@ public class BossRulePlugin : BaseUnityPlugin {
     /// server refuses a friend whose version differs, since synced values travel as positions in a list built into
     /// the mod.
     /// </summary>
-    internal const string Version = "0.6.0";
+    internal const string Version = "0.7.0";
 
     private BossRuleClientAddon? _client;
 
@@ -45,6 +45,9 @@ public class BossRulePlugin : BaseUnityPlugin {
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
             prefix: new HarmonyMethod(typeof(StepFollow), nameof(StepFollow.ProcessEventPrefix)));
         // (0.5 World B, 5d) the Dust Maze controller's trap picks, kept for its layout (MazeFollow)
+        // (0.7 sounds A) a trap plate waits for every player in the room before it comes back up (PlateClears)
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetDistance), "DoGetDistance"),
+            postfix: new HarmonyMethod(typeof(PlateClear), nameof(PlateClear.Postfix)));
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetRandomChildSceneSeed), "OnEnter"),
             postfix: new HarmonyMethod(typeof(MazeFollow), nameof(MazeFollow.PickPostfix)));
         // (coop) an ordinary arena a hero walks into waits up to WaitRule.RoomWaitS for every hero in its room, before the
@@ -72,6 +75,9 @@ public class BossRulePlugin : BaseUnityPlugin {
             prefix: new HarmonyMethod(typeof(ArenaGates), nameof(ArenaGates.LockPrefix)));
         harmony.Patch(AccessTools.Method(typeof(Gate), nameof(Gate.ForceClose)),
             prefix: new HarmonyMethod(typeof(ArenaGates), nameof(ArenaGates.GateClosePrefix)));
+        // (coop, 0.7) its waves' children are noted as the room loads, for those that leave unfought (ArenaLeft)
+        harmony.Patch(AccessTools.Method(typeof(BattleScene), "Awake"),
+            prefix: new HarmonyMethod(typeof(ArenaWaves), nameof(ArenaWaves.AwakePrefix)));
         harmony.Patch(AccessTools.Method(typeof(BattleScene), "StartWave"),
             prefix: new HarmonyMethod(typeof(ArenaWaves), nameof(ArenaWaves.StartWavePrefix)));
         harmony.Patch(AccessTools.Method(typeof(BattleScene), nameof(BattleScene.WaveEnd)),
@@ -92,17 +98,38 @@ public class BossRulePlugin : BaseUnityPlugin {
         // 0.4 world Task 16: a followed lava hazard takes the scene host's flip
         harmony.Patch(AccessTools.Method(typeof(RandomlyFlipScale), nameof(RandomlyFlipScale.ApplyScale)),
             prefix: new HarmonyMethod(typeof(ClockFollow), nameof(ClockFollow.FlipPrefix)));
+        // (0.7 sounds A) a dock pipe trapdoor opened here opens in every game in its room (TrapdoorFollow)
+        harmony.Patch(AccessTools.Method(typeof(Trapdoor), "InternalOpenDoor"),
+            postfix: new HarmonyMethod(typeof(TrapdoorFollow), nameof(TrapdoorFollow.OpenPostfix)));
+        // (0.7 looks) a weaver heat lamp lit by a hero in one game lights in every game in its room (LampFollow)
+        harmony.Patch(AccessTools.Method(typeof(WeaverHeatLamp), "OnAppearTriggerState"),
+            prefix: new HarmonyMethod(typeof(LampFollow), nameof(LampFollow.ChangePrefix)));
         harmony.Patch(AccessTools.Method(typeof(ActivateChildrenOnContact), "OnTriggerEnter2D"),
             postfix: new HarmonyMethod(typeof(ContactFollow), nameof(ContactFollow.EnterPostfix)));
+        // (0.7 looks) a breakable tile (the Last Judge's gate posts) breaks as the scene host's game breaks it
+        harmony.Patch(AccessTools.Method(typeof(SmashableTile), "OnTriggerEnter2D"),
+            prefix: new HarmonyMethod(typeof(SmashFollow), nameof(SmashFollow.EnterPrefix)),
+            postfix: new HarmonyMethod(typeof(SmashFollow), nameof(SmashFollow.EnterPostfix)));
         harmony.Patch(AccessTools.Method(typeof(TempPressurePlate), "PreActivate"),
             postfix: new HarmonyMethod(typeof(PlateFollow), nameof(PlateFollow.PreActivatePostfix)));
         harmony.Patch(AccessTools.Method(typeof(TrapPressurePlate), "OnInsideStateChanged"),  // 0.5 world B: Slab_13's spike plates
             prefix: new HarmonyMethod(typeof(PlateFollow), nameof(PlateFollow.TrapInsidePrefix)),
             postfix: new HarmonyMethod(typeof(PlateFollow), nameof(PlateFollow.TrapInsidePostfix)));
+        harmony.Patch(AccessTools.Method(typeof(TrackTriggerObjects), "OnTriggerEnter2D"),  // 0.7 hits: a player steps into a Mite Trap
+            postfix: new HarmonyMethod(typeof(MiteTrapFollow), nameof(MiteTrapFollow.EnterPostfix)));
         harmony.Patch(AccessTools.Method(typeof(BellShrineGateLock), nameof(BellShrineGateLock.StartedPlaying)),
             postfix: new HarmonyMethod(typeof(DoorBells), nameof(DoorBells.StartedPostfix)));
         harmony.Patch(AccessTools.Method(typeof(BellShrineGateLock), nameof(BellShrineGateLock.StoppedPlaying)),
             postfix: new HarmonyMethod(typeof(DoorBells), nameof(DoorBells.StoppedPostfix)));
+        // 0.7 sounds A (E1, E6): Mr Mushroom and a small thread memory hear the other players' Needolin
+        harmony.Patch(AccessTools.Method(typeof(HeroPerformanceRegion), nameof(HeroPerformanceRegion.GetAffectedState)),
+            postfix: new HarmonyMethod(typeof(NeedolinHeard), nameof(NeedolinHeard.AffectedPostfix)));
+        harmony.Patch(AccessTools.Method(typeof(HeroPerformanceRegion),
+                nameof(HeroPerformanceRegion.GetAffectedStateWithRadius)),
+            postfix: new HarmonyMethod(typeof(NeedolinHeard), nameof(NeedolinHeard.AffectedRadiusPostfix)));
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.CheckTrackTriggerCount),
+                nameof(HutongGames.PlayMaker.Actions.CheckTrackTriggerCount.CheckCount)),
+            postfix: new HarmonyMethod(typeof(NeedolinHeard), nameof(NeedolinHeard.CountPostfix)));
         // 0.5.1 world B: a game that follows another's choice of Grand Mother Silk's ending reads none of its own presses
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.ListenForDreamNail), "OnUpdate"),
             prefix: new HarmonyMethod(typeof(CutsceneFollower), nameof(CutsceneFollower.InputPrefix)));
@@ -111,7 +138,7 @@ public class BossRulePlugin : BaseUnityPlugin {
         // 0.4 world Task 17: a followed heart's reward is its leader's (CutsceneFollower.Reward)
         harmony.Patch(AccessTools.Method(typeof(HeroController), nameof(HeroController.AddToMaxSilkRegen)),
             prefix: new HarmonyMethod(typeof(CutsceneFollower), nameof(CutsceneFollower.RewardPrefix)));
-        harmony.Patch(AccessTools.Method(typeof(HeroController), "Die", [typeof(bool), typeof(bool)]),
+        harmony.Patch(AccessTools.Method(typeof(HeroController), "Die", [typeof(bool), typeof(HeroController.DeathTypes)]),
             prefix: new HarmonyMethod(typeof(Spectate), nameof(Spectate.DiePrefix)));
         // The game heads for the main menu (the player's quit, or SSMP after a lost connection): a watcher does not die
         harmony.Patch(AccessTools.Method(typeof(UIManager), nameof(UIManager.ReturnToMainMenu)),
@@ -127,6 +154,9 @@ public class BossRulePlugin : BaseUnityPlugin {
         harmony.Patch(AccessTools.Method(typeof(FsmState), nameof(FsmState.OnEnter)),
             prefix: new HarmonyMethod(typeof(GreetingFollow), nameof(GreetingFollow.EnterPrefix)));
         harmony.Patch(AccessTools.Method(typeof(FsmState), nameof(FsmState.OnEnter)),
+            prefix: new HarmonyMethod(typeof(StateEcho), nameof(StateEcho.EnterPrefix)),
+            postfix: new HarmonyMethod(typeof(StateEcho), nameof(StateEcho.EnterPostfix)));
+        harmony.Patch(AccessTools.Method(typeof(FsmState), nameof(FsmState.OnEnter)),
             prefix: new HarmonyMethod(typeof(FightFollow), nameof(FightFollow.EnterPrefix)));
         foreach (var onEnter in FightFollow.Watched()) {
             harmony.Patch(onEnter, prefix: new HarmonyMethod(typeof(FightFollow), nameof(FightFollow.ActionPrefix)));
@@ -134,6 +164,9 @@ public class BossRulePlugin : BaseUnityPlugin {
         harmony.Patch(AccessTools.Method(typeof(ObjectPool), nameof(ObjectPool.Spawn),
                 [typeof(UnityEngine.GameObject), typeof(UnityEngine.Transform), typeof(UnityEngine.Vector3), typeof(UnityEngine.Quaternion), typeof(bool)]),
             postfix: new HarmonyMethod(typeof(FightFollow), nameof(FightFollow.SpawnPostfix)));
+        harmony.Patch(AccessTools.Method(typeof(ObjectPool), nameof(ObjectPool.Spawn),
+                [typeof(UnityEngine.GameObject), typeof(UnityEngine.Transform), typeof(UnityEngine.Vector3), typeof(UnityEngine.Quaternion), typeof(bool)]),
+            postfix: new HarmonyMethod(typeof(StrayConches), nameof(StrayConches.SpawnPostfix)));
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.AudioPlayRandomVoiceFromTableV2), "OnEnter"),
             prefix: new HarmonyMethod(typeof(FightFollow), nameof(FightFollow.VoicePrefix)),
             postfix: new HarmonyMethod(typeof(FightFollow), nameof(FightFollow.VoicePostfix)));
@@ -151,6 +184,9 @@ public class BossRulePlugin : BaseUnityPlugin {
             postfix: new HarmonyMethod(typeof(Marks), nameof(Marks.SentPostfix)));
         harmony.Patch(AccessTools.Method(dispatchers, "ApplyNetworkDataFromAction", [data, typeof(FsmStateAction)]),
             prefix: new HarmonyMethod(typeof(Marks), nameof(Marks.AppliedPrefix)));
+        // (0.7 sounds B) a HostOnly state's copied sends are the scene host's alone: the golem's Break Floor
+        harmony.Patch(AccessTools.Method(dispatchers, "ApplyNetworkDataFromAction", [data, typeof(FsmStateAction)]),
+            prefix: new HarmonyMethod(typeof(StateEcho), nameof(StateEcho.AppliedPrefix)));
 
         Logger.LogInfo($"BossRule loaded, {bosses.Count} bosses and {cutscenes.Count} cutscenes in the catalogs");
     }
@@ -162,6 +198,7 @@ public class BossRulePlugin : BaseUnityPlugin {
         Marks.Tick(_client?.Connected == true);
         QuestRewards.Tick();
         GreetingFollow.Tick();
+        StateEcho.Tick();
         FightFollow.Tick();
     }
 }

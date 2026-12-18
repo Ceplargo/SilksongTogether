@@ -27,6 +27,8 @@ internal class PersistentFsmData {
     /// Action to set the current integer value. Could be null if a boolean is used instead.
     /// </summary>
     public Action<int> SetCurrentInt { get; init; }
+    /// <summary>(coop, 0.7 looks) A Geo Rock's: the integer set with no hit played and nothing paid.</summary>
+    public Action<int>? SetIntUnpaid { get; init; }
     /// <summary>
     /// Function to get the current boolean value. Could be null if an integer is used instead.
     /// </summary>

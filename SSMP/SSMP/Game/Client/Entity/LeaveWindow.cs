@@ -33,4 +33,16 @@ internal static class LeaveWindow {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool MutesInactive() => true;
+
+    /// <summary>
+    /// (coop, 0.7, the game's update) Whether an entity's collider change goes out now. As the new game leaves Arborium_04
+    /// its respawned crawlers' colliders go off (what turns them off is not yet known: the crawlers carry no reset of
+    /// their own; the old game kept them on), the leaving game sent that, and the friend who stayed took one over with no
+    /// collider and gravity 1: it fell through the floor (takeover_pooled; the old game kept them on).
+    /// </summary>
+    public static bool SendsColliders() => !Leaving || !MutesColliders();
+
+    /// <summary>The switch (CoopQA skip; takeover_pooled's recorded red): false sends collider changes while leaving.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool MutesColliders() => true;
 }

@@ -45,6 +45,7 @@ internal sealed class Spectate {
     private ushort _self;
     private HashSet<ushort> _fighters = new();
     private readonly HashSet<ushort> _watchers = new();
+    private readonly DeathCount _deaths = new();
     private bool _watching;
     private bool _leftWhileWatching;
     private Vector3 _deathPosition;
@@ -64,6 +65,7 @@ internal sealed class Spectate {
         _beaten = new HashSet<string>(_flags.Where(Beaten));
         _self = packet.Self;
         _fighters = new HashSet<ushort>(packet.Fighters);
+        _deaths.Reset();
         _watchers.Clear();
         Debug.Log($"[BossRule] The fight in {packet.Scene} is on: {_fighters.Count} fighting");
     }
@@ -72,6 +74,14 @@ internal sealed class Spectate {
         if (packet.Scene != _scene) return;
 
         var kind = (OutcomeKind) packet.Kind;
+        // (0.7 hits, C14) the room's game adds the other fighters' downs to the room's death count, if it keeps one
+        // shortcut: a scene host that changes mid-fight counts from then on; fine while the room's game stays
+        if (DeathCount.Rooms.TryGetValue(packet.Scene, out var counter) && _client.IsSceneHost &&
+            _deaths.Adds(kind, packet.Players, _self) is var added and > 0) {
+            PlayerData.instance.SetInt(counter, PlayerData.instance.GetInt(counter) + added);
+            Debug.Log($"[BossRule] {counter} +{added} for the other fighters' downs in {packet.Scene}");
+        }
+
         if (kind == OutcomeKind.Watch) {
             foreach (var id in packet.Players) {
                 _watchers.Add(id);
@@ -139,7 +149,7 @@ internal sealed class Spectate {
     }
 
     /// <summary>
-    /// Prefix on <c>HeroController.Die(bool nonLethal, bool frostDeath)</c>: a fighter who goes down while a friend
+    /// Prefix on <c>HeroController.Die(bool nonLethal, DeathTypes deathType)</c>: a fighter who goes down while a friend
     /// still fights watches instead.
     /// </summary>
     public static bool DiePrefix(HeroController __instance, bool nonLethal, ref IEnumerator __result) {
@@ -209,7 +219,7 @@ internal sealed class Spectate {
         hero.transform.position = _deathPosition;
         Recover(hero);
         _bypass = true;
-        hero.StartCoroutine((IEnumerator) AccessTools.Method(typeof(HeroController), "Die").Invoke(hero, [false, false]));
+        hero.StartCoroutine((IEnumerator) AccessTools.Method(typeof(HeroController), "Die").Invoke(hero, [false, HeroController.DeathTypes.Normal]));
         Debug.Log("[BossRule] Everyone is down: a normal death");
     }
 

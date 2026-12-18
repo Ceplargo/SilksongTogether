@@ -50,6 +50,10 @@ internal class EntityProcessor {
     /// </summary>
     public bool IsSceneHostDetermined { get; init; }
 
+    /// <summary>(coop, 0.7 hits) The scene host epoch: a late entity's host stamps carry it, not 0, which every copy and
+    /// the server's snapshot dropped as older once a later host's epoch was seen (TurnOrder).</summary>
+    public uint SceneHostEpoch { get; init; }
+
     /// <summary>
     /// Whether the processing of this entity should happen under the assumption that was a late load of the
     /// game object.
@@ -75,6 +79,12 @@ internal class EntityProcessor {
     /// Whether the processing of the entity was a success.
     /// </summary>
     public bool Success => Entities.Count > 0;
+
+    /// <summary>(coop, 0.7 sounds B) The client's average round trip in seconds, 0 before one is known.</summary>
+    public static float RoundTripS => _netClient != null ? _netClient.UpdateManager.AverageRtt / 1000f : 0f;
+
+    /// <summary>(coop, 0.7 sounds A) The time between SSMP's sends now, in seconds (17 ms, 50 ms when congested).</summary>
+    public static float SendIntervalS => _netClient != null ? _netClient.UpdateManager.CurrentSendRate / 1000f : 0f;
 
     /// <summary>
     /// Initialize the entity processor with a reference to the entity dict and the net client.
@@ -230,10 +240,17 @@ internal class EntityProcessor {
         if (LateLoad && IsSceneHostDetermined) {
             if (IsSceneHost) {
                 // Since this is a late load it needs to be initialized as host if we are the scene host
-                entity.InitializeHost();
+                entity.InitializeHost(SceneHostEpoch);
             } else {
                 // (coop, 0.5 enemies B) a wave enemy held running learns its scene host, or its original runs on here
-                if (NativeStartup.LateClientKnowsHost(entity.KeepsStartupRunning)) entity.InitializeClient();
+                // (coop, 0.7 update) at the room's scene-host epoch (NativeStartup.LateClientEpoch), not 0
+                var knows = NativeStartup.LateClientKnowsHost(entity.KeepsStartupRunning);
+                var epoch = NativeStartup.LateClientEpoch(SceneHostEpoch);
+                if (knows) entity.InitializeClient(epoch);
+                if (Component.HealthManagerComponent.LogsHealth) {
+                    Logger.Debug($"(coop) late load as scene client: {gameObject.name}, initialized {knows} with " +
+                                 $"epoch {(knows ? epoch : 0)}, scene epoch {SceneHostEpoch}");
+                }
                 // Since this is a late load we need to update the 'active' state of the entity
                 entity.UpdateIsActive(true);
             }

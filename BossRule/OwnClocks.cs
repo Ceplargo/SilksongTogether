@@ -27,6 +27,9 @@ internal static class OwnClocks {
 
     // a frame that long moves this game's own clocks off the others' (a hitch; the probe's freeze was 1 s)
     private const float FreezeS = 0.25f;
+    // (0.7 sounds A) a frame this long holds back a new burst's word a frame (ClockFollow.SendNewBursts): 3 frames at
+    // 60 a second, a lava fall's 2 units at its speed
+    private const float LongFrameS = 0.05f;
     // apart: a cog more than this share of its cycle off (its cycle is about 15 s: 0.3 s), a loop more than this
     // many seconds into the same state (its states last 0.3 to 2 s)
     private const float CycleNear = 0.02f;
@@ -39,6 +42,7 @@ internal static class OwnClocks {
     private const float MaxLeadS = 0.5f;
     private const float AskAgainS = 0.5f;
     private const float AskForS = 5f;
+    private const int PongsWanted = 3;
 
     public enum Kind { None, Animator, Loop, Burst }
 
@@ -93,6 +97,8 @@ internal static class OwnClocks {
     /// more than CycleNear of its cycle off (whole cycles are the same place), or a loop more than LoopNearS off.</summary>
     public static bool Apart(Kind kind, string mineState, float mine, string theirState, float theirs) {
         if (kind == Kind.Burst) {
+            // (0.7 looks) a burst off here is not started by a word with no time left: it showed for about a frame
+            if (mineState == Off && TryBurst(theirState, out _, out var theirsLeft, out _, out _) && theirsLeft <= 0f) return false;
             if (mineState == Off || theirState == Off) return mineState != theirState;
             if (!TryBurst(mineState, out var mineHash, out var mineLeft, out var mineFlip, out _)
                 || !TryBurst(theirState, out var theirHash, out var theirLeft, out var theirFlip, out var length)) return true;
@@ -133,9 +139,24 @@ internal static class OwnClocks {
                && float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out length);
     }
 
-    /// <summary>Whether a game takes a phase word: a game that is not the scene host, or one that asked a moment ago
-    /// (a game that just came in can still count itself its room's scene host).</summary>
-    public static bool Takes(bool sceneHost, float sinceAsk) => !sceneHost || sinceAsk < AskedS;
+    /// <summary>Whether a game takes a phase word: only a game that is not the scene host (0.7 looks: one that asked a
+    /// moment ago took them too, so the first-in scene host, asking while alone, took a newcomer's own words as its clock;
+    /// a newcomer that still counts itself the scene host asks again until a pong comes).</summary>
+    public static bool Takes(bool sceneHost) => !sceneHost;
+
+    /// <summary>(0.7 looks, NOTES 2090 and 2091) Whether a newcomer has its answer: PongsWanted of the scene host's pongs
+    /// (each comes with its phases; the quickest round trip sets the clock offset). A first ask can reach the server
+    /// before the newcomer's own entry and its answer is then dropped; a first pong can come late (a resend).</summary>
+    public static bool Answered(int pongs) => pongs >= PongsWanted;
+
+    /// <summary>Whether a game's asks are over (AskForS after it came in) short of PongsWanted pongs: it is then left with
+    /// the phase words it takes, aged by its quickest pong's clock offset, or with none by its first answer's half round
+    /// trip.</summary>
+    public static bool NoAnswer(int pongs, float sinceEntry) => !Answered(pongs) && sinceEntry > AskForS;
+
+    /// <summary>(0.7 looks, NOTES 2091) Whether a pong's round trip is quicker than the one the clock offset came from (and
+    /// is a pong to an ask from this room): a slow first pong's offset is kept only until a quicker one comes.</summary>
+    public static bool Quicker(float roundTrip, float best) => roundTrip >= 0f && roundTrip < best;
 
     /// <summary>A burst's mirroring (RandomlyFlipScale flips one at random as it comes on, in each game alone): 1 when
     /// its x scale is below 0, plus 2 when its y scale is.</summary>
@@ -185,4 +206,38 @@ internal static class OwnClocks {
 
     /// <summary>Whether a frame this long moved this game's own clocks off the others'.</summary>
     public static bool Froze(float frameGap) => frameGap >= FreezeS;
+
+    /// <summary>(0.7 sounds A) Whether a frame this long leaves a burst's word, read before its Animator and off-timer
+    /// step the frame, too far behind its own fall to send (the laptop's 177 ms hitch: 2 units of lava apart).</summary>
+    public static bool LongFrame(float frameGap) => frameGap >= LongFrameS;
+}
+
+/// <summary>(0.7 looks, NOTES 2170) The newest sender stamp of each own-clock path's phase words this game received from
+/// the scene host this room: a word older than it is one the network dropped and re-sent after a newer one (own_clock's
+/// third case: a lava burst's "off" landed 0.27 s late, after its next "on", and the copy went dark for the burst). The
+/// stamps are one sender's clock: cleared at room entry and when the scene host changes, and a word more than NewClockS
+/// older is taken as another game's clock (a game that sees the scene host pass between two others gets no event).</summary>
+public sealed class NewestStamps {
+    public const float NewClockS = 1f;
+    private readonly System.Collections.Generic.Dictionary<string, float> _newest = new();
+
+    public void Clear() => _newest.Clear();
+
+    /// <summary>Whether a word stamped sentAt for path is older than the newest this game received for it (newest then
+    /// says by how much); a newer or equal one is kept as the newest. An unstamped word (NaN) is never older.</summary>
+    public bool Older(string path, float sentAt, out float newest) {
+        newest = sentAt;
+        if (float.IsNaN(sentAt)) return false;
+        if (_newest.TryGetValue(path, out var had) && sentAt < had) {
+            if (had - sentAt <= NewClockS) {
+                newest = had;
+                return true;
+            }
+
+            _newest.Clear();  // another game's clock: the scene host changed with no word of it here
+        }
+
+        _newest[path] = sentAt;
+        return false;
+    }
 }

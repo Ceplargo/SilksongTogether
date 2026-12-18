@@ -157,6 +157,39 @@ internal static class TakeoverStates {
     public static int PlayOnFrame(bool copyPlaying, int copyFrame, int frames, bool waitsOnEvents) =>
         waitsOnEvents ? 0 : copyPlaying ? System.Math.Min(copyFrame, frames - 1) : frames - 1;
 
+    /// <summary>
+    /// (0.7 sounds A, NOTES 2080) Whether a taken-over original's clip plays from a frame (PlayOnFrame) rather than as
+    /// LateUpdateAnimation plays it: a play-once clip, as before, and a loop-section clip in a state that waits on the
+    /// clip's events. The Conchflies' Driller A moves on from Air Antic1 D at Drill Antic's frame event, which comes
+    /// before the clip's loop section; taken over while its copy played in the loop, it was started at the loop's start
+    /// and stood there for good (fix-p1-31, p1-43, p2-46; probe_clip_takeover: copy and original "Drill Antic
+    /// (LoopSection, frame 16 to 20)", left at frame 16). shortcut: a looping clip (Loop) is left as it was, since no
+    /// taken-over state is known to wait on one; extend this if a room shows one.
+    /// </summary>
+    public static bool PlaysFromFrame(bool playOnce, bool loopSection, bool waitsOnEvents) =>
+        playOnce || loopSection && waitsOnEvents;
+
+    /// <summary>(0.7 sounds A, NOTES 2080) Not inlined: director_takeover+clip's twin skips it, which gives false
+    /// (a loop-section clip started at its loop's start, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool LoopSectionsFromStart() => true;
+
+    /// <summary>
+    /// (0.7 sounds A, NOTES 2146) Whether a Tk2dPlayAnimationWithEvents on a taken-over original replays its clip from
+    /// frame 0: the clip it asks for is the one the takeover started (marked), still playing. tk2d's Play does not
+    /// restart a clip already playing, so a state that waits on that clip's events would never see one before its loop:
+    /// the Conchflies' Driller A, taken over in Stomp Aim (no clip of its own) with its copy's Drill Antic started in its
+    /// loop, stood in Air Antic1 D for good (the laptop's print runs 32 and 62; probe_stomp_clip). The game alone always
+    /// enters Air Antic1 D with another clip playing (Fly, SpitToFly, ShootEmerge or Sing: probe_driller_graph).
+    /// </summary>
+    public static bool ReplaysTakenClip(string? marked, string? playing, bool isPlaying, string? asked) =>
+        marked != null && isPlaying && playing == marked && asked == marked && ReplaysTakenClips();
+
+    /// <summary>(0.7 sounds A) Not inlined: director_takeover+replay's twin skips it, which gives false (tk2d's Play
+    /// alone).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool ReplaysTakenClips() => true;
+
     /// <summary>(coop, 0.4) Not inlined: takeover_rooms' twin skips it, which gives false (PlayOnFrame not used).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool PlaysOnFromCopy() => true;
@@ -179,4 +212,43 @@ internal static class TakeoverStates {
     /// <summary>(coop, 0.4) Not inlined: takeover_child's twin skips it, which gives false (Drawn not used).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool DrawsAsCopy() => true;
+
+    /// <summary>
+    /// (coop, 0.7 sounds B, NOTES 2153) The original's children (their paths under it, each active or not) as its copy
+    /// has them at the takeover: for each, the copy's same-path child's active state when it differs, else null (no such
+    /// child on the copy, or already alike). The copy follows the scene host's children, and the hidden original's were
+    /// left as the room's start or its own init states set them: the corrected takeover pass (TC1, 19 boss rows) read 10
+    /// children stale against the lead with the copy alike, among them Moss Mother's Terrain Block off and her Cocoon on,
+    /// and Moorwing's idle hurt box off. Paired by path as DamagePairs pairs hurt boxes.
+    /// </summary>
+    public static bool?[] ChildrenFromCopy(string[] original, bool[] originalActive, string[] copy, bool[] copyActive) =>
+        Set(DamagePairs.Align(original, copy), originalActive, copyActive);
+
+    private static bool?[] Set(int[] pairs, bool[] originalActive, bool[] copyActive) {
+        var to = new bool?[pairs.Length];
+        for (var i = 0; i < pairs.Length; i++) {
+            if (pairs[i] >= 0 && copyActive[pairs[i]] != originalActive[i]) to[i] = copyActive[pairs[i]];
+        }
+
+        return to;
+    }
+
+    /// <summary>(coop, 0.7 sounds B) Not inlined: takeover_children's twin skips it, which gives false (the original's
+    /// children left as they were, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool TakesCopysChildren() => true;
+
+    /// <summary>
+    /// (coop, 0.7 sounds B, the project on Hits' hold) What a copy's child counts as at the takeover: a box whose
+    /// shown state is held apart from the scene host's last (SwitchOnWait's wait for a replay keeps a switched-on box
+    /// off up to HoldS; ShortBox keeps a short box on past its off for a physics step) counts as the scene host's state,
+    /// as the hold's own fallback would apply it. Taken as shown, the original's box stayed off for the rest of an
+    /// attack whose switch-on came in an earlier state: MakeHost re-enters only the current state, and drops the wait.
+    /// </summary>
+    public static bool CopyShows(bool active, bool? leadsHeld) =>
+        leadsHeld is { } lead && TakesHeldBoxesAsLeads() ? lead : active;
+
+    /// <summary>(coop, 0.7 sounds B) Not inlined: a twin skips it, which gives false (a held box taken as shown).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool TakesHeldBoxesAsLeads() => true;
 }

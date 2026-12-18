@@ -259,12 +259,20 @@ internal static partial class EntityFsmActions {
                // (coop) a possessed enemy's silk, linked to its enemy (SetEnemy) and played (PlayPossess) in every game:
                // uncopied, the copy's silk had no enemy and recycled itself at once (SilkPossession.Update), so the
                // friend's game showed no strands and played no possess sound (the Pilgrims, NOTES 368)
-               action.behaviour.Value == nameof(SilkPossession);
+               action.behaviour.Value == nameof(SilkPossession) ||
+               // (coop, 0.7 Sounds A, known-differences row 60) the Father of the Flame's flame wave: each fireball's
+               // Fire plays its shot; sent so the copy plays it (PlayWispShot)
+               ShootsWisp(action) && CopiesWispShot();
     }
 
     /// <summary>Applies network data to the FSM action.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, CallMethodProper action) {
         if (action.behaviour.Value == null) {
+            return;
+        }
+
+        if (ShootsWisp(action)) {
+            PlayWispShot(action);
             return;
         }
 
@@ -316,6 +324,30 @@ internal static partial class EntityFsmActions {
         }
 
         action.storeResult.SetValue(obj);
+    }
+
+    /// <summary>The flame wave's WispFireballLight.Fire (the Father of the Flame's Spawn Fireball state).</summary>
+    private static bool ShootsWisp(CallMethodProper action) =>
+        action.behaviour.Value == nameof(WispFireballLight) && action.methodName.Value == nameof(WispFireballLight.Fire);
+
+    /// <summary>(coop, 0.7) Whether the scene host sends a fireball's Fire. Not inlined: its twin skips it (false).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool CopiesWispShot() => true;
+
+    private static readonly System.Reflection.FieldInfo? WispShootAudio = typeof(WispFireballLight).GetField(
+        "shootAudio", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+    /// <summary>
+    /// (coop, 0.7) A copy's fireball fired by the scene host's: only its shot sound, at the copy's fireball. Fire itself
+    /// is not run: ThrownComponent already moves, shows and ends the copy's fireball as the host's, and Fire would start
+    /// the copy's own fuse and collider.
+    /// </summary>
+    private static void PlayWispShot(CallMethodProper action) {
+        var target = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
+        var light = target != null ? target.GetComponent<WispFireballLight>() : null;
+        if (light != null && WispShootAudio?.GetValue(light) is AudioEvent audio) {
+            audio.SpawnAndPlayOneShot(light.transform.position);
+        }
     }
 
     /// <summary>

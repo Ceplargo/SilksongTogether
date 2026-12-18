@@ -11,9 +11,14 @@ namespace SSMP.Game.Client.Entity.Component;
 /// setup, so its health is the start of both. Unity-free, so it is tested without the game.
 /// </summary>
 internal static class SetupHealth {
-    /// <summary>The component's last health after the game's setup moved its health from before to after.</summary>
-    public static int Start(int lastHp, int before, int after) =>
-        after != before && TakesSetupHealth() ? after : lastHp;
+    /// <summary>
+    /// The component's last health after the game's setup moved its health from before to after. Only the active side's
+    /// (the copy of a controlled entity, else the original) is the component's: Bone_18's hidden originals are set up
+    /// about 70 ms before their copies (20 to 80), and taken as the copies' last health that read as a drop of
+    /// the copies from 80 to 20, which was sent, and (0.7 sounds A, <see cref="TakeoverHealth"/>) lowered the originals.
+    /// </summary>
+    public static int Start(int lastHp, int before, int after, bool active) =>
+        after != before && active && TakesSetupHealth() ? after : lastHp;
 
     /// <summary>
     /// (coop, 0.6 enemies A, 6c A) Whether a game puts its own threaded setup's change back: an entity that already holds

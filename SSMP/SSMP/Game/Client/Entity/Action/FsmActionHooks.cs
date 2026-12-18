@@ -95,6 +95,8 @@ internal static class FsmActionHooks {
     /// <param name="orig">The original method.</param>
     /// <param name="self">The instance on which it was called.</param>
     private static void OnActionEntered(Action<FsmStateAction> orig, FsmStateAction self) {
+        // (coop, 0.7 hits) whether a switch-on's object was on before it ran (SwitchSkip: the scene host's came on fresh or found it on)
+        if (self is HutongGames.PlayMaker.Actions.ActivateGameObject activation) EntityFsmActions.NoteWasOn(activation);
         orig(self);
         
         if (!TypeEvents.TryGetValue(self.GetType(), out var fsmActionHook)) {
@@ -120,6 +122,16 @@ internal static class FsmActionHooks {
         }
 
         orig(self);
+    }
+
+    /// <summary>
+    /// (coop, 0.7 sounds A) An action's callbacks outside its OnEnter: a FaceObject's turn, which can come in its
+    /// OnUpdate (EntityFsmActions.Turns). Nothing for a type no entity registered.
+    /// </summary>
+    public static void Tell(FsmStateAction action) {
+        if (TypeEvents.TryGetValue(action.GetType(), out var fsmActionHook)) {
+            fsmActionHook.InvokeEvent(action);
+        }
     }
 
     /// <summary>

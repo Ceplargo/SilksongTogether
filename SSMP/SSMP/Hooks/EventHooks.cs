@@ -619,14 +619,15 @@ public static class EventHooks {
     }
 
     private static IEnumerator OnHeroControllerDie(
-        Func<HeroController, bool, bool, IEnumerator> orig,
+        Func<HeroController, bool, HeroController.DeathTypes, IEnumerator> orig,
         HeroController self,
         bool nonLethal,
-        bool frostDeath
+        HeroController.DeathTypes deathType
     ) {
-        HeroControllerDie?.Invoke(nonLethal, frostDeath);
+        // (coop, 0.7 update) the game's 1.1 build passes a death type (Normal, Frost, Salt) where it passed frostDeath
+        HeroControllerDie?.Invoke(nonLethal, deathType == HeroController.DeathTypes.Frost);
 
-        return orig(self, nonLethal, frostDeath);
+        return orig(self, nonLethal, deathType);
     }
 
     private static void OnUseLavaBell(Action<HeroController> orig, HeroController self) {

@@ -813,5 +813,9 @@ internal enum AnimationClip {
     // (coop) a hero's dirt fall from a dusty platform, sent by its game with the platform's place (DustLand)
     DustLand,
     // (coop) a hero's nail spark on a wall, sent by its game with the spark's place and turn (NailWallSpark)
-    NailWallSpark
+    NailWallSpark,
+    // (coop, 0.7) a caught hero's thread sphere, sent by its game with the sphere's kind (CatchSphere)
+    CatchSphere,
+    // (coop, 0.7) a hero held inside a boss's attack, sent by its game with the attack's name (HeroHeld)
+    HeroHeld
 }

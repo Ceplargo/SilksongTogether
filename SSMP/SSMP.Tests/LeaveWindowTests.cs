@@ -32,6 +32,18 @@ public class LeaveWindowTests {
         Assert.Equal(2f, LeaveWindow.End(12f));
     }
 
+    // (0.7, the game's update) as the new game leaves Arborium_04 its crawlers' colliders go off (by what, not yet
+    // known; the old game kept them on): the leaving host sent Arborium_04's crawlers "collider off", and the
+    // friend took one over with no collider and gravity 1, so it fell through the floor (takeover_pooled, 2 of 2)
+    [Fact]
+    public void Collider_changes_stay_home_from_the_unload_until_the_scene_change() {
+        Assert.True(LeaveWindow.SendsColliders());
+        LeaveWindow.Begin(10f);
+        Assert.False(LeaveWindow.SendsColliders());
+        LeaveWindow.End(10.4f);
+        Assert.True(LeaveWindow.SendsColliders());
+    }
+
     // a scene change with no leave before it (the first load): nothing to time
     [Fact]
     public void An_end_with_no_begin_times_nothing() {

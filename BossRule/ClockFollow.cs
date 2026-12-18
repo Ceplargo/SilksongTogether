@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using HutongGames.PlayMaker;
 using UnityEngine;
@@ -43,9 +44,19 @@ internal static class ClockFollow {
     private static float _offset;
     private static float _offsetRoundTrip = float.PositiveInfinity;
     private static bool _answered;
+    // (0.7 looks) the scene host's pongs this room, and the phase words taken before the first (own_clock's forced leg
+    // reads both); the fallback said once (NoAnswer)
+    private static int _pongs;
+    private static int _takenBeforePong;
+    // (0.7 looks, NOTES 2170) the newest sender stamp of each path's words, and the words older than it (own_clock's
+    // stale_off leg reads the count)
+    private static readonly NewestStamps Stamps = new();
+    private static int _stale;
+    private static bool _saidNoAnswer;
     private static bool _tellNext;
     private static float _tellAgainAt = float.PositiveInfinity;
     private static readonly Dictionary<string, int> OnSince = new();  // a burst on, and the frame it was first seen on
+    private static readonly HashSet<string> Deferred = new();  // (0.7 sounds A) a burst's word held back a long frame
 
     /// <summary>Every frame: this room's own-clock hazards, and whether this game's clock just jumped.</summary>
     public static void Tick() {
@@ -58,7 +69,13 @@ internal static class ClockFollow {
             Loops.Clear();
             Bursts.Clear();
             OnSince.Clear();
+            Deferred.Clear();
             _answered = false;
+            _pongs = 0;
+            _takenBeforePong = 0;
+            Stamps.Clear();
+            _stale = 0;
+            _saidNoAnswer = false;
             _tellNext = false;
             _tellAgainAt = float.PositiveInfinity;
             _offsetRoundTrip = float.PositiveInfinity;  // another room can have another scene host
@@ -76,6 +93,14 @@ internal static class ClockFollow {
 
         if (Cogs.Count + Loops.Count + Bursts.Count > 0
             && OwnClocks.AsksAgain(_answered, Time.unscaledTime - _sceneAt, Time.unscaledTime - _askedAt)) Ask(scene);
+
+        if (!_saidNoAnswer && Cogs.Count + Loops.Count + Bursts.Count > 0 && SceneHost?.Invoke() == false
+            && OwnClocks.NoAnswer(_pongs, Time.unscaledTime - _sceneAt)) {
+            _saidNoAnswer = true;
+            var aged = _offsetRoundTrip < float.PositiveInfinity ? $"by its clock offset ({_offsetRoundTrip:0.000} s round trip)" : $"by {_lead:0.000} s";
+            Debug.Log($"[BossRule] (coop) Own clocks: {_pongs} of 3 answers from the scene host in its asks; its words are taken "
+                      + $"as they come, aged {aged}, and a loop not answered waits for its next tell ({scene})");
+        }
 
         if (Bursts.Count > 0 && SceneHost?.Invoke() == true) SendNewBursts(scene);
 
@@ -143,17 +168,23 @@ internal static class ClockFollow {
 
     /// <summary>The scene host's game: each burst that came on, with its own random flip, sent the frame after it was
     /// first seen on (by then its Animator and its off-timer have both stepped; on the frame it comes on, its Animator
-    /// can still read its last fall's time).</summary>
+    /// can still read its last fall's time). (0.7 sounds A) Not on a long frame (OwnClocks.LongFrame): read in its
+    /// Update, before the Animator and off-timer step it, the word is a whole frame behind its own fall, under the
+    /// freeze's re-tell (the laptop's update plan2: a 177 ms hitch, Dock_16's lava 1.8 to 2.0 units apart for over
+    /// 0.2 s); sent the next frame instead, held back once.</summary>
     private static void SendNewBursts(string scene) {
         foreach (var (path, (animator, off)) in Bursts) {
             if (animator == null || off == null) continue;
             if (!animator.isActiveAndEnabled) {
                 OnSince.Remove(path);
+                Deferred.Remove(path);
                 continue;
             }
 
             if (!OnSince.TryGetValue(path, out var since)) OnSince[path] = Time.frameCount;
             else if (since >= 0 && Time.frameCount > since) {
+                if (DefersLongFrame() && OwnClocks.LongFrame(Time.unscaledDeltaTime) && Deferred.Add(path)) continue;
+                Deferred.Remove(path);
                 OnSince[path] = -1;  // sent
                 Say(scene, BurstWord(path, animator, off));
             }
@@ -183,16 +214,30 @@ internal static class ClockFollow {
         if (word.StartsWith(OwnClocks.Pong)) {
             if (!host && !float.IsNaN(sentAt) && float.TryParse(word.Substring(OwnClocks.Pong.Length), System.Globalization.NumberStyles.Float,
                                                               System.Globalization.CultureInfo.InvariantCulture, out var askedAt)
-                && Time.unscaledTime - askedAt is var roundTrip and >= 0f && roundTrip < _offsetRoundTrip) {
-                _offsetRoundTrip = roundTrip;
-                _offset = OwnClocks.Offset(askedAt, Time.unscaledTime, sentAt);
+                && Time.unscaledTime - askedAt is var roundTrip and >= 0f) {
+                _pongs++;  // only a follower's (not host): a scene host takes no pongs and no phases
+                if (PongAnswers() && OwnClocks.Answered(_pongs)) _answered = true;
+                if (OwnClocks.Quicker(roundTrip, _offsetRoundTrip)) {
+                    _offsetRoundTrip = roundTrip;
+                    _offset = OwnClocks.Offset(askedAt, Time.unscaledTime, sentAt);
+                }
             }
 
             return;
         }
 
-        if (!OwnClocks.Takes(host, Time.unscaledTime - _askedAt) || !OwnClocks.TryParse(word, out var path, out var state, out var value)) return;
-        _answered = true;
+        if (!OwnClocks.Takes(host) || !OwnClocks.TryParse(word, out var path, out var state, out var value)) return;
+        if (Stamps.Older(path, sentAt, out var newest)) {
+            _stale++;
+            if (DropsStale()) {
+                Debug.Log($"[BossRule] Own clock word dropped: {path} stamped {sentAt:0.000}, the newest {newest:0.000}, "
+                          + $"{newest - sentAt:0.000} s older ({scene})");
+                return;
+            }
+        }
+
+        if (!PongAnswers()) _answered = true;  // the twin's rule: any phase word, as before 0.7
+        if (_pongs == 0) _takenBeforePong++;
         if (_leadFor != _askedAt && Time.unscaledTime - _askedAt < 2f) {
             _leadFor = _askedAt;  // the first answer to this ask: its round trip
             _lead = OwnClocks.Lead(Time.unscaledTime - _askedAt);
@@ -224,6 +269,24 @@ internal static class ClockFollow {
         Debug.Log($"[BossRule] Own clock taken: {path} {state} at {value:0.00} s ({scene})");
     }
 
+    /// <summary>(0.7 looks) Whether only the scene host's pongs count as this game's answer; own_clock+answer's twin
+    /// switches it off (any phase word taken counts, as before 0.7).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    public static bool PongAnswers() => true;
+
+    /// <summary>(0.7 looks, NOTES 2170) Whether a phase word older than the newest received for its path is dropped;
+    /// own_clock+stale's twin switches it off (taken as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    public static bool DropsStale() => true;
+
+    /// <summary>(0.7 sounds A) Whether a new burst's word waits out a long frame (SendNewBursts); own_clock+long's
+    /// twin switches it off (sent on the long frame, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    public static bool DefersLongFrame() => true;
+
+    /// <summary>The scene host changed: the stamps so far were another game's clock.</summary>
+    public static void HostChanged() => Stamps.Clear();
+
     /// <summary>A burst to the scene host's: on or off, and when on its Animator's place and its off-timer.</summary>
     private static void TakeBurst(string path, Animator animator, DeactivateAfterDelay off, string state, float value, float lead, string scene) {
         var on = animator.isActiveAndEnabled;
@@ -239,13 +302,15 @@ internal static class ClockFollow {
         }
 
         if (!OwnClocks.TryBurst(state, out var hash, out var left, out var flip, out var length)) return;
+        // (0.7 looks, print only) its own fall before the take: one take in about 850 landed 0.135 s behind (NOTES 1948)
+        var before = on ? $"its own {mineAt:0.000} with {OffTimer(off):0.00} s left{(animator.IsInTransition(0) ? ", in a transition" : "")}" : "its own off";
         if (!on) animator.gameObject.SetActive(true);  // its OnEnable sets the off-timer to its whole time
         var scale = animator.transform.localScale;
         animator.transform.localScale = new Vector3(Mathf.Abs(scale.x) * ((flip & 1) != 0 ? -1f : 1f),
                                                     Mathf.Abs(scale.y) * ((flip & 2) != 0 ? -1f : 1f), scale.z);
         animator.Play(hash, 0, value);
         Traverse.Create(off).Field("timer").SetValue(left);
-        Debug.Log($"[BossRule] Own clock taken: {path} on, {sent:0.000} of its fall as sent, {left:0.00} s left, flip {flip}, lead {lead:0.000} s ({scene})");
+        Debug.Log($"[BossRule] Own clock taken: {path} on, {sent:0.000} of its fall as sent, {left:0.00} s left, flip {flip}, lead {lead:0.000} s; {before} ({scene})");
     }
 
     private static float OffTimer(DeactivateAfterDelay off) => Traverse.Create(off).Field("timer").GetValue<float>();

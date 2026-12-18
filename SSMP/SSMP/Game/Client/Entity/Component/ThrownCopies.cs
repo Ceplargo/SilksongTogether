@@ -53,4 +53,18 @@ internal static class ThrownCopies {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool SkipsCopiedReplays() => true;
+
+    /// <summary>
+    /// (0.7 looks) The turn a late copy (ThrownComponent.CopiesLate) takes about x and y: the scene host's, which its
+    /// first update carries (FollowsTurn then keeps them and follows z). The Last Judge's Flame Wave spawns turned 180
+    /// about y on one side (its root (0, 180, 180) in her game); a late copy came from the pool at (0, 0, 180), faced the
+    /// other way, and its boxes lay mirrored round it (Dmg 1 1.7 behind its body, not 1.7 ahead: 3.4 units from the
+    /// host's; NOTES 2706).
+    /// </summary>
+    internal static (float X, float Y) LateTurn(float hostX, float hostY, float ownX, float ownY) =>
+        TakesHostTurn() ? (hostX, hostY) : (ownX, ownY);
+
+    /// <summary>(0.7 looks) Not inlined: the late-copy turn's twin skips it, which gives false (the pool's turn).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool TakesHostTurn() => true;
 }

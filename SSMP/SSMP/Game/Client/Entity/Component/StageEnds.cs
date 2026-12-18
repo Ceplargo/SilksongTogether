@@ -44,6 +44,19 @@ internal static class StageEnds {
         return !float.IsNaN(endedAt) && now - endedAt < grace && LeavesEndedOff();
     }
 
+    /// <summary>
+    /// (coop, 0.7 looks, NOTES 2789) When the end waited on began, after a frame's look: now while the copy's catch has the
+    /// object put away (ThrownCopies.EndsOnCatch), so it stays off for the grace past the catch's clip too. The clip runs
+    /// 0.17 s; with the datagram of the host's word that her censer is gone lost, its resend came after the clip's end,
+    /// and the Last Judge's censer showed again in between.
+    /// </summary>
+    public static float AfterCatch(bool caught, float endedAt, float now) =>
+        caught && KeepsCaught() ? now : endedAt;
+
+    /// <summary>Not inlined: censer_catch+late skips it, which gives false: the catch is forgotten with its clip.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool KeepsCaught() => true;
+
     /// <summary>The switch the twin skips (a skipped bool method returns false): the follow switches such an object on
     /// again at once, as before.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

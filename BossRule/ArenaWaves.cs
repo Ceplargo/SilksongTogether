@@ -38,6 +38,25 @@ internal static class ArenaWaves {
     /// <summary>The wave children's FSMs given their BATTLE START again since the takeover.</summary>
     private static readonly HashSet<PlayMakerFSM> WokenAgain = new();
 
+    /// <summary>An arena's waves' children as it woke with its room, before any wave ran (ArenaLeft).</summary>
+    private class Noted {
+        public BattleScene Battle = null!;
+        public string Path = "";
+        public Transform[][] Children = null!;
+        public HealthManager?[][] Health = null!;
+        public string[][] Names = null!;
+        /// <summary>The list last sent, as a hash: 0 is none.</summary>
+        public int Sent;
+    }
+
+    private static readonly List<Noted> Notes = [];
+
+    /// <summary>Each arena's children that left its waves unfought in the scene host's game (a following game).</summary>
+    private static readonly Dictionary<string, List<ArenaLeft.Entry>> HostLeft = new();
+
+    /// <summary>The children the runner's list took out of their waves at this game's takeover (WakeLost).</summary>
+    private static readonly List<(BattleWave Wave, Transform Child)> LetOut = [];
+
     /// <summary>Until when the takeover's wave children are looked at (WakeLost).</summary>
     private static float _wakeUntil = -1f;
 
@@ -54,6 +73,17 @@ internal static class ArenaWaves {
     /// </summary>
     public static void StartBattlePrefix(BattleScene __instance, bool __runOriginal) {
         if (__runOriginal) SendWave(__instance, 0);
+    }
+
+    /// <summary>Prefix on <c>BattleScene.Awake</c>: notes its waves' children, the same in every game: the room's own.</summary>
+    public static void AwakePrefix(BattleScene __instance) {
+        Notes.RemoveAll(n => n.Battle == null || n.Battle == __instance);
+        var children = __instance.waves.Select(w => w == null ? [] : w.transform.Cast<Transform>().ToArray()).ToArray();
+        Notes.Add(new Noted {
+            Battle = __instance, Path = PathOf(__instance.transform), Children = children,
+            Health = children.Select(w => w.Select(c => c.GetComponent<HealthManager>()).ToArray()).ToArray(),
+            Names = children.Select(w => w.Select(c => c.name.Replace('|', '/')).ToArray()).ToArray()
+        });
     }
 
     /// <summary>Prefix on <c>BattleScene.StartWave</c>: the scene host's game sends each wave as it starts.</summary>
@@ -81,6 +111,49 @@ internal static class ArenaWaves {
         _nextLook = 0f;
     }
 
+    /// <summary>The scene host's list of the children that left its arena's waves unfought: kept for this game's takeover.</summary>
+    public static void ReceivedLeft(string room, string text) {
+        if (ArenaLeft.Parse(text) is not var (path, left)) return;
+        NewRoom(room);
+        HostLeft[path] = left;
+    }
+
+    /// <summary>
+    /// The scene host's game: each running arena's children that left its started waves unfought, sent as the list changes
+    /// and with each second's wave (a player who comes into the room later). Started: here or, after a takeover, in the
+    /// game that ran the room before.
+    /// </summary>
+    private static void SendLeft(string room, bool due) {
+        foreach (var n in Notes) {
+            if (n.Battle == null || !n.Battle.isActiveAndEnabled || !StartGate.BattleStarted(n.Battle) ||
+                StartGate.BattleCompleted(n.Battle)) continue;
+            var last = Math.Max(n.Battle.currentWave, HostWave.TryGetValue(n.Path, out var w) ? w : 0);
+            var left = new List<ArenaLeft.Entry>();
+            var sum = 0;
+            for (var wave = 0; wave <= last && wave < n.Children.Length; wave++) {
+                if (n.Battle.waves[wave] == null) continue;
+                var parent = n.Battle.waves[wave].transform;
+                for (var at = 0; at < n.Children[wave].Length; at++) {
+                    var child = n.Children[wave][at];
+                    // a destroyed child's HealthManager still holds its last hp: a killed one is told from one that left
+                    var hm = n.Health[wave][at];
+                    if (!ArenaLeft.Is(child != null && child.parent == parent, hm is null ? null : hm.hp)) continue;
+                    left.Add(new ArenaLeft.Entry(wave, n.Children[wave].Length, at, n.Names[wave][at]));
+                    sum = sum * 31 + wave * 1000 + at + 1;
+                }
+            }
+
+            if (sum == n.Sent && !(due && left.Count > 0)) continue;
+            if (sum != n.Sent) {
+                Debug.Log($"[BossRule] Left their waves unfought in the arena {n.Path}: " +
+                          $"({string.Join(", ", left.Select(e => $"wave {e.Wave} {e.Name}"))})");
+            }
+
+            n.Sent = sum;
+            Send(room, ArenaLeft.Prefix + ArenaLeft.Message(n.Path, left));
+        }
+    }
+
     /// <summary>
     /// Once per frame: the scene host's game sends its running arenas' waves every second; a following game's arenas take
     /// their steps every 0.2 s.
@@ -94,6 +167,7 @@ internal static class ArenaWaves {
         var sceneHost = ArenaWins.SceneHost?.Invoke() == true;
         if (!catalog && ArenaWave.TakesOver(_followed, sceneHost)) {  // a catalog room's takeover stays StartGate's
             _followed = false;
+            LetOut.Clear();
             ClearGone();
             _wakeUntil = Time.unscaledTime + WakeS;
             WokenAgain.Clear();
@@ -103,6 +177,7 @@ internal static class ArenaWaves {
 
         if (sceneHost && Time.unscaledTime < _wakeUntil) WakeLost();
 
+        if (sceneHost && !catalog) SendLeft(room, Time.unscaledTime >= _nextSend);
         if (sceneHost && Time.unscaledTime >= _nextSend) {
             _nextSend = Time.unscaledTime + 1f;
             foreach (var battle in Object.FindObjectsByType<BattleScene>(FindObjectsSortMode.None)) {
@@ -160,7 +235,8 @@ internal static class ArenaWaves {
     /// of their waves, and an arena counts its waves' children to end a wave (BattleScene.DoCheckEnemiesNew). So with the
     /// runner gone mid-wave, the wave never ended and its players stayed shut in (the old build too, held to wave 1: 3 of
     /// 3, b-w1-old-*-p4.log). Each such original leaves its wave, as a death in the game destroys the enemy, and each
-    /// running arena counts again.
+    /// running arena counts again. (0.7, NOTES 2609) So does each the runner told had left its wave unfought (ArenaLeft):
+    /// only its parent goes, so one let out alive fights on.
     /// </summary>
     private static void ClearGone() {
         if (!ClearsGone()) return;
@@ -176,11 +252,37 @@ internal static class ArenaWaves {
                 }
             }
 
+            var kills = string.Join(", ", gone);
+            var told = TakeLeft(battle, gone);
             Debug.Log($"[BossRule] Took over the arena {PathOf(battle.transform)} at wave {battle.currentWave}: the runner's " +
-                      $"kills out of its waves ({string.Join(", ", gone)})");
+                      $"kills out of its waves ({kills}); left unfought there, out of them too ({told})");
             if (gone.Count > 0) battle.CheckEnemies();
         }
     }
+
+    /// <summary>The runner's list's originals out of their waves here, added to gone; returns them for the log.</summary>
+    private static string TakeLeft(BattleScene battle, List<string> gone) {
+        var note = Notes.FirstOrDefault(n => n.Battle == battle);
+        if (!TakesLeft() || note == null || !HostLeft.TryGetValue(note.Path, out var left)) return "";
+        var (take, differ) = ArenaLeft.Takes(note.Names, left);
+        var told = new List<string>();
+        foreach (var e in take) {
+            var child = note.Children[e.Wave][e.At];
+            if (child == null || battle.waves[e.Wave] == null || child.parent != battle.waves[e.Wave].transform) continue;
+            child.SetParent(null, true);
+            LetOut.Add((battle.waves[e.Wave], child));
+            told.Add($"wave {e.Wave} {e.Name}");
+        }
+
+        gone.AddRange(told);
+        told.AddRange(differ.Select(w => $"wave {w} left whole: {note.Names.ElementAtOrDefault(w)?.Length ?? 0} noted here, " +
+                                         $"{left.First(e => e.Wave == w).Count} there"));
+        return string.Join(", ", told);
+    }
+
+    /// <summary>arena_takeover+left's switch: off, a child that left unfought in the runner's game stays in its wave here.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool TakesLeft() => true;
 
     /// <summary>
     /// Postfix on <c>BattleWave.WaveStarted</c>: a wave started while this game follows the room is kept (WakeLost). Its
@@ -215,7 +317,9 @@ internal static class ArenaWaves {
         if (!WakesLostStarts()) return;
         foreach (var wave in StartedFollowing) {
             if (wave == null) continue;
-            foreach (Transform child in wave.transform) {
+            // (0.7) and one let out of it by the runner's list but still there: Ant_05b's scout, its leave not yet over
+            var letOut = LetOut.Where(l => l.Wave == wave && l.Child != null && l.Child.gameObject.activeInHierarchy).Select(l => l.Child);
+            foreach (var child in wave.transform.Cast<Transform>().Concat(letOut).ToList()) {
                 foreach (var fsm in child.GetComponents<PlayMakerFSM>()) {
                     var events = fsm.Fsm.ActiveState?.Transitions.Select(t => t.EventName) ?? Enumerable.Empty<string>();
                     if (WokenAgain.Contains(fsm) || !ArenaWave.WakesAgain(true, events)) continue;
@@ -229,6 +333,27 @@ internal static class ArenaWaves {
         }
     }
 
+    /// <summary>
+    /// (0.7 looks, the Slab Key) Before the scene host's win ends this following game's arena (ArenaWins.EndHere): each
+    /// wave the host's reached that this one has not started yet starts first (ArenaWave.AtEnd), as the host's did. The
+    /// win and a last wave that ends at once arrive together, and the win's step came first.
+    /// </summary>
+    public static void CatchUp(BattleScene battle) {
+        if (!CatchesUp() || !Following(battle)) return;
+        var path = PathOf(battle.transform);
+        var started = StartGate.BattleStarted(battle);
+        var kicked = Math.Max(Kicked.TryGetValue(path, out var k) ? k : -1, started ? battle.currentWave : -1);
+        var behind = ArenaWave.AtEnd(started, kicked, HostWave[path]);
+        foreach (var wave in behind) battle.StartCoroutine((IEnumerator) StartWave.Invoke(battle, [wave]));
+        if (behind.Length == 0) return;
+        Kicked[path] = behind[^1];
+        Debug.Log($"[BossRule] The arena {path} starts the host's waves {string.Join(", ", behind)} before its win here");
+    }
+
+    /// <summary>The switch slab_key's twin turns off (a skipped bool method returns false): the win ends it first.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool CatchesUp() => true;
+
     private static bool Following(BattleScene battle) {
         var room = GameManager.SilentInstance?.sceneName;
         return room != null && ArenaWins.NotSceneHost?.Invoke() == true && ArenaWins.CatalogRoom != null &&
@@ -240,11 +365,15 @@ internal static class ArenaWaves {
         var room = GameManager.SilentInstance?.sceneName;
         if (room == null || ArenaWins.SceneHost?.Invoke() != true || ArenaWins.CatalogRoom == null ||
             !ArenaWave.Followed(ArenaWins.CatalogRoom?.Invoke(room) != false, FollowsCatalog())) return;
+        Send(room, Prefix + ArenaWave.Message(PathOf(battle.transform), wave));
+    }
+
+    private static void Send(string room, string state) {
         try {
-            ArenaWins.Send?.Invoke(room, Prefix + ArenaWave.Message(PathOf(battle.transform), wave));
+            ArenaWins.Send?.Invoke(room, state);
         } catch (InvalidOperationException e) {
             // SSMP's connection closed before its disconnect reached this frame (as ArenaWins)
-            Debug.Log($"[BossRule] An arena's wave was not sent: {e.Message}");
+            Debug.Log($"[BossRule] An arena's state was not sent: {e.Message}");
         }
     }
 
@@ -253,8 +382,10 @@ internal static class ArenaWaves {
         _room = room;
         _followed = false;
         HostWave.Clear();
+        HostLeft.Clear();
         Kicked.Clear();
         StartedFollowing.Clear();
+        LetOut.Clear();
         WokenAgain.Clear();
         _wakeUntil = -1f;
     }

@@ -171,7 +171,8 @@
       "Tut_03",
       "Bonetown",
       "Bone_East_14b",
-      "Greymoor_06"
+      "Greymoor_06",
+      "Cradle_Destroyed_Challenge_01"
     ],
     "object": "Mr Mushroom NPC",
     "fsm": "Control",
@@ -182,8 +183,8 @@
       "MushroomQuestFound3"
     ],
     "how": "interact",
-    "note": "Each find of the Mr Mushroom quest (begun at Aqueduct_05's tablet): a talk, then he flies off in a rocket with the hero's control taken. Not out without the quest (his Check: CANCEL, Not Here); hidden till a hero plays the Needolin by him (Hidden: CheckHeroPerformanceRegion with the hero's own Needolin range, which the tests' IsPerforming does not give); his rocket (Rocket Start) only at the quest's last find (TYPE FINAL), not in Tut_03 (MRMUSH_LOC1). No test copy starts him (0.3.23 world Task 17).",
-    "follow": false
+    "note": "Each find of the Mr Mushroom quest (begun at Aqueduct_05's tablet): a talk, then he flies off in a rocket with the hero's control taken. Not out without the quest (his Check: CANCEL, Not Here); hidden till a hero plays the Needolin by him (Hidden: CheckHeroPerformanceRegion with the hero's own Needolin range, which the tests' IsPerforming does not give); his rocket (Rocket Start) only at the quest's last find (TYPE FINAL), not in Tut_03 (MRMUSH_LOC1). No test copy starts him (0.3.23 world Task 17). (0.7 sounds A, E1) His last find is Cradle_Destroyed_Challenge_01's: each game's Mr Mushroom hears the other players' Needolin (BossRule's NeedolinHeard), so he comes out on every screen, and his rocket is followed from the talker's game, each game keeping its own hero (keeps_hero); the other game's End Quest marks the quest done again, which its save already holds.",
+    "keeps_hero": true
   },
   {
     "name": "lace_intro",

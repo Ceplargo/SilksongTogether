@@ -110,6 +110,17 @@ public class DamagePairsTests {
     }
 
     [Fact]
+    public void A_replayed_delayed_switch_of_a_box_the_damage_words_switch_is_left_out() {
+        // Lace's Combo Slash 1 in the friend's game: on by the words, off by the replay's own wait one frame later
+        Assert.True(DamagePairs.SkipsDelayedSwitch(true));
+    }
+
+    [Fact]
+    public void A_replayed_delayed_switch_of_any_other_object_still_runs() {
+        Assert.False(DamagePairs.SkipsDelayedSwitch(false));
+    }
+
+    [Fact]
     public void A_copys_sound_sources_pair_by_path_and_one_with_no_partner_stays_silent() {
         // 0.3.20's Dock Worker: his copy holds one more AudioSource than the original, so SSMP made no loop follow and
         // his footsteps were silent on the friend's screen; with fewer on the copy, each paired source still follows

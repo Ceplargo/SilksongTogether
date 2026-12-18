@@ -21,8 +21,22 @@ internal static partial class EntityFsmActions {
 
     ///<summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, AudioPlay action) {
+        if (action.oneShotClip.Value == null) SentLoopPlay(action.Fsm, action.gameObject);
         return true;
     }
+
+    /// <summary>(coop, 0.7) The loop an action played at once on its target is replayed with it: not again by the loop
+    /// follow's restart count (LoopStarts.SentPlay). Returns whether it was such a Play.</summary>
+    private static bool SentLoopPlay(HutongGames.PlayMaker.Fsm fsm, FsmOwnerDefault owner) {
+        var target = fsm.GetOwnerDefaultTarget(owner);
+        return target != null && target.TryGetComponent<AudioSource>(out var source) && source.loop &&
+               LoopStarts.SentPlay(source, Time.unscaledTime);
+    }
+
+    /// <summary>(coop, 0.7) Whether a copy's replayed action plays its source: stopped, as the game's, or still playing
+    /// when the scene host's action played it, unless the loop follow started it just now (a second start).</summary>
+    private static bool CopyPlaysLoop(AudioSource source, bool played) =>
+        !source.isPlaying || (played && !LoopStarts.StartedNow(source, Time.unscaledTime));
 
     ///<summary>Applies network data to the FSM action.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, AudioPlay action) {
@@ -63,6 +77,7 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, AudioPlaySimple action) {
+        data.Packet.Write(action.oneShotClip.Value == null && SentLoopPlay(action.Fsm, action.gameObject));
         return true;
     }
 
@@ -80,8 +95,10 @@ internal static partial class EntityFsmActions {
 
         EndFade(audioSource);
         var audioClip = action.oneShotClip.Value as AudioClip;
+        // (coop, 0.7) the scene host's action played its loop: a copy's loop still playing restarts with it
+        var played = data != null && data.Packet.ReadBool(); // an initialization's replay has no data
         if (audioClip == null) {
-            if (!audioSource.isPlaying) {
+            if (CopyPlaysLoop(audioSource, played)) {
                 audioSource.Play();
             }
 
@@ -260,7 +277,14 @@ internal static partial class EntityFsmActions {
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, SetAudioSource action) {
         var target = TargetOf(action.Fsm, action.gameObject);
         if (target != null && target.TryGetComponent<AudioSource>(out var source)) {
+            var wasOn = source.enabled;
             source.enabled = action.active.Value;
+            // (0.7 sounds A) a source switched on here that plays on awake started its loop with no Play: marked as the
+            // copy's own start, or the loop follow took it, still at its first sample, for one not playing and started
+            // it again (the Mossbone Mothers' fly loops at their Roar in Weave_03, twice in the friend's game)
+            if (LoopStarts.SwitchedOnStart(wasOn, source.isPlaying)) {
+                LoopStarts.Played(source, Time.unscaledTime);
+            }
         }
     }
 
@@ -336,8 +360,21 @@ internal static partial class EntityFsmActions {
         }
 
         var pick = ReadWeightedPick(data);
+        GameObject? played = null;
+        var playedAt = -1f;
         if (action.delay.Value > 0f) {
-            MonoBehaviourUtil.Instance.StartCoroutine(Later());
+            var routine = MonoBehaviourUtil.Instance.StartCoroutine(Later());
+            // (coop, 0.7 sounds B) the same state entered again: the first entry's wait ends, as the game's restart
+            if (DelayedWaits.Restart(action, routine) is { } before) MonoBehaviourUtil.Instance.StopCoroutine(before);
+            if (DelayedOneShots.EndWithState()) {
+                new ActionInState { Fsm = action.Fsm, StateName = action.State.Name, Coroutine = routine, RunsOutByFinish = true,
+                    // (coop, 0.7 sounds B, NOTES 2725) played within one lag before a leave not by FINISHED: the host left first
+                    ExitAction = () => {
+                        if (played != null && DelayedOneShots.CutAtExit(playedAt, Time.unscaledTime, EntityProcessor.RoundTripS,
+                                EntityProcessor.SendIntervalS, Time.unscaledDeltaTime))
+                            played.GetComponent<AudioSource>()?.Stop();
+                    } }.Register();
+            }
             return;
         }
 
@@ -346,14 +383,14 @@ internal static partial class EntityFsmActions {
 
         IEnumerator Later() {
             yield return new WaitForSeconds(action.delay.Value);
-            Play();
+            if (Play() is { } go) (played, playedAt) = (go, Time.unscaledTime);
         }
 
-        void Play() {
+        GameObject? Play() {
             // the spawn point is often a variable the boss's start-up fills (the Fourth Chorus's Torso), empty on the copy
             var spawn = TargetOf(action.Fsm, action.spawnPoint);
             if (spawn == null) {
-                return;
+                return null;
             }
 
             var audioPlayer = action.audioPlayer.Value.Spawn(spawn.transform.position, Quaternion.Euler(Vector3.up));
@@ -370,6 +407,7 @@ internal static partial class EntityFsmActions {
             }
 
             audioSource.volume = action.volume.Value;
+            return audioPlayer;
         }
     }
 
@@ -392,8 +430,21 @@ internal static partial class EntityFsmActions {
             return;
         }
 
+        GameObject? played = null;
+        var playedAt = -1f;
         if (action.delay.Value > 0f) {
-            MonoBehaviourUtil.Instance.StartCoroutine(Later());
+            var routine = MonoBehaviourUtil.Instance.StartCoroutine(Later());
+            // (coop, 0.7 sounds B) the same state entered again: the first entry's wait ends, as the game's restart
+            if (DelayedWaits.Restart(action, routine) is { } before) MonoBehaviourUtil.Instance.StopCoroutine(before);
+            if (DelayedOneShots.EndWithState()) {
+                new ActionInState { Fsm = action.Fsm, StateName = action.State.Name, Coroutine = routine, RunsOutByFinish = true,
+                    // (coop, 0.7 sounds B, NOTES 2725) played within one lag before a leave not by FINISHED: the host left first
+                    ExitAction = () => {
+                        if (played != null && DelayedOneShots.CutAtExit(playedAt, Time.unscaledTime, EntityProcessor.RoundTripS,
+                                EntityProcessor.SendIntervalS, Time.unscaledDeltaTime))
+                            played.GetComponent<AudioSource>()?.Stop();
+                    } }.Register();
+            }
             return;
         }
 
@@ -402,17 +453,19 @@ internal static partial class EntityFsmActions {
 
         IEnumerator Later() {
             yield return new WaitForSeconds(action.delay.Value);
-            Play();
+            if (Play() is { } go) (played, playedAt) = (go, Time.unscaledTime);
         }
 
-        void Play() {
+        GameObject? Play() {
             var spawn = TargetOf(action.Fsm, action.spawnPoint);
             var audioPlayer = action.audioPlayer.Value;
             if (spawn == null || audioPlayer == null) {
-                return;
+                return null;
             }
 
-            PlaySingle(action, audioPlayer.Spawn(spawn.transform.position, Quaternion.Euler(Vector3.up)));
+            var go = audioPlayer.Spawn(spawn.transform.position, Quaternion.Euler(Vector3.up));
+            PlaySingle(action, go);
+            return go;
         }
     }
 
@@ -476,7 +529,10 @@ internal static partial class EntityFsmActions {
         }
 
         EndFade(audioSource);
-        audioSource.Play();
+        // (coop, 0.7 sounds B) not again a loop the loop follow just started for this start (LoopStarts.ReplayPlaysLoop)
+        if (LoopStarts.ReplayPlaysLoop(audioSource, audioSource.clip != clip, audioSource.isPlaying, Time.unscaledTime)) {
+            audioSource.Play();
+        }
         if (action.stopOnExit?.Value == true) {
             new ActionInState {
                 Fsm = action.Fsm,
@@ -553,13 +609,13 @@ internal static partial class EntityFsmActions {
             return;
         }
 
+        EndFade(source); // (coop, 0.7 hits) also before a stop at once: the old fade's own stop cut the next voice
         var fade = action.fadeTime.IsNone ? 0f : action.fadeTime.Value;
         if (fade < 0.01f || !source.isPlaying) {
             source.Stop();
             return;
         }
 
-        EndFade(source);
         var volume = source.volume;
         PendingFades[source] = (MonoBehaviourUtil.Instance.StartCoroutine(Fade(source.clip)), volume);
         return;
@@ -582,6 +638,9 @@ internal static partial class EntityFsmActions {
             }
         }
     }
+
+    /// <summary>(coop, 0.7 sounds B) The copies' delayed one-shot waits, one per action (DelayedOneShots.Restarts).</summary>
+    private static readonly DelayedOneShots.Restarts<Coroutine> DelayedWaits = new();
 
     /// <summary>
     /// The copied AudioStopV2 fades still running, by source, with the volume each started from. The scene host's game
@@ -721,10 +780,46 @@ internal static partial class EntityFsmActions {
 
     #endregion
 
+    #region AudioPlayRandomSingle
+
+    /// <summary>
+    /// (coop, 0.7 Sounds A, known-differences row 31) Builds network data from the FSM action: the pitch the scene host's
+    /// action gave its source (it ran first) for its one clip. Not copied before 0.7: the Understore Heavy's own sounds on
+    /// its Audio Player (its notice, jump, landing and sword swings) played on the scene host's screen alone.
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, AudioPlayRandomSingle action) {
+        var target = action.gameObject.Value;
+        var source = target != null ? target.GetComponent<AudioSource>() : null;
+        data.Packet.Write(source != null ? source.pitch : 1f);
+        return true;
+    }
+
+    /// <summary>Applies network data to the FSM action: its clip at the scene host's pitch.</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, AudioPlayRandomSingle action) {
+        // a start-up state's action comes with no data (EntityInitializer): skipped, or it would play in every game
+        if (data == null || action.audioClip.Value is not AudioClip clip) {
+            return;
+        }
+
+        var target = action.gameObject.Value;
+        var source = target != null ? target.GetComponent<AudioSource>() : null;
+        var pitch = data.Packet.ReadFloat();
+        if (source == null) {
+            return;
+        }
+
+        EndFade(source);
+        source.pitch = pitch;
+        source.PlayOneShot(clip);
+    }
+
+    #endregion
+
     #region AudioPlayInState
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, AudioPlayInState action) {
+        data.Packet.Write(SentLoopPlay(action.Fsm, action.gameObject));
         return true;
     }
 
@@ -736,11 +831,13 @@ internal static partial class EntityFsmActions {
         }
 
         var audioSource = gameObject.GetComponent<AudioSource>();
+        // (coop, 0.7) the scene host's action played its loop: a copy's loop still playing restarts with it
+        var played = data != null && data.Packet.ReadBool(); // an initialization's replay has no data
         if (audioSource == null) {
             return;
         }
 
-        if (!audioSource.isPlaying) {
+        if (CopyPlaysLoop(audioSource, played)) {
             audioSource.Play();
         }
 
@@ -748,8 +845,12 @@ internal static partial class EntityFsmActions {
             audioSource.volume = action.volume.Value;
         }
 
+        // (coop, 0.7 sounds B) this state owns the source until a later in-state play takes it (InStateLoops)
+        var owner = new object();
+        InStateLoops.Take(audioSource, owner);
+
         void ExitAction() {
-            audioSource.Stop();
+            if (InStateLoops.Release(audioSource, owner)) audioSource.Stop();
         }
 
         new ActionInState {

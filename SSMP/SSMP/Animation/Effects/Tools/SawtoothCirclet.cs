@@ -96,6 +96,7 @@ internal static class SawtoothCirclet {
         circlet.transform.localScale = new Vector3(-1, -1, 1);
         circlet.DestroyComponent<PlayMakerFSM>();
         circlet.tag = "Untagged";
+        BaseAttackTool.FixRemoteTool(circlet);  // (coop, 0.7) its blades hurt the enemy in both games: 18 for the 9 of one use
 
         return true;
     }

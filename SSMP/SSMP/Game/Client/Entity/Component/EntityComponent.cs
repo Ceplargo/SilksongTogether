@@ -149,5 +149,13 @@ internal enum EntityComponentType : ushort {
 
     /// <summary>(coop, 0.6 enemies B, Task 9) A Black Thread enemy turned visibly threaded in the scene host's game
     /// (<see cref="ThreadAttack.ShowOf"/>).</summary>
-    BlackThreadShown
+    BlackThreadShown,
+
+    /// <summary>(coop, 0.7 hits) A prop the scene host's enemy or its throw hit there (<see cref="PropHits"/>).
+    /// </summary>
+    PropHit,
+
+    /// <summary>(coop, 0.7 sounds A) An enemy's body type, kept for a take-over (<see cref="BodyTypeComponent"/>).
+    /// </summary>
+    BodyType
 }

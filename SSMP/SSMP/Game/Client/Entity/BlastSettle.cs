@@ -27,8 +27,18 @@ internal static class BlastSettle {
     public static byte Flag(bool turnsOn, bool damaging, float scaleX) =>
         turnsOn && damaging && SettlesBlasts() ? scaleX < 0 ? FacesLeft : FacesRight : NoPlace;
 
+    /// <summary>(coop, 0.7 hits, NOTES 2049) The scene host's object came on fresh: it was off before this switch-on
+    /// (SwitchSkip: a switch-on not fresh found its object already on).</summary>
+    public const byte CameOnFresh = 4;
+
+    /// <summary>The flag with the fresh bit set when the host's object came on fresh.</summary>
+    public static byte WithFresh(byte flag, bool cameOnFresh) => cameOnFresh ? (byte) (flag | CameOnFresh) : flag;
+
+    /// <summary>Whether the host's object came on fresh.</summary>
+    public static bool Fresh(byte flag) => (flag & CameOnFresh) != 0;
+
     /// <summary>Whether the body's place follows the flag.</summary>
-    public static bool HasPlace(byte flag) => flag is FacesRight or FacesLeft;
+    public static bool HasPlace(byte flag) => (flag & 3) is FacesRight or FacesLeft;
 
     /// <summary>The copy's body posed at the scene host's place and facing only while the object is switched on, then put
     /// back as its own updates left it: an update that came before the activation (the Thrower's turn by FaceObjectV2
@@ -43,7 +53,7 @@ internal static class BlastSettle {
     }
 
     /// <summary>The sign of the body's scale x the flag gives.</summary>
-    public static float Sign(byte flag) => flag == FacesLeft ? -1f : 1f;
+    public static float Sign(byte flag) => (flag & 3) == FacesLeft ? -1f : 1f;
 
     /// <summary>Not inlined: dock_blast's twin skips it, which gives false (no place sent; the copy eases on, as
     /// before).</summary>

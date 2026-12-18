@@ -47,6 +47,18 @@ public class SpecialDeathTests {
         Assert.False(SpecialDeath.UsesRegularPath(true, true, false, SpecialDeath.KindRespawns(EntityType.SwampSquit)));
     }
 
+    // (0.7 Sounds A, known-differences row 68) Ward_02's Respawn Scene husks (Slasher: DregHusk, Slammer: Dregwheel):
+    // their Control's Die marks them dead, Death Air, Death Land and Reset put them back in Dormant, and the scene sends
+    // them out again; their copies keep the special death, or a kill removed each for good and the husks the scene sent
+    // out again were not on the friend's screen (probe_husk_respawn)
+    [Fact]
+    public void A_ward_husks_copy_keeps_its_special_death_and_lives_on() {
+        Assert.True(SpecialDeath.KindRespawns(EntityType.DregHusk));
+        Assert.True(SpecialDeath.KindRespawns(EntityType.Dregwheel));
+        Assert.False(SpecialDeath.UsesRegularPath(true, true, false, SpecialDeath.KindRespawns(EntityType.DregHusk)));
+        Assert.True(SpecialDeath.UsesRegularPath(true, false, false, SpecialDeath.KindRespawns(EntityType.Dregwheel)));
+    }
+
     [Fact]
     public void The_wasp_still_follows_and_others_do_not() {
         Assert.True(SpecialDeath.KindFollows(EntityType.WoodWasp));

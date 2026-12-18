@@ -238,7 +238,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         _sendThread = new Thread(SendLoop) {
             IsBackground = true,
             Name = "SSMP Send Loop",
-            Priority = ThreadPriority.Normal
+            // (coop, 0.7) as the Steam transport's threads: on a PC at full load a normal one went up to 1.2 s without a
+            // send, and a boss stood still and then jumped on the other screen (NOTES 2442). It sleeps between sends
+            Priority = ThreadPriority.AboveNormal
         };
         _sendThread.Start();
         _isUpdating = true;
@@ -334,6 +336,8 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         TOutgoing packetToSend;
 
         lock (Lock) {
+            BeforeSend();
+
             // Transports requiring sequencing: Configure sequence and ACK data
             if (_requiresSequencing) {
                 CurrentUpdatePacket.Sequence = _localSequence;
@@ -604,6 +608,10 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// </summary>
     /// <param name="lostPacket">The packet instance that was lost.</param>
     public abstract void ResendReliableData(TOutgoing lostPacket);
+
+    /// <summary>(coop, 0.7) Called under <see cref="Lock"/> as each packet is built, before it goes (AnimationRepeats).</summary>
+    protected virtual void BeforeSend() {
+    }
 
     /// <summary>
     /// Sends the given packet over the corresponding medium.

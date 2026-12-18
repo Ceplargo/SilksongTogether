@@ -3,6 +3,22 @@ using Xunit;
 namespace BossRule.Tests;
 
 public class ArenaWaveTests {
+    // Slab_16's cloaked fight: the host's Wave 5 - Item (index 4) came 9 ms before its win; this game was on 3
+    [Fact]
+    public void A_last_wave_that_came_with_the_win_starts_before_the_end() =>
+        Assert.Equal(new[] { 4 }, ArenaWave.AtEnd(true, 3, 4));
+
+    [Fact]
+    public void Every_wave_behind_the_hosts_starts_in_order() =>
+        Assert.Equal(new[] { 3, 4 }, ArenaWave.AtEnd(true, 2, 4));
+
+    [Fact]
+    public void An_arena_caught_up_starts_nothing_at_the_end() => Assert.Empty(ArenaWave.AtEnd(true, 4, 4));
+
+    // the friend late: its arena never started here, so the win only opens it
+    [Fact]
+    public void An_arena_never_started_here_starts_nothing_at_the_end() => Assert.Empty(ArenaWave.AtEnd(false, -1, 4));
+
     // Bone_01 with the friend outside: the host's arena started, the friend's never did (0.3.21 Part C)
     [Fact]
     public void A_host_arena_that_started_starts_this_one() => Assert.Equal(WaveStep.Start, ArenaWave.For(false, false, -1, 0));

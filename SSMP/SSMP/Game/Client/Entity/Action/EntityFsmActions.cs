@@ -238,6 +238,9 @@ internal static partial class EntityFsmActions {
             EmitNop
         );
         HookClipPicks();
+        HeldHeroHook.Hook();
+        HookTurns();
+        HookDelayedPlays();
         return;
 
         // Register the IL hooks for modifying FSM action methods
@@ -337,7 +340,7 @@ internal static partial class EntityFsmActions {
     private static readonly HashSet<Type> ReadOnlyActionTypes = [
         typeof(GetPosition), typeof(GetParent), typeof(GetChild), typeof(GetGrandParent), typeof(GetGrandparent),
         typeof(GetRandomChild), typeof(GetOwner), typeof(FindChild), typeof(FindNamedChild), typeof(FindAlertRange),
-        typeof(BoolTestToGameObject)
+        typeof(BoolTestToGameObject), typeof(GetGuidReferenceHolderGameObject)
     ];
 
     /// <summary>
@@ -345,7 +348,9 @@ internal static partial class EntityFsmActions {
     /// other player's own place, which beats not hearing it (the Widow's bell-drop warnings, Sister Splinter's entrance).
     /// </summary>
     private static readonly HashSet<Type> SoundActionTypes = [
-        typeof(PlayAudioEvent), typeof(PlayAudioEventRandom), typeof(PlayRandomAudioClipTable), typeof(StartRoarEmitter)
+        typeof(PlayAudioEvent), typeof(PlayAudioEventRandom), typeof(PlayRandomAudioClipTable),
+        typeof(PlayRandomAudioClipTableV2), // (0.7) the Swamp Barnacle's catch: the caught hero's voice
+        typeof(StartRoarEmitter)
     ];
 
     /// <summary>
@@ -675,6 +680,7 @@ internal static partial class EntityFsmActions {
                 c.Emit(OpCodes.Ldarg_0);
                 c.EmitDelegate<Func<GameObject, T, GameObject>>((go, action) => {
                     SSMP.Game.Client.Entity.Component.ThrownComponent.Flung(action.Fsm?.GameObject, go);
+                    TellCatchSphere(action, go);
                     return go;
                 });
                 found++;
@@ -684,6 +690,22 @@ internal static partial class EntityFsmActions {
         } catch (Exception e) {
             Logger.Error($"Could not change {typeof(T).Name} IL:\n{e}");
         }
+    }
+
+    /// <summary>
+    /// (coop, 0.7 looks, C10) A thread sphere a pool spawn action put at this game's own hero (its wound's Multihit, the
+    /// Phantom's Stabbing) told to <see cref="CatchSpheres"/>, which sends it to that player's copies.
+    /// </summary>
+    private static void TellCatchSphere(FsmStateAction action, GameObject go) {
+        var kind = CatchSpheres.Kind(go ? go.name : null);
+        if (kind == 0) return;
+        var at = action switch {
+            SpawnObjectFromGlobalPool once => once.spawnPoint?.Value,
+            SpawnObjectFromGlobalPoolOverTime overTime => overTime.spawnPoint?.Value,
+            _ => null
+        };
+        var hero = HeroController.instance;
+        if (hero != null && at != null && at.transform.IsChildOf(hero.transform)) CatchSpheres.Spawned(kind);
     }
 
     /// <summary>
@@ -722,6 +744,15 @@ internal static partial class EntityFsmActions {
 
             if (actionInState.Fsm == fsm && actionInState.StateName != stateName) {
                 //Logger.Debug("EntityFsmActions: state changed, cancelling action in state");
+                // (coop, 0.7) left by FINISHED: the host made every spawn, so the copy's waits run on (DelaySpawns); a
+                // skip to a state only FINISHED leads to as well (RunsOutPastSkip), the delayed one-shots' too
+                if ((actionInState.DelayedSpawns || actionInState.RunsOutByFinish) &&
+                    (DelaySpawns.RunsOutPastExit(EventsTo(fsm, actionInState.StateName, stateName)) ||
+                     DelaySpawns.RunsOutPastSkip(OwnEvents(fsm, actionInState.StateName), ReachedByOwn(fsm, actionInState.StateName, stateName)))) {
+                    ActionsInState.RemoveAt(i);
+                    continue;
+                }
+
                 actionInState.ExitState(actionInState.Emitter == null ||
                                         InStateStops.Stops(actionInState.Emitter, stateName, registered));
                 ActionsInState.RemoveAt(i);
@@ -729,6 +760,23 @@ internal static partial class EntityFsmActions {
         }
     }
 
+
+    /// <summary>(coop, 0.7) The events of a state's transitions, and of the FSM's global ones, that lead to
+    /// <paramref name="next"/> (DelaySpawns.RunsOutPastExit).</summary>
+    private static IEnumerable<string?> EventsTo(HutongGames.PlayMaker.Fsm fsm, string state, string next) =>
+        (fsm.GetState(state)?.Transitions ?? []).Concat(fsm.GlobalTransitions ?? [])
+        .Where(t => t.ToState == next).Select(t => t.EventName);
+
+    /// <summary>(coop, 0.7 hits) The events of a state's own transitions (DelaySpawns.RunsOutPastSkip).</summary>
+    private static IEnumerable<string?> OwnEvents(HutongGames.PlayMaker.Fsm fsm, string state) =>
+        (fsm.GetState(state)?.Transitions ?? []).Select(t => t.EventName);
+
+    /// <summary>(coop, 0.7 hits) Whether <paramref name="next"/> is reached from <paramref name="state"/> by the FSM's own
+    /// transitions and is no global transition's target (DelaySpawns.RunsOutPastSkip).</summary>
+    private static bool ReachedByOwn(HutongGames.PlayMaker.Fsm fsm, string state, string next) =>
+        !(fsm.GlobalTransitions ?? []).Any(t => t.ToState == next) &&
+        StaleStates.Steps(state, next, s => fsm.GetState(s)?.Transitions.Select(t => t.ToState) ?? Enumerable.Empty<string>(),
+            []) < int.MaxValue;
 
     /// <summary>(coop, 0.5.1 enemies B) Before a switch of an object replayed for a state, a pending reset of that object
     /// registered in another state of the same FSM runs, as the scene host ran it on leaving that state, before the
@@ -772,6 +820,10 @@ internal static partial class EntityFsmActions {
 
         /// <summary>(coop, 0.4.1) A replay of delayed spawns: stale, it runs out its delays (StaleStates.RunsOut).</summary>
         public bool DelayedSpawns { get; init; }
+
+        /// <summary>(coop, 0.7 hits) A delayed one-shot: it runs out past an exit only FINISHED leads to, as delayed spawns
+        /// do (DelaySpawns.RunsOutPastExit, RunsOutPastSkip), and is not run out as a stale replay.</summary>
+        public bool RunsOutByFinish { get; init; }
 
         /// <summary>(coop, 0.5.1) The object an activation's reset switches back (LaterSwitches).</summary>
         public GameObject? Target { get; init; }

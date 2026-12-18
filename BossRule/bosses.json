@@ -44,7 +44,7 @@
    "event": "BENCH BREAK"
   },
   "refights": [
-   {"state": "Idle", "event": "ENTER", "set": {"encounteredAntTrapper": true}, "range": "Start Range"}
+   {"state": "Idle|Idle 2", "event": "ENTER", "set": {"encounteredAntTrapper": true}, "range": "Reencounter Start Range"}
   ],
   "area": {
    "kind": "room"
@@ -52,7 +52,7 @@
   "needs": {},
   "follow": {
    "state": "Enter Pause",
-   "from": "Idle|Wait For Bench Break"
+   "from": "Idle|Idle 2|Wait For Bench Break"
   },
   "hp": 1000,
   "phases": [
@@ -373,7 +373,9 @@
    "from": "Battle Start|Send Mourn Driller"
   },
   "hp": 400,
-  "phases": []
+  "phases": [
+   {"object": "Boss Scene", "fsm": "Boss AI", "state": "Idle Pause", "action": "IntTestToBool", "field": "int2", "value": 180}
+  ]
  },
  {
   "flag": "defeatedCoralDrillerSolo",
@@ -852,6 +854,7 @@
   "scene": "Bone_East_08",
   "gate": "left1",
   "boss": "SG_head",
+  "attackBodies": ["song_golem"], "notAttacks": ["Explode", "Final Explode", "Sing Antic"],
   "start": {
    "kind": "fsm",
    "object": "Boss Scene",
@@ -1210,7 +1213,7 @@
   },
   "needs": {},
   "hp": 450,
-  "phases": []
+  "phases": [], "noPhases": true, "noSpawns": true
  },
  {
   "flag": "skullKingDefeatedBlackThreaded",
@@ -1235,7 +1238,7 @@
    "blackThreadWorld": true
   },
   "hp": 450,
-  "phases": []
+  "phases": [], "noPhases": true
  },
  {
   "flag": "wardBossDefeated",
@@ -1272,13 +1275,13 @@
    },
    {
     "object": "Conductor Boss",
-    "fsm": "Custom Stun Control",
+    "fsm": "Stun Control",
     "var": "P2 HP",
     "value": 750
    },
    {
     "object": "Conductor Boss",
-    "fsm": "Custom Stun Control",
+    "fsm": "Stun Control",
     "var": "P3 HP",
     "value": 400
    }
@@ -1321,6 +1324,7 @@
   "refights": [
    {"state": "Invading Idle", "event": "WAKE|TOOK DAMAGE", "set": {"skullKingInvaded": true}, "range": "ReWake Range"}
   ],
+  "notAttacks": ["Rewake Antic"],
   "area": {
    "kind": "room"
   },
@@ -1328,7 +1332,7 @@
    "skullKingWillInvade": true
   },
   "hp": 450,
-  "phases": []
+  "phases": [], "noPhases": true, "noSpawns": true
  },
  {
   "flag": "defeatedVampireGnatBoss",

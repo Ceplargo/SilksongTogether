@@ -24,6 +24,8 @@
         <Compile Include="..\SSMP\Game\Client\Save\StoredApart.cs" Link="Linked\StoredApart.cs"/>
         <Compile Include="..\SSMP\Networking\Transport\SteamP2P\LobbyGate.cs" Link="Linked\LobbyGate.cs"/>
         <Compile Include="..\SSMP\Game\Client\ThunkSpark.cs" Link="Linked\ThunkSpark.cs"/>
+        <Compile Include="..\SSMP\Game\Client\CatchSpheres.cs" Link="Linked\CatchSpheres.cs"/>
+        <Compile Include="..\SSMP\Game\Client\HeldHero.cs" Link="Linked\HeldHero.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\TakeoverCrawlers.cs" Link="Linked\TakeoverCrawlers.cs"/>
         <Compile Include="..\SSMP\Game\Client\MapIconRule.cs" Link="Linked\MapIconRule.cs"/>
         <Compile Include="..\SSMP\Game\Client\Save\ListHash.cs" Link="Linked\ListHash.cs"/>
@@ -40,7 +42,10 @@
         <Compile Include="..\SSMP\Game\Client\Entity\LateSpawns.cs" Link="Linked\LateSpawns.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\PreMadeIds.cs" Link="Linked\PreMadeIds.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\RandomChildPicks.cs" Link="Linked\RandomChildPicks.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\SwitchOnWait.cs" Link="Linked\SwitchOnWait.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\DamageBoxWire.cs" Link="Linked\DamageBoxWire.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\BlastSettle.cs" Link="Linked\BlastSettle.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\SwitchSkip.cs" Link="Linked\SwitchSkip.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\OwnTurn.cs" Link="Linked\OwnTurn.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\PlacedTargets.cs" Link="Linked\PlacedTargets.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\TurnBoxes.cs" Link="Linked\TurnBoxes.cs"/>
@@ -48,11 +53,16 @@
         <Compile Include="..\SSMP\Game\Client\Entity\TakeoverStates.cs" Link="Linked\TakeoverStates.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\FlingVelTime.cs" Link="Linked\FlingVelTime.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\DelaySpawns.cs" Link="Linked\DelaySpawns.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\DelayedOneShots.cs" Link="Linked\DelayedOneShots.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\InStateLoops.cs" Link="Linked\InStateLoops.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\SetupHealth.cs" Link="Linked\SetupHealth.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\TakeoverHealth.cs" Link="Linked\TakeoverHealth.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\ThreadAttack.cs" Link="Linked\ThreadAttack.cs"/>
         <Compile Include="..\SSMP\Game\Client\Save\ThreadedRolls.cs" Link="Linked\ThreadedRolls.cs"/>
         <Compile Include="..\SSMP\Game\Client\CatchUp.cs" Link="Linked\CatchUp.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\StaleStates.cs" Link="Linked\StaleStates.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\StaleSwitches.cs" Link="Linked\StaleSwitches.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\MissedHitSource.cs" Link="Linked\MissedHitSource.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\LateEffects.cs" Link="Linked\LateEffects.cs"/>
         <Compile Include="..\SSMP\Game\Client\HeartGetUp.cs" Link="Linked\HeartGetUp.cs"/>
         <Compile Include="..\SSMP\Networking\ReceivedWindow.cs" Link="Linked\ReceivedWindow.cs"/>
@@ -98,6 +108,7 @@
         <Compile Include="..\SSMP\Game\Client\Entity\Component\CopyCulling.cs" Link="Linked\CopyCulling.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\PartBits.cs" Link="Linked\PartBits.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\ChildActivation.cs" Link="Linked\ChildActivation.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\DamageOrder.cs" Link="Linked\DamageOrder.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\CatchPoint.cs" Link="Linked\CatchPoint.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\DelayedSwitch.cs" Link="Linked\DelayedSwitch.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\SentSpeed.cs" Link="Linked\SentSpeed.cs"/>
@@ -107,16 +118,25 @@
         <Compile Include="..\SSMP\Game\Client\TiltRelands.cs" Link="Linked\TiltRelands.cs"/>
         <Compile Include="..\SSMP\Game\Client\DustSpots.cs" Link="Linked\DustSpots.cs"/>
         <Compile Include="..\SSMP\Game\Client\CopyPressRule.cs" Link="Linked\CopyPressRule.cs"/>
+        <Compile Include="..\SSMP\Game\Client\PropShare.cs" Link="Linked\PropShare.cs"/>
+        <Compile Include="..\SSMP\Game\Client\TargetVariables.cs" Link="Linked\TargetVariables.cs"/>
+        <Compile Include="..\SSMP\Game\Client\PropSteps.cs" Link="Linked\PropSteps.cs"/>
+        <Compile Include="..\SSMP\Game\Client\ThunkCounts.cs" Link="Linked\ThunkCounts.cs"/>
+        <Compile Include="..\SSMP\Game\Client\ChainTouches.cs" Link="Linked\ChainTouches.cs"/>
+        <Compile Include="..\SSMP\Game\Client\RockBounces.cs" Link="Linked\RockBounces.cs"/>
         <Compile Include="..\SSMP\Game\Client\CopyStopRule.cs" Link="Linked\CopyStopRule.cs"/>
         <Compile Include="..\SSMP\Game\Client\SlashRepeatRule.cs" Link="Linked\SlashRepeatRule.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\SceneScan.cs" Link="Linked\SceneScan.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\ReplayedVelocity.cs" Link="Linked\ReplayedVelocity.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\RoarLock.cs" Link="Linked\RoarLock.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\GatedEvents.cs" Link="Linked\GatedEvents.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\CopiedSounds.cs" Link="Linked\CopiedSounds.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\RunOn.cs" Link="Linked\RunOn.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\StageDamage.cs" Link="Linked\StageDamage.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\ScaleFollow.cs" Link="Linked\ScaleFollow.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\FlipFollow.cs" Link="Linked\FlipFollow.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\WaterSplashes.cs" Link="Linked\WaterSplashes.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\CreatedFlings.cs" Link="Linked\CreatedFlings.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\ScaleTween.cs" Link="Linked\ScaleTween.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\DamagePairs.cs" Link="Linked\DamagePairs.cs"/>
         <Compile Include="..\SSMP\Game\Client\GrassContacts.cs" Link="Linked\GrassContacts.cs"/>
@@ -126,13 +146,17 @@
         <Compile Include="..\SSMP\Game\Client\Entity\NamedIds.cs" Link="Linked\NamedIds.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\EntityType.cs" Link="Linked\EntityType.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\NativeStartup.cs" Link="Linked\NativeStartup.cs"/>
+        <Compile Include="..\SSMP\Game\Client\RangeShape.cs" Link="Linked\RangeShape.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\EntityParenting.cs" Link="Linked\EntityParenting.cs"/>
+        <Compile Include="..\SSMP\Networking\AnimationRepeats.cs" Link="Linked\AnimationRepeats.cs"/>
+        <Compile Include="..\SSMP\Networking\SphereRepeats.cs" Link="Linked\SphereRepeats.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\ScaleRefresh.cs" Link="Linked\ScaleRefresh.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\PlaceResend.cs" Link="Linked\PlaceResend.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\LeaveWindow.cs" Link="Linked\LeaveWindow.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\DeathOrder.cs" Link="Linked\DeathOrder.cs"/>
         <Compile Include="..\SSMP\Game\Client\ShakeView.cs" Link="Linked\ShakeView.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\LoopStarts.cs" Link="Linked\LoopStarts.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\LoopMoves.cs" Link="Linked\LoopMoves.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\EntitySpawnRules.cs" Link="Linked\EntitySpawnRules.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\SpecialDeath.cs" Link="Linked\SpecialDeath.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\RootColliders.cs" Link="Linked\RootColliders.cs"/>
@@ -152,17 +176,49 @@
         <Compile Include="..\SSMP\Game\Client\Entity\Component\BlockedHits.cs" Link="Linked\BlockedHits.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\WorldDamage.cs" Link="Linked\WorldDamage.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\CorpseFuses.cs" Link="Linked\CorpseFuses.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\CorpseAnimators.cs" Link="Linked\CorpseAnimators.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\ThrownContacts.cs" Link="Linked\ThrownContacts.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\HiddenFacing.cs" Link="Linked\HiddenFacing.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\HideWaits.cs" Link="Linked\HideWaits.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\ChildPlaces.cs" Link="Linked\ChildPlaces.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\FlungThrows.cs" Link="Linked\FlungThrows.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\LanternAims.cs" Link="Linked\LanternAims.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\LanternBreaks.cs" Link="Linked\LanternBreaks.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\DeathPlaces.cs" Link="Linked\DeathPlaces.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\FireballFollow.cs" Link="Linked\FireballFollow.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\BulletFollow.cs" Link="Linked\BulletFollow.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\ThunkFollow.cs" Link="Linked\ThunkFollow.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\StageEnds.cs" Link="Linked\StageEnds.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\StageStarts.cs" Link="Linked\StageStarts.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\SongGolemRocks.cs" Link="Linked\SongGolemRocks.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\SilkRubble.cs" Link="Linked\SilkRubble.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\CopyDepth.cs" Link="Linked\CopyDepth.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\OwnBounce.cs" Link="Linked\OwnBounce.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\OwnOff.cs" Link="Linked\OwnOff.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\ShortBox.cs" Link="Linked\ShortBox.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\ThroughStates.cs" Link="Linked\ThroughStates.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\GivenTimers.cs" Link="Linked\GivenTimers.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\PassedStates.cs" Link="Linked\PassedStates.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\StageFlips.cs" Link="Linked\StageFlips.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\OwnPauses.cs" Link="Linked\OwnPauses.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\OwnAhead.cs" Link="Linked\OwnAhead.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\WallTurns.cs" Link="Linked\WallTurns.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\PlacedLandings.cs" Link="Linked\PlacedLandings.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\TurnOrder.cs" Link="Linked\TurnOrder.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\OwnerSlot.cs" Link="Linked\OwnerSlot.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\OwnStates.cs" Link="Linked\OwnStates.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\GivenStates.cs" Link="Linked\GivenStates.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\CopyClamps.cs" Link="Linked\CopyClamps.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\PartStart.cs" Link="Linked\PartStart.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\BodyBox.cs" Link="Linked\BodyBox.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\HitFeedback.cs" Link="Linked\HitFeedback.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\SingThreads.cs" Link="Linked\SingThreads.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\ParticleMoves.cs" Link="Linked\ParticleMoves.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\RepeatedShakes.cs" Link="Linked\RepeatedShakes.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\EmissionResets.cs" Link="Linked\EmissionResets.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\ColliderResets.cs" Link="Linked\ColliderResets.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Action\RoofSlams.cs" Link="Linked\RoofSlams.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\HiddenFsms.cs" Link="Linked\HiddenFsms.cs"/>
     </ItemGroup>
 
     <ItemGroup>

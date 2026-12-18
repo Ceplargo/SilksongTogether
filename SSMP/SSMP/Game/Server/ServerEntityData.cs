@@ -39,9 +39,20 @@ internal class ServerEntityData {
     /// </summary>
     public byte AnimationWrapMode { get; set; }
     /// <summary>
+    /// (coop, 0.7) The last animation's scene host epoch and number (AnimationRepeats), for a late entry's catch-up.
+    /// </summary>
+    public uint AnimationEpoch { get; set; }
+    public ushort AnimationOrder { get; set; }
+    /// <summary>
     /// Whether the entity is active.
     /// </summary>
     public bool? IsActive { get; set; }
+
+    /// <summary>(coop, 0.7 looks) The kept active state's scene host epoch and number (TurnOrder).</summary>
+    public uint ActiveEpoch { get; set; }
+
+    /// <summary>(coop, 0.7 looks) See <see cref="ActiveEpoch"/>.</summary>
+    public ushort ActiveNumber { get; set; }
     
     /// <summary>
     /// Generic data associated with this entity.

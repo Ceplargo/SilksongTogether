@@ -146,4 +146,18 @@ public class ThrownPredictionTests {
         Assert.False(ThrownPrediction.RaysHeld(landed: false, flew: true));  // still flying
         Assert.False(ThrownPrediction.RaysHeld(landed: true, flew: false));  // kinematic as made: never flew
     }
+
+    // 0.7 hits: a Widow's bell copy kept gravity scale 0 where hers had turned to 1.1, and flew straight up through a
+    // freeze of the host's game, 2 units above where hers turned down
+    [Fact]
+    public void A_copy_takes_the_scene_hosts_gravity_scale() {
+        Assert.Equal(1.1f, ThrownPrediction.CopyGravity(ThrownPrediction.SentGravity(true, 1.1f), 0f));
+        Assert.Equal(0f, ThrownPrediction.CopyGravity(ThrownPrediction.SentGravity(true, 0f), 1.1f));
+    }
+
+    [Fact]
+    public void Without_a_sent_gravity_scale_a_copy_keeps_its_own() {
+        Assert.True(float.IsNaN(ThrownPrediction.SentGravity(false, 1.1f)));  // not a dynamic body in the host's game
+        Assert.Equal(0.7f, ThrownPrediction.CopyGravity(ThrownPrediction.SentGravity(false, 1.1f), 0.7f));
+    }
 }

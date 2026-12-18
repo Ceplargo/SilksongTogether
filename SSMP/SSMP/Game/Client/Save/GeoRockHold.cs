@@ -14,12 +14,42 @@ internal sealed class GeoRockHold {
 
     private int _value;
     private float _due = -1f;
+    private int _paid;
 
-    /// <summary>A count arrived at now; it replaces any count still waiting.</summary>
+    /// <summary>Each room's live rocks' holds, for the hit hook (GamePatcher): the rock's GeoRock its key.</summary>
+    public static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, GeoRockHold> Rocks = new();
+
+    /// <summary>A count arrived at now; it replaces a higher one still waiting (a resent older count does not).</summary>
     public void Received(int value, float now) {
-        _value = value;
+        _value = _due < 0f ? value : System.Math.Min(_value, value);
         _due = now + GraceS;
     }
+
+    /// <summary>(0.7 looks) This game's rock played that many missed hits: their own copies may still land.</summary>
+    public void Paid(int hits) => _paid += hits;
+
+    /// <summary>
+    /// (0.7 looks) Whether this game's rock leaves out a hit landing on it: not this player's own (own), and one of those
+    /// already paid, whose copy landed after its count's wait. A copy that never came leaves the next one out instead,
+    /// and that hit's count pays it <see cref="GraceS"/> later.
+    /// </summary>
+    public bool LeavesOut(bool own) {
+        if (own || _paid <= 0 || !PaysOnce() || !Holds()) return false;
+        _paid--;
+        return true;
+    }
+
+    /// <summary>(0.7 looks) Whether a count arriving now pays the hits it names: only with this player in the room
+    /// (entered: their walk in is over), never from the join's own values.</summary>
+    public static bool PaysNow(bool joining, bool entered) => !joining && entered || !PaysInRoomOnly();
+
+    /// <summary>Whether a paid hit's late copy is left out (the geo_rock_pays check's twin +late skips it).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool PaysOnce() => true;
+
+    /// <summary>Whether only a count arriving with this player in the room pays (geo_rock_pays' twin +entry skips it).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool PaysInRoomOnly() => true;
 
     /// <summary>The count to set on the live rock at now (whose hits left are local), or null: none waiting, not due
     /// yet, or the rock already at it.</summary>
@@ -31,13 +61,23 @@ internal sealed class GeoRockHold {
         return _value < local || !CountsGoDown() && _value != local ? _value : null;
     }
 
-    /// <summary>Whether arriving counts are held (the geo_rock_hits check's twin skips it: set at once, as before).</summary>
+    /// <summary>Whether arriving counts are held, and a paid hit's copy left out (the geo_rock_hits check's twin skips
+    /// it: set at once and the copy's hit taken too, as before).</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool Holds() => true;
 
-    /// <summary>(0.3.21) Whether an arrived count breaks this game's rock: 0 on a rock that still stands here (its Hits
-    /// variable set to 0 left the rock in Idle: Bone_01c's Geo Rock 1 (1), 2026-11-10_180008-world-pair3).</summary>
-    public static bool Breaks(int local, int arrived) => arrived == 0 && local > 0 && CountsGoDown();
+    /// <summary>The hits an arrived count has this game's rock still take, each played as the game's own. (0.3.21) A 0
+    /// on a rock that still stands here breaks it (its Hits variable set to 0 left the rock in Idle: Bone_01c's Geo Rock
+    /// 1 (1), 2026-11-10_180008-world-pair3). (0.7 looks, NOTES 2785) Every other hit it missed is played too: only
+    /// lowering the count left this player without the hit's rosaries (Bone_04's Geo Rock 3, hit by a Rock Roller's bomb
+    /// in the other game alone, 2026-12-17_054439-enemies-pair2).</summary>
+    public static int Owed(int local, int arrived) =>
+        arrived >= local || !CountsGoDown() ? 0 : Pays() ? local - arrived : arrived == 0 ? 1 : 0;
+
+    /// <summary>Whether each missed hit is played (the geo_rock_pays check's twin skips it: the count set, only an
+    /// arrived 0 one hit, as before).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool Pays() => true;
 
     /// <summary>Whether a held count only lowers this game's and an arrived 0 breaks a standing rock (the
     /// geo_rock_follow check's twin skips it: any differing count set, the count only, as before).</summary>

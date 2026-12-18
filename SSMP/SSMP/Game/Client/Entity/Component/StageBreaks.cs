@@ -16,7 +16,9 @@ internal static class StageBreaks {
     /// <summary>
     /// Whether a target in a damager's buffer is hit: a copy's hits only props and, while <see cref="Responds"/> is on,
     /// the room's HitResponses (Bone_04's activated lever: its tinker sparked, shook and sounded under the scene host's
-    /// Rock Roller bomb, not under the copy's; a remote player's attack copy already hits every HitResponse).
+    /// Rock Roller bomb, not under the copy's; a remote player's attack copy already hits every HitResponse). (0.7 hits)
+    /// While PropShare is on, a copy's prop hits are out of its buffer before this (PropHits): the scene host's game
+    /// sends its own.
     /// </summary>
     public static bool Keeps(bool copy, bool prop, bool response = false) => !copy || prop || response && Responds();
 

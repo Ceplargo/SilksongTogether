@@ -17,6 +17,12 @@ internal class ChildPlacesComponent : EntityComponent {
     private readonly int[] _pairs;
     private float[]? _lastSent;
 
+    /// <summary>(coop, 0.7 hits) The scene host's count of its sent places, the last this copy applied (-1 for none),
+    /// and the last sent (stale_turn's forced loss sends it again after the next): resent older places are dropped
+    /// (TurnOrder), or the Rhino's Shell went back where it was until its next move.</summary>
+    private readonly TurnStamp _stamp = new();
+    private ((uint, ushort) Stamp, float[] Places)? _previous;
+
     public ChildPlacesComponent(NetClient netClient, ushort entityId, HostClientPair<GameObject> gameObject)
         : base(netClient, entityId, gameObject) {
         _hostChildren = gameObject.Host.GetChildren().ToArray();
@@ -36,10 +42,24 @@ internal class ChildPlacesComponent : EntityComponent {
 
         if (!ChildPlaces.Moved(_lastSent, places)) return;
         _lastSent = places;
+        var stamp = _stamp.Next();
+        Send(stamp, places);
+        if (!TurnOrder.SendsInOrder() && _previous is { } previous) Send(previous.Stamp, previous.Places);
+        _previous = (stamp, places);
+    }
+
+    /// <summary>The children's places, with their number.</summary>
+    private void Send((uint, ushort) stamp, float[] places) {
         var data = new EntityNetworkData { Type = EntityComponentType.ChildPlaces };
-        data.Packet.Write((byte) _hostChildren.Length);
+        TurnStamp.Write(data.Packet, stamp);
+        data.Packet.Write((byte) (places.Length / 2));
         foreach (var value in places) data.Packet.Write(value);
         SendData(data);
+    }
+
+    public override void InitializeHost(uint sceneHostEpoch) {
+        _stamp.Hosts(sceneHostEpoch);
+        base.InitializeHost(sceneHostEpoch);
     }
 
     protected override void InitializeHost() {
@@ -47,10 +67,11 @@ internal class ChildPlacesComponent : EntityComponent {
     }
 
     public override void Update(EntityNetworkData data, bool alreadyInSceneUpdate) {
+        var takes = _stamp.Takes(data.Packet);
         var count = data.Packet.ReadByte();
         var places = new float[count * 2];
         for (var i = 0; i < places.Length; i++) places[i] = data.Packet.ReadFloat();
-        if (!IsControlled) return;
+        if (!IsControlled || !takes) return;
         for (var i = 0; i < count && i < _hostChildren.Length; i++) {
             Place(_hostChildren[i], places[2 * i], places[2 * i + 1]);
             var pair = _pairs[i];

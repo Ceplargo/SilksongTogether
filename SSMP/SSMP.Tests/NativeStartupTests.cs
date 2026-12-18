@@ -29,6 +29,13 @@ public class NativeStartupTests {
         Assert.Equal(expected, NativeStartup.LateClientKnowsHost(keepsRunning));
 
     [Theory]
+    [InlineData(8u, 8u)] // Hang_04 after its scene host changed (run 2026-12-11_205000-enemies: scene epoch 8)
+    [InlineData(2u, 2u)] // the row's own epoch there when the friend's hits were dropped ("epoch 0 against 2")
+    [InlineData(0u, 0u)] // a room whose scene host never changed
+    public void A_late_loaded_copy_in_a_scene_client_starts_at_the_rooms_scene_host_epoch(uint scene, uint expected) =>
+        Assert.Equal(expected, NativeStartup.LateClientEpoch(scene));
+
+    [Theory]
     [InlineData(true, true, true)]    // Hang_04's Wave 4 Song Handmaiden's copy, hung from its own Rest Pivot by its Init
     [InlineData(false, true, false)]  // Hang_14's Song Handmaiden, in no wave: its Init hangs it in the game too
     [InlineData(true, false, false)]  // a wave enemy whose Init leaves it where it was, or moves it elsewhere

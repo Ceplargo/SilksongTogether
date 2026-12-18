@@ -187,6 +187,18 @@ internal static class PlayerTargetRegistry {
         return TrackedPlayersCache;
     }
 
+    /// <summary>(coop, 0.7 hits) Every other player's object, one enemies may not target (watching a fight) too.</summary>
+    public static IReadOnlyCollection<GameObject> RemotePlayers => RemotePlayerObjects;
+
+    /// <summary>(coop, 0.7 hits) Whether it sits under another player's object or that object's container.</summary>
+    public static bool IsUnderRemotePlayer(Transform thing) {
+        foreach (var player in RemotePlayerObjects) {
+            if (player != null && player.transform.root == thing.root) return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Determines whether the supplied object represents a vanilla hero, local player, remote tracked player,
     /// or another player-like target that should be eligible for retargeting.

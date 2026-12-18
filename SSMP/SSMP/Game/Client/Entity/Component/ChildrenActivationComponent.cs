@@ -89,6 +89,9 @@ internal class ChildrenActivationComponent : EntityComponent {
             }
             var pair = _pairs[i];
             if (pair >= 0 && _clientChildren[pair] != null) {
+                // (coop, 0.7 hits) print only, NOTES 2040
+                if (on && !_clientChildren[pair].activeSelf) TurnOnPrint.Line("ChildrenActivation take", _clientChildren[pair]);
+                if (!on && _clientChildren[pair].activeSelf) TurnOnPrint.Off("ChildrenActivation take", _clientChildren[pair]);
                 _clientChildren[pair].SetActive(on);
             }
         }

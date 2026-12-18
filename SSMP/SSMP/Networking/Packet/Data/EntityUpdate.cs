@@ -76,6 +76,16 @@ internal class EntityUpdate : BaseEntityUpdate, IPoolable {
     public byte AnimationWrapMode { get; set; }
 
     /// <summary>
+    /// (coop, 0.7) The scene host's epoch the animation was numbered in (AnimationRepeats).
+    /// </summary>
+    public uint AnimationEpoch { get; set; }
+
+    /// <summary>
+    /// (coop, 0.7) The animation's number in that epoch: the copy plays only a newer one (EntityParenting.PlaysClip).
+    /// </summary>
+    public ushort AnimationOrder { get; set; }
+
+    /// <summary>
     /// Construct the entity update data.
     /// </summary>
     public EntityUpdate() {
@@ -91,6 +101,8 @@ internal class EntityUpdate : BaseEntityUpdate, IPoolable {
         Scale.Reset();
         AnimationId = 0;
         AnimationWrapMode = 0;
+        AnimationEpoch = 0;
+        AnimationOrder = 0;
     }
 
     /// <inheritdoc />
@@ -127,6 +139,8 @@ internal class EntityUpdate : BaseEntityUpdate, IPoolable {
         if (UpdateTypes.Contains(EntityUpdateType.Animation)) {
             packet.Write(AnimationId);
             packet.Write(AnimationWrapMode);
+            packet.Write(AnimationEpoch);
+            packet.Write(AnimationOrder);
         }
     }
 
@@ -161,6 +175,8 @@ internal class EntityUpdate : BaseEntityUpdate, IPoolable {
         if (UpdateTypes.Contains(EntityUpdateType.Animation)) {
             AnimationId = packet.ReadByte();
             AnimationWrapMode = packet.ReadByte();
+            AnimationEpoch = packet.ReadUInt();
+            AnimationOrder = packet.ReadUShort();
         }
     }
 
@@ -460,6 +476,13 @@ internal class ReliableEntityUpdate : BaseEntityUpdate, IPoolable {
     /// </summary>
     public bool IsActive { get; set; }
 
+    /// <summary>(coop, 0.7 looks, NOTES 2207) The active state's scene host epoch and number (TurnOrder): a copy and the
+    /// server's snapshot drop a resent older state, which left a copy off for good after the newer "on".</summary>
+    public uint ActiveEpoch { get; set; }
+
+    /// <summary>(coop, 0.7 looks) See <see cref="ActiveEpoch"/>.</summary>
+    public ushort ActiveNumber { get; set; }
+
     /// <summary>
     /// List of generic entity network data for entity components and FSM updates.
     /// </summary>
@@ -500,6 +523,8 @@ internal class ReliableEntityUpdate : BaseEntityUpdate, IPoolable {
         if (UpdateTypes.Contains(EntityUpdateType.Active)) {
             clone.UpdateTypes.Add(EntityUpdateType.Active);
             clone.IsActive = IsActive;
+            clone.ActiveEpoch = ActiveEpoch;
+            clone.ActiveNumber = ActiveNumber;
         }
 
         if (UpdateTypes.Contains(EntityUpdateType.Data)) {
@@ -546,6 +571,8 @@ internal class ReliableEntityUpdate : BaseEntityUpdate, IPoolable {
         Id = 0;
         UpdateTypes.Clear();
         IsActive = false;
+        ActiveEpoch = 0;
+        ActiveNumber = 0;
 
         // Return pooled objects before clearing
         foreach (var data in GenericData) {
@@ -585,6 +612,8 @@ internal class ReliableEntityUpdate : BaseEntityUpdate, IPoolable {
 
         if (UpdateTypes.Contains(EntityUpdateType.Active)) {
             packet.Write(IsActive);
+            packet.Write(ActiveEpoch);
+            packet.Write(ActiveNumber);
         }
 
         if (UpdateTypes.Contains(EntityUpdateType.Data)) {
@@ -633,6 +662,8 @@ internal class ReliableEntityUpdate : BaseEntityUpdate, IPoolable {
 
         if (UpdateTypes.Contains(EntityUpdateType.Active)) {
             IsActive = packet.ReadBool();
+            ActiveEpoch = packet.ReadUInt();
+            ActiveNumber = packet.ReadUShort();
         }
 
         if (UpdateTypes.Contains(EntityUpdateType.Data)) {

@@ -17,8 +17,10 @@ internal static class TollRule {
     /// <summary>The toll machine's FSM (its Prompt's RunFSM runs the payment: the yes/no box, then the coins).</summary>
     public const string MachineFsm = "Unlock Behaviour";
 
+    /// <summary>A bell bench's toll machine, or (0.7, known-differences row 97) a Bellway station's (Bellway_03): its FSM has
+    /// no Activated, which PlayMaker reads as false, so in Inert it waits unpaid (paid, it leaves Inert for Map Up).</summary>
     public static bool IsMachine(string fsmName, string objectName) =>
-        fsmName == MachineFsm && objectName.StartsWith("bell_toll_machine");
+        fsmName == MachineFsm && (objectName.StartsWith("bell_toll_machine") || objectName.StartsWith("Bellway Toll Machine"));
 
     /// <summary>
     /// Whether this game's machine plays the coins another game's player put in: still waiting in Inert, its payment

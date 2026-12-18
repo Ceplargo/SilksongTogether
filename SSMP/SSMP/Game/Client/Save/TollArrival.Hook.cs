@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
 
@@ -13,12 +14,20 @@ internal static partial class TollArrival {
     /// after its sequence, with no state left to answer it.
     /// </summary>
     public static void Apply(string name, bool value) {
+        if (!Scans(name, value)) return;
         foreach (var fsm in Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None)) {
             if (fsm.FsmName != Fsm) continue;
             foreach (var variable in Variables) {
                 var start = StartOf(variable);
+                var machineValue = fsm.FsmVariables.FindFsmString(variable)?.Value;
+                if (ClosesPrompt(value, name, machineValue, fsm.ActiveStateName) && OpenChoice() is { } box) {
+                    Logger.Info($"(coop) {name} arrived set: {fsm.gameObject.name}'s open yes/no box answered no here");
+                    box.SelectNo();
+                    break;
+                }
+
                 if (start == null || fsm.Fsm.GetState(start) == null ||
-                    !Plays(value, name, fsm.FsmVariables.FindFsmString(variable)?.Value, fsm.ActiveStateName)) {
+                    !Plays(value, name, machineValue, fsm.ActiveStateName)) {
                     continue;
                 }
 
@@ -29,4 +38,10 @@ internal static partial class TollArrival {
             }
         }
     }
+
+    /// <summary>The yes/no box waiting for this player's answer (its answers set as it opens), else null.</summary>
+    private static YesNoBox? OpenChoice() =>
+        Object.FindObjectsByType<YesNoBox>(FindObjectsSortMode.None)
+            .FirstOrDefault(b => HarmonyLib.Traverse.Create(b).Field("currentYes").GetValue() != null ||
+                                 HarmonyLib.Traverse.Create(b).Field("currentNo").GetValue() != null);
 }

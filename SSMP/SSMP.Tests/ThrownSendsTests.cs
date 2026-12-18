@@ -25,6 +25,35 @@ public class ThrownSendsTests {
     }
 
     [Fact]
+    public void The_Last_Judges_flame_wave_runs_on_past_the_line() {
+        // (0.7 sounds B, NOTES 1570) it rings 0.75 s into its Flare, past x 82 in Coral_Judge_Arena
+        Assert.True(ThrownSends.RunsOn("Last Judge Flame Wave(Clone)", 8f));
+        Assert.False(ThrownSends.RunsOn("Last Judge Censer(Clone)", 8f));
+    }
+
+    [Fact]
+    public void The_Last_Judges_stomp_wave_runs_on_past_the_line() {
+        // (0.7 looks, NOTES 2780) the steam it left in the room goes with it: ended at the line, 0.7 s after the stomp
+        Assert.True(ThrownSends.RunsOn("Last Judge Stomp Wave(Clone)", 8f));
+    }
+
+    [Fact]
+    public void The_Widows_bell_runs_on_below_the_line_as_deep_as_it_falls_in_play() {
+        // (0.7 hits, NOTES 2687) it recycles itself 1 s after it lands, by y -72; ended at -20, its rock dust went
+        // 0.5 s before the host's
+        Assert.True(ThrownSends.RunsOn("Spinner AtkBell(Clone)", -72f));
+        Assert.False(ThrownSends.RunsOn("Spinner AtkBell(Clone)", -ThrownSends.Deepest - 1f)); // one that falls for good
+    }
+
+    [Fact]
+    public void The_Widows_bells_End_Pause_goes_out_at_once() {
+        // (0.7 sounds B, NOTES 1573) her bell's one-frame End Pause at its spawn rang in the scene host's game alone
+        Assert.True(ThrownSends.AtOnce("Spinner AtkBell(Clone)", "Control", "End Pause"));
+        Assert.False(ThrownSends.AtOnce("Spinner AtkBell(Clone)", "Control", "Air"));
+        Assert.False(ThrownSends.AtOnce("BoneBeast AtkBell(Clone)", "Control", "End Pause"));
+    }
+
+    [Fact]
     public void An_update_counts_its_objects_in_a_byte() {
         Assert.Equal(255, ThrownSends.MaxSent);
     }

@@ -115,6 +115,42 @@ public class OwnClocksTests {
     }
 
     [Fact]
+    public void A_burst_off_here_is_not_started_by_a_word_with_no_time_left() {
+        // the host's word at its fall's end ("1.011 of its fall as sent, -0.04 s left; its own off") turned the
+        // copy's burst on for about a frame (own_clock run 2026-12-10_165124, NOTES 1948)
+        var at = (float t) => OwnClocks.BurstState(true, 7, t, 0, 2.5f);
+        Assert.False(OwnClocks.Apart(OwnClocks.Kind.Burst, "off", 0f, at(-0.04f), 1.011f));
+        Assert.False(OwnClocks.Apart(OwnClocks.Kind.Burst, "off", 0f, at(0f), 1.0f));
+        Assert.True(OwnClocks.Apart(OwnClocks.Kind.Burst, "off", 0f, at(0.05f), 0.98f));
+        Assert.True(OwnClocks.Apart(OwnClocks.Kind.Burst, at(1.0f), 0.5f, at(-0.04f), 1.011f));  // on here: still ended
+    }
+
+    [Fact]
+    public void A_word_older_than_the_newest_received_for_its_path_is_older() {
+        // run 2026-12-10_181020: hazard 5's "off" stamped 189.794 landed after its "on" stamped 189.921
+        var stamps = new NewestStamps();
+        Assert.False(stamps.Older("Set/hazard 5", 189.921f, out _));
+        Assert.True(stamps.Older("Set/hazard 5", 189.794f, out var newest));
+        Assert.Equal(189.921f, newest);
+        Assert.False(stamps.Older("Set (2)/hazard 5", 189.794f, out _));  // another path: its own newest
+        Assert.False(stamps.Older("Set/hazard 5", 189.921f, out _));  // a tell's words share one stamp: equal is not older
+        Assert.False(stamps.Older("Set/hazard 5", float.NaN, out _));  // unstamped: taken as before
+        Assert.False(stamps.Older("Set/hazard 5", 190.5f, out _));
+        Assert.True(stamps.Older("Set/hazard 5", 190.0f, out _));
+    }
+
+    [Fact]
+    public void A_new_scene_hosts_first_words_are_never_older() {
+        var stamps = new NewestStamps();
+        Assert.False(stamps.Older("Set/hazard 5", 500f, out _));
+        stamps.Clear();  // room entry, or the scene host changed
+        Assert.False(stamps.Older("Set/hazard 5", 120f, out _));
+        // no event (the scene host passed between two other games): a word more than NewClockS older is another clock
+        Assert.False(stamps.Older("Set/hazard 5", 120f - NewestStamps.NewClockS - 0.5f, out _));
+        Assert.True(stamps.Older("Set/hazard 5", 120f - NewestStamps.NewClockS - 0.6f, out _));
+    }
+
+    [Fact]
     public void A_bursts_flip_is_its_scales_signs() {
         Assert.Equal(0, OwnClocks.FlipOf(1f, 1f));
         Assert.Equal(1, OwnClocks.FlipOf(-1f, 1f));
@@ -129,11 +165,53 @@ public class OwnClocksTests {
         Assert.Equal(0.5f, OwnClocks.Lead(5f), 3);
     }
 
+    // (0.7 looks, NOTES 2090) the first-in scene host, still asking while alone, took a newcomer's own burst words as its
+    // clock (own_clock run 2026-12-10_153819, lead 0.316 s): only a game that is not the scene host takes a phase
     [Fact]
-    public void A_game_takes_a_phase_unless_it_is_the_scene_host_and_asked_nothing() {
-        Assert.True(OwnClocks.Takes(false, 100f));
-        Assert.True(OwnClocks.Takes(true, 0.3f));
-        Assert.False(OwnClocks.Takes(true, 100f));
+    public void Only_a_game_that_is_not_the_scene_host_takes_a_phase() {
+        Assert.True(OwnClocks.Takes(false));
+        Assert.False(OwnClocks.Takes(true));
+    }
+
+    // (0.7 looks, NOTES 2090 and 2091) a newcomer's first ask can reach the server before its own entry, which then drops
+    // the whole answer (own_clock at lag 50, Dock_16 host first), and a first answer can come late (a resend: 0.277 s),
+    // which skews the clock offset: it counts itself answered only on the scene host's pongs, three of them (the quickest
+    // sets the offset), not on the first phase word it takes
+    [Fact]
+    public void A_game_counts_itself_answered_after_three_pongs() {
+        Assert.False(OwnClocks.Answered(0));
+        Assert.False(OwnClocks.Answered(1));  // one pong alone, however quick, is not the answer
+        Assert.False(OwnClocks.Answered(2));
+        Assert.True(OwnClocks.Answered(3));
+        Assert.True(OwnClocks.Answered(4));
+    }
+
+    // past its asks (AskForS after it came in) short of three pongs: the fallback, said once
+    [Fact]
+    public void No_answer_is_said_once_its_asks_are_over_short_of_three_pongs() {
+        Assert.True(OwnClocks.NoAnswer(0, 5.1f));
+        Assert.True(OwnClocks.NoAnswer(2, 5.1f));
+        Assert.False(OwnClocks.NoAnswer(0, 4.9f));
+        Assert.False(OwnClocks.NoAnswer(3, 9f));
+    }
+
+    // (0.7 looks, NOTES 2091) the slow first answer (own_clock 2026-12-10_160726: a pong resent after a drop, 0.33 s):
+    // its clock offset is kept only until a quicker pong comes, so the offset is the quickest pong's
+    [Fact]
+    public void The_clock_offset_is_the_quickest_pongs() {
+        var best = float.PositiveInfinity;
+        var offset = 0f;
+        // the other game's clock 10 s ahead; the first pong 0.33 s (it waited 0.25 s on the way back), then 0.06 s, 0.05 s
+        foreach (var (askedAt, answeredAt, theirAt) in new[] { (100f, 100.33f, 110.04f), (100.5f, 100.56f, 110.53f), (101f, 101.05f, 111.025f) }) {
+            if (!OwnClocks.Quicker(answeredAt - askedAt, best)) continue;
+            best = answeredAt - askedAt;
+            offset = OwnClocks.Offset(askedAt, answeredAt, theirAt);
+        }
+        Assert.Equal(0.05f, best, 3);
+        Assert.Equal(10f, offset, 3);
+        Assert.Equal(9.875f, OwnClocks.Offset(100f, 100.33f, 110.04f), 3);  // the slow one's: 0.125 s off
+        Assert.False(OwnClocks.Quicker(-0.01f, float.PositiveInfinity));  // a pong to an ask from before this room
+        Assert.False(OwnClocks.Quicker(0.06f, 0.05f));
     }
 
     [Fact]
@@ -184,5 +262,12 @@ public class OwnClocksTests {
         Assert.True(OwnClocks.Froze(1.0f));
         Assert.True(OwnClocks.Froze(0.3f));
         Assert.False(OwnClocks.Froze(0.05f));
+    }
+
+    [Fact]
+    public void A_frame_a_burst_word_waits_out_is_far_shorter_than_a_freeze() {
+        Assert.True(OwnClocks.LongFrame(0.177f));  // the laptop's hitch, under the freeze's 0.25 s
+        Assert.True(OwnClocks.LongFrame(0.05f));
+        Assert.False(OwnClocks.LongFrame(1f / 30f));  // 30 frames a second: a frame's own step, as every word has
     }
 }

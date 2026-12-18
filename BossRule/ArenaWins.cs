@@ -112,6 +112,7 @@ internal static class ArenaWins {
     public static void EndHere(BattleScene battle, ArenaStep step) {
         WonHere.Add(PathOf(battle.transform));
         if (step == ArenaStep.End) {
+            ArenaWaves.CatchUp(battle);  // a last wave that came with the win (the Slab Key)
             battle.DoEndBattle();
         } else {
             StartGate.BattleStarted(battle) = false;

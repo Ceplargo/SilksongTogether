@@ -550,9 +550,30 @@ internal class UiManager : IUiManager {
         
         if (newGame) {
             GM.StartCoroutine(GM.RunStartNewGame());
+        } else if (WaitsForRoomChange()) {
+            GM.StartCoroutine(ContinueAfterRoomChange());
         } else {
             GM.ContinueGame();
         }
+    }
+
+    /// <summary>
+    /// (coop, 0.7 hits) Whether this game is in a room change of its own: a join accepted while playing (a Steam
+    /// invite or a friend's-list join taken from the overlay, SteamManager.JoinLobby) whose continue came while a door's
+    /// room load was under way. ContinueGame's own load of the save's room then started on top of it: the game came out
+    /// in the door's room with the save's room as its scene name, no tilemap, a respawn that threw, and no hero
+    /// (boss_spectate's forced twin, NOTES 1925). From the menu this is never so.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool WaitsForRoomChange() =>
+        GM.IsInSceneTransition || GM.GameState is GameState.EXITING_LEVEL or GameState.ENTERING_LEVEL;
+
+    /// <summary>(coop, 0.7 hits) The continue once the room change under way has ended, at most 15 s later.</summary>
+    private static IEnumerator ContinueAfterRoomChange() {
+        Logger.Info("(coop) continue waits for the room change under way");
+        for (var waited = 0f; waited < 15f && WaitsForRoomChange(); waited += Time.unscaledDeltaTime) yield return null;
+        Logger.Info($"(coop) continue after the room change (state {GM.GameState})");
+        GM.ContinueGame();
     }
 
     /// <summary>

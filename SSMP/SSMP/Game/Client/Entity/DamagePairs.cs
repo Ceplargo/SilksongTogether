@@ -61,6 +61,17 @@ internal static class DamagePairs {
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool KeepsDamageActivation() => true;
 
+    /// <summary>(coop, 0.7 hits) Other games: a replayed ActivateGameObjectDelay of a copy box object the scene host's
+    /// damage words switch is left out, and the words alone switch it. The replay's wait ran from its own arrival, apart
+    /// from the words: Lace's Combo Slash 1, on by the words, went off by the replay's off one frame later (8 ms of her
+    /// 42) and on again by the next word, or stayed on about 150 ms (2026-12-12_035547 and 041023-sweep-pair2, lag 50).
+    /// </summary>
+    internal static bool SkipsDelayedSwitch(bool wordsSwitchIt) => wordsSwitchIt && WordsOwnDelayedSwitch();
+
+    /// <summary>The switch the twin skips: the replayed delayed switch runs on the box as before.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool WordsOwnDelayedSwitch() => true;
+
     /// <summary>(coop) Test-only, set by CoopQA: log unmatched boxes.
     /// </summary>
     internal static bool Logs;

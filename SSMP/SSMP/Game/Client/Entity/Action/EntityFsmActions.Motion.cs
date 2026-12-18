@@ -1,6 +1,9 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
@@ -709,6 +712,55 @@ internal static partial class EntityFsmActions {
 
     #endregion
 
+    #region FlingObject
+
+    /// <summary>
+    /// (coop, 0.7 sounds B, NOTES 2747) Builds network data from the FSM action: the speed the scene host's random throw
+    /// gave what its state created or took off its parent (CreatedFlings), and the place it was thrown from: a copy's
+    /// pin and mask hung 1 to 2 units off the scene host's, and landed up to 2.5 apart (0.7 looks, NOTES 2783).
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, FlingObject action) {
+        var flung = action.flungObject.OwnerOption == OwnerDefaultOption.UseOwner
+            ? null
+            : action.flungObject.GameObject;
+        if (!CreatedFlings.Sends(flung?.Name,
+                action.State.Actions.OfType<CreateObject>().Select(create => create.storeObject?.Name),
+                action.State.Actions.OfType<SetParent>().Where(free => free.parent?.Value == null)
+                    .Select(free => free.gameObject?.GameObject?.Name))) {
+            return false;
+        }
+
+        var rigidbody = flung!.Value != null ? flung.Value.GetComponent<Rigidbody2D>() : null;
+        if (rigidbody == null) {
+            return false;
+        }
+
+        data.Packet.Write(rigidbody.linearVelocity.x);
+        data.Packet.Write(rigidbody.linearVelocity.y);
+        data.Packet.Write(flung.Value.transform.position.x);
+        data.Packet.Write(flung.Value.transform.position.y);
+        return true;
+    }
+
+    /// <summary>Applies network data to the FSM action: the scene host's throw on this game's copy of the object.</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, FlingObject action) {
+        // a start-up state's action comes with no data (EntityInitializer): no throw
+        if (data == null) {
+            return;
+        }
+
+        var velocity = new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat());
+        var place = new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat());
+        var flung = action.Fsm.GetOwnerDefaultTarget(action.flungObject);
+        var rigidbody = flung != null ? flung.GetComponent<Rigidbody2D>() : null;
+        if (rigidbody != null) {
+            flung!.transform.position = new Vector3(place.x, place.y, flung.transform.position.z);
+            rigidbody.linearVelocity = velocity;
+        }
+    }
+
+    #endregion
+
     #region SetVelocityAsAngle
 
     /// <summary>Builds network data from the FSM action.</summary>
@@ -992,7 +1044,49 @@ internal static partial class EntityFsmActions {
             return;
         }
 
-        collider.enabled = data == null ? action.active.Value : data.Packet.ReadBool();
+        SwitchCollider(action, collider, data == null ? action.active.Value : data.Packet.ReadBool(), action.resetOnExit);
+    }
+
+    /// <summary>(coop, 0.7 looks) Colliders whose reset waits for a physics step (ColliderResets.Waits).</summary>
+    private static readonly Dictionary<Collider2D, Coroutine> WaitingResets = [];
+
+    /// <summary>(coop, 0.7 looks) Switches a copy's collider, and as the action does when its state ends, puts it back once
+    /// the scene host's FSM leaves the state, or before a later state's switch of the same object (ColliderResets,
+    /// LaterSwitches).</summary>
+    private static void SwitchCollider(FsmStateAction action, Collider2D collider, bool active, bool resetOnExit) {
+        RunEarlyResets(action.Fsm, action.State.Name, collider.gameObject);
+        if (WaitingResets.TryGetValue(collider, out var waiting)) {
+            if (!active && !resetOnExit) return;  // it is going off already, after its physics step
+            MonoBehaviourUtil.Instance.StopCoroutine(waiting);
+            WaitingResets.Remove(collider);
+        }
+
+        collider.enabled = active;
+        if (ColliderResets.OnExit(resetOnExit, active, IsObjectInRegistry(collider.gameObject)) is not { } back) {
+            return;
+        }
+
+        var onAt = Time.fixedTime;
+        new ActionInState {
+            Fsm = action.Fsm,
+            StateName = action.State.Name,
+            Target = collider.gameObject,
+            ExitAction = () => {
+                if (collider == null) return;
+                if (ColliderResets.Waits(back, onAt, Time.fixedTime)) {
+                    WaitingResets[collider] = MonoBehaviourUtil.Instance.StartCoroutine(ResetAfterStep());
+                } else {
+                    collider.enabled = back;
+                }
+            }
+        }.Register();
+        return;
+
+        IEnumerator ResetAfterStep() {
+            while (ColliderResets.Waits(back, onAt, Time.fixedTime)) yield return null;
+            WaitingResets.Remove(collider);
+            if (collider != null) collider.enabled = back;
+        }
     }
 
     #endregion
@@ -1045,7 +1139,7 @@ internal static partial class EntityFsmActions {
 
         var collider = gameObject.GetComponent<PolygonCollider2D>();
         if (collider != null) {
-            collider.enabled = data == null ? action.active.Value : data.Packet.ReadBool();
+            SwitchCollider(action, collider, data == null ? action.active.Value : data.Packet.ReadBool(), action.resetOnExit);
         }
     }
 

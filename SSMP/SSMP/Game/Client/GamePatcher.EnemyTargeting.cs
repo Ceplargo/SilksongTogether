@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using HutongGames.PlayMaker;
@@ -246,7 +247,7 @@ internal partial class GamePatcher {
     private void RegisterTargetedFsmActionEnterHooks() {
         DisposeTargetedFsmActionEnterHooks();
 
-        foreach (var actionName in ActionRegistry.TargetedFsmActionTypes) {
+        foreach (var actionName in ActionRegistry.TargetedFsmActionTypes.Concat(TargetVariables.BatChecks)) {
             var actionType = GetFsmActionTypeByName(actionName);
             if (actionType == null) {
                 continue;
@@ -416,7 +417,7 @@ internal partial class GamePatcher {
     /// <param name="action">The FSM action to retarget.</param>
     private static void ForceApprovedTargetOnFsmAction(FsmStateAction action) {
         var requester = action.Fsm?.GameObject;
-        if (requester == null) {
+        if (requester == null || !IsTargetedAction(action, requester)) {
             return;
         }
 
@@ -525,12 +526,20 @@ internal partial class GamePatcher {
                 continue;
             }
 
-            if (!ActionRegistry.TargetedFsmActionTypes.Contains(action.GetType().Name)) {
+            if (!IsTargetedAction(action, fsm.gameObject)) {
                 continue;
             }
 
             RetargetFsmActionGameObjectFields(action, approvedTarget);
         }
+    }
+
+    /// <summary>(coop, 0.7 sounds A) Whether an action aims at its enemy's approved target: a registered type, or one of a
+    /// Citadel Bat's two other tests of its target (TargetVariables.BatChecks).</summary>
+    private static bool IsTargetedAction(FsmStateAction action, GameObject owner) {
+        var type = action.GetType().Name;
+        return ActionRegistry.TargetedFsmActionTypes.Contains(type) ||
+               TargetVariables.AimsBatCheck(type, action.Fsm?.Name, owner.name);
     }
 
     /// <summary>
@@ -590,11 +599,21 @@ internal partial class GamePatcher {
         }
 
         var isTargetVariable = !string.IsNullOrEmpty(variableName) && IsTargetVariableName(variableName);
-        var isHeroLikeValue =
-            currentTarget == null || currentTarget == approvedTarget ||
-            PlayerTargetRegistry.IsHeroLikeObject(currentTarget);
+        // (coop, 0.7 hits) empty is the hero only where it stands for the hero (TargetVariables.EmptyMeansHero)
+        var isHeroLikeValue = currentTarget == null
+            ? TargetVariables.EmptyMeansHero(variableName)
+            : currentTarget == approvedTarget || PlayerTargetRegistry.IsHeroLikeObject(currentTarget);
 
         if (!isTargetVariable && !isHeroLikeValue) {
+            // (coop, 0.7 hits) once per action and field in a room, which enemies the empty-field rule touched; a later
+            // pass (it can come every frame) allocates nothing
+            var owner = action.Fsm?.GameObject;
+            if (currentTarget == null && owner != null && TargetVariables.LineOnce(
+                    UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle, owner.scene.handle, action, field,
+                    (action, owner, field, variableName), LeftEmptyLine) is { } line) {
+                Logger.Info(line);
+            }
+
             return;
         }
 
@@ -654,13 +673,13 @@ internal partial class GamePatcher {
     /// <see langword="true"/> when the variable is safe to rewrite to an approved player target; otherwise
     /// <see langword="false"/>.
     /// </returns>
-    private static bool IsTargetVariableName(string variableName) {
-        return variableName.Equals("Hero", StringComparison.OrdinalIgnoreCase) ||
-               variableName.Equals("Target", StringComparison.OrdinalIgnoreCase) ||
-               variableName.Equals("Target Object", StringComparison.OrdinalIgnoreCase) ||
-               variableName.Equals("TargetObject", StringComparison.OrdinalIgnoreCase) ||
-               variableName.Equals("Player", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsTargetVariableName(string variableName) => TargetVariables.IsTarget(variableName);
+
+    /// <summary>(coop, 0.7 hits) The info line for a target field the empty-field rule left empty: a static builder, so
+    /// passing it allocates nothing.</summary>
+    private static readonly Func<(FsmStateAction, GameObject, FieldInfo, string), string> LeftEmptyLine = s =>
+        $"(coop) empty target left: {s.Item2.name}'s {s.Item1.Fsm?.Name} {s.Item1.State?.Name} " +
+        $"{s.Item1.GetType().Name}.{s.Item3.Name} = \"{s.Item4}\" in {s.Item2.scene.name}";
 
     /// <summary>
     /// Gets all instance fields of an FSM action type that store <see cref="FsmGameObject"/> values.

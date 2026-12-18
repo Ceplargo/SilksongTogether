@@ -58,11 +58,14 @@ internal sealed class CutsceneFollower {
     /// </summary>
     public void Tick() {
         if (_endingDue != null) PlayDueEnding();
+        if (_pay != null) GivePay();
+        if (RepairDue) RepairHearts();
         var scene = GameManager.SilentInstance?.sceneName;
         if (scene != _scene) {
             Stop();
             _scene = scene;
             Reward.Moved(scene);
+            _hadAtEntry = scene != null && PlayerData.instance is { } pd && HeartRepair.Had(scene, pd.GetBool);
             if (scene == null) return;
             foreach (var entry in CutsceneCatalog.InRoom(_catalog, scene).Where(e => e.Follow && (!e.KeepsHero || FollowsRides())
                          && (!e.OneChoice || FollowsChoices()))) {
@@ -83,6 +86,8 @@ internal sealed class CutsceneFollower {
             w.Handler = state => {
                 if (w.Run.Entered(state.Name, _following, _runsBoss() && TellsBossMoves())) {
                     _send(_scene!, w.Entry.Name, state.Name, w.Run.Sent);
+                    // (0.7 sounds B, NOTES 2154) this game leads a heart's run: its +1 is asked of the server too
+                    if (w.Run.Sent == 1 && w.Run.Leads) HoldReward(w.Entry, HeartGrants.Me);
                 }
                 // a following game, or one that does not run the room's boss (whose own start would give it back)
                 // (a crest cancelled by a hit on its setter at the stab ends at Cancel, giving only the setter back)
@@ -107,7 +112,7 @@ internal sealed class CutsceneFollower {
     }
 
     /// <summary>Another game in this room sent that its cutscene (by name) entered a state, its run's seq-th told.</summary>
-    public void Received(string scene, string name, string state, ushort seq) {
+    public void Received(string scene, string name, string state, ushort seq, ushort from = 0) {
         if (scene != _scene) {
             // (0.5.1 world B) her ending, chosen in another game, while this game's player is elsewhere
             if (EndingRule.Elsewhere(name, state) is { } ending && EndingRule.Plays(_scene, scene, ending) && PlaysEndingElsewhere()) {
@@ -118,7 +123,7 @@ internal sealed class CutsceneFollower {
             return;
         }
         if (_watched.FirstOrDefault(w => w.Entry.Name == name && w.Fsm != null) is { } watched) {
-            Follow(watched.Fsm!, watched.Run, seq, state, watched.Entry, _runsBoss());
+            Follow(watched.Fsm!, watched.Run, seq, state, watched.Entry, _runsBoss(), from);
         }
     }
 
@@ -128,7 +133,7 @@ internal sealed class CutsceneFollower {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     public static void Follow(PlayMakerFSM fsm, CutsceneRun run, ushort seq, string state, CutsceneEntry? entry = null,
-        bool runsBoss = false) {
+        bool runsBoss = false, ushort leader = 0) {
         // an FSM off in this game (the opening's, once this game's values say it played) never runs on to its end, so its
         // follow would hold this game's hero for good
         if (!fsm.isActiveAndEnabled) {
@@ -181,7 +186,9 @@ internal sealed class CutsceneFollower {
             // the setter's own walk up to it (a shrine's interaction) took that hero's control before the start: this
             // game's hero stops with it; the cutscene's end gives both back (the shrine's Set Finished)
             if (starting && !keepsHero && HeroController.SilentInstance is { } hero) hero.RelinquishControl();
-            if (starting && entry != null) Reward.Followed(entry);
+            if (starting && entry != null) {
+                HoldReward(entry, leader);
+            }
             if (!keepsHero) CloseMessages();
             fsm.SetState(state);
             if (run.HoldsInput) Held.Add(fsm.Fsm);
@@ -216,15 +223,108 @@ internal sealed class CutsceneFollower {
     public static bool EndsAtRelease() => true;
 
     /// <summary>
-    /// (0.4 world Task 17) HeroController.AddToMaxSilkRegen in a game that followed a heart's run into its memory: its
-    /// heart adds one as its hero comes back (Silk Heart Memory Return), on top of the leader's write that already came
-    /// (heart4: silkRegenMax 0 to 2 in both games, the game alone 0 to 1). Not added here; the leader's write brings it.
+    /// (0.4 world Task 17; 0.7 sounds B, NOTES 2154) HeroController.AddToMaxSilkRegen in a game in a heart's run, led or
+    /// followed: each game's heart adds one as its hero comes back (Silk Heart Memory Return), and the additive share
+    /// doubled it (heart4: 0 to 2). Not added here: asked of the server, whose first grant of the run gives it, in the
+    /// game whose return set the win flag (HeartGrants). Not connected: added as the game alone adds it.
     /// </summary>
     public static bool RewardPrefix(int amount) {
-        if (Reward.Held is not { } held || !OneReward()) return true;
-        Debug.Log($"[BossRule] The cutscene {held}'s reward (silkRegenMax +{amount}) is its leader's: not added here");
+        // (0.7 sounds B, NOTES 2109) a heart the save already had as this game came into its memory, added again: a
+        // friend's own respawn point inside the memory brings its game back in alone after the shared save has the heart,
+        // and its walk out added a second (sb-mrlwalk-3). The game alone sets the flag inside, just before the add, and
+        // never runs that memory again
+        if (!_giving && _hadAtEntry && SkipsHadHeart()) {
+            Debug.Log("[BossRule] A heart's add skipped: this memory's heart is already in the save");
+            return false;
+        }
+
+        if (_giving || Reward.Held is not { } held || !OneReward() || _run is not { } run || run.Name != held) return true;
+        if (SendReward?.Invoke(BossPacketId.RewardAsk, new RewardRun { Name = held, Leader = run.Leader }) != true) return true;
+        _asked[held] = run;
+        Debug.Log($"[BossRule] The cutscene {held}'s reward (silkRegenMax +{amount}) asked of the server");
         return false;
     }
+
+    /// <summary>(0.7 sounds B, NOTES 2154) Sends a heart run's ask or "given" to the server; false when not connected.</summary>
+    internal static Func<BossPacketId, RewardRun, bool>? SendReward;
+
+    private static (string Name, ushort Leader, int Target)? _run;
+    private static bool _hadAtEntry;
+    private static readonly Dictionary<string, (string Name, ushort Leader, int Target)> _asked = new();
+    private static (string Name, ushort Leader, int Target)? _pay;
+    private static bool _giving;
+
+    /// <summary>This game's run of a heart started (leader: HeartGrants.Me when this game leads): its +1 is held, to give
+    /// up to the value at the start + 1.</summary>
+    private static void HoldReward(CutsceneEntry entry, ushort leader) {
+        Reward.Followed(entry);
+        if (entry.OneReward && PlayerData.instance is { } pd) _run = (entry.Name, leader, pd.silkRegenMax + 1);
+    }
+
+    /// <summary>(0.7 sounds B, NOTES 2154) The server granted this game's ask: it gives, once its hero is in play.</summary>
+    public static void Granted(string name) {
+        if (_asked.TryGetValue(name, out var run)) _pay = run;
+        else Debug.Log($"[BossRule] The cutscene {name}'s grant came with no ask from this game");
+    }
+
+    /// <summary>A grant given once this game's hero is in play (one can come between rooms), up to its value, then told.
+    /// </summary>
+    private static void GivePay() {
+        if (_pay is not { } pay || PlayerData.instance is not { } pd || HeroController.SilentInstance is not { } hero) return;
+        _pay = null;
+        _asked.Remove(pay.Name);
+        var before = pd.silkRegenMax;
+        var n = MemoryReward.ToGive(pay.Target, before, GivesToValue());
+        if (n > 0 && GivesGranted()) {
+            _giving = true;
+            try {
+                hero.AddToMaxSilkRegen(n);
+            } finally {
+                _giving = false;
+            }
+        }
+        SendReward?.Invoke(BossPacketId.RewardGiven, new RewardRun { Name = pay.Name, Leader = pay.Leader });
+        Debug.Log($"[BossRule] The cutscene {pay.Name}'s reward granted here: silkRegenMax {before} -> " +
+                  $"{pd.silkRegenMax} (up to {pay.Target})");
+    }
+
+    /// <summary>(0.7 sounds B, NOTES 2154) The server told this game, the host's own, to give back a lost heart.</summary>
+    internal static bool RepairDue;
+
+    /// <summary>Given once this game's hero is in play: silkRegenMax up to the count of the read hearts' flags.</summary>
+    private static void RepairHearts() {
+        if (PlayerData.instance is not { } pd || HeroController.SilentInstance is not { } hero) return;
+        RepairDue = false;
+        var flags = HeartRepair.Flags.Count(pd.GetBool);
+        var before = pd.silkRegenMax;
+        var n = HeartRepair.ToRepair(before, flags);
+        if (n <= 0 || !RepairsHearts()) return;
+        _giving = true;
+        try {
+            hero.AddToMaxSilkRegen(n);
+        } finally {
+            _giving = false;
+        }
+        Debug.Log($"[BossRule] A Silk Heart this save lost given back: silkRegenMax {before} -> {pd.silkRegenMax} " +
+                  $"({flags} of the hearts' flags)");
+    }
+
+    /// <summary>(0.7 sounds B, NOTES 2154) Whether the host's game gives back a heart a 0.6 save lost.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // memory_reward_leave's leg C red switches it off with a patch
+    public static bool RepairsHearts() => true;
+
+    /// <summary>(0.7 sounds B, NOTES 2109) Whether a heart's add inside its memory is skipped once its flag is set.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // memory_reward_leave's leg D red switches it off with a patch
+    public static bool SkipsHadHeart() => true;
+
+    /// <summary>(0.7 sounds B, NOTES 2154) Whether a granted game gives the heart's +1.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // memory_reward_leave's twin switches it off with a patch (it then reads false)
+    public static bool GivesGranted() => true;
+
+    /// <summary>(0.7 sounds B, NOTES 2149) Whether a grant gives up to its value (off: one more, a passed grant's
+    /// double).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check switches it off with a patch
+    public static bool GivesToValue() => true;
 
     /// <summary>Whether a followed heart's reward is its leader's alone (0.4 world Task 17).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // memory_follow's twin switches it off with a patch (it then reads false)

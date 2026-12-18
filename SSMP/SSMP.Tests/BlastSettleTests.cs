@@ -38,4 +38,21 @@ public class BlastSettleTests {
         Assert.Equal((3f, 1f), atSwitchOn);
         Assert.Equal((5f, -1f), body);
     }
+
+    // the host's "came on fresh" bit rides in the flag byte beside the facing; each reads back alone
+    [Fact]
+    public void The_fresh_bit_reads_back_beside_the_facing() {
+        var right = BlastSettle.WithFresh(BlastSettle.FacesRight, true);
+        Assert.True(BlastSettle.Fresh(right));
+        Assert.True(BlastSettle.HasPlace(right));
+        Assert.Equal(1f, BlastSettle.Sign(right));
+        var left = BlastSettle.WithFresh(BlastSettle.FacesLeft, true);
+        Assert.True(BlastSettle.HasPlace(left));
+        Assert.Equal(-1f, BlastSettle.Sign(left));
+        var none = BlastSettle.WithFresh(BlastSettle.NoPlace, true);
+        Assert.True(BlastSettle.Fresh(none));
+        Assert.False(BlastSettle.HasPlace(none));
+        Assert.False(BlastSettle.Fresh(BlastSettle.WithFresh(BlastSettle.FacesLeft, false)));
+        Assert.Equal(BlastSettle.FacesLeft, BlastSettle.WithFresh(BlastSettle.FacesLeft, false));
+    }
 }

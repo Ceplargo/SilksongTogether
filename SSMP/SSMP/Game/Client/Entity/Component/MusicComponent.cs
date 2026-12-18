@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using HutongGames.PlayMaker.Actions;
 using MonoMod.RuntimeDetour;
 using Newtonsoft.Json;
@@ -238,6 +239,8 @@ internal class MusicComponent : EntityComponent {
 
         if (IsControlled) return;
 
+        if (IsOwnHeros(action.Fsm.Name)) return;
+
         if (action.musicCue.Value is not MusicCue musicCue) return;
 
         if (!MusicCueDataByName.TryGetValue(musicCue.name, out var cueData)) {
@@ -267,6 +270,8 @@ internal class MusicComponent : EntityComponent {
 
         if (IsControlled) return;
 
+        if (IsOwnHeros(action.Fsm.Name)) return;
+
         if (action.snapshot.Value is not AudioMixerSnapshot snapshot) return;
 
         if (!SnapshotDataByName.TryGetValue(snapshot.name, out var snapshotData)) {
@@ -279,6 +284,19 @@ internal class MusicComponent : EntityComponent {
         SendMusicPacket(_lastMusicCueIndex, snapshotData.Index);
         _lastSnapshotIndex = snapshotData.Index;
     }
+
+    /// <summary>(coop, 0.7) Whether an FSM sets the sound of this game's own hero, not the room's: its muffling while
+    /// hurt ("Damaged", then "Normal"), and its death, which silences the music and the room (the cue None).</summary>
+    private static bool IsOwnHeros(string fsm) =>
+        fsm == "Hero Damaged Effects" && HurtSoundStaysLocal() || fsm == "Hero Death Anim" && DeathSoundStaysLocal();
+
+    /// <summary>(coop, 0.7) Whether a dying hero's silence stays in its own game.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private static bool DeathSoundStaysLocal() => true;
+
+    /// <summary>(coop, 0.7) Whether a hurt hero's sound setting stays in its own game.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private static bool HurtSoundStaysLocal() => true;
 
     /// <summary>
     /// Sends a network packet containing the updated music cue and audio snapshot indices.
@@ -364,7 +382,14 @@ internal class MusicComponent : EntityComponent {
     /// <param name="self">The PlayMakerFSM instance being enabled.</param>
     private static void OnFsmEnable(Action<PlayMakerFSM> orig, PlayMakerFSM self) {
         orig(self);
+        Resolve(self);
+    }
 
+    /// <summary>
+    /// Resolves the music cues and audio snapshots an FSM's actions name (as its enabling does; coop, 0.7 looks: also
+    /// for a hidden original's FSM held off before it was ever enabled, HiddenFsms).
+    /// </summary>
+    internal static void Resolve(PlayMakerFSM self) {
         foreach (var state in self.FsmStates) {
             foreach (var action in state.Actions) {
                 switch (action) {

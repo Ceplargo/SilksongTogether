@@ -117,6 +117,25 @@ public class TakeoverStatesTests {
     public void A_clip_the_copy_has_ended_plays_again_where_the_state_waits_on_its_events() =>
         Assert.Equal(0, TakeoverStates.PlayOnFrame(false, 7, 8, true));
 
+    // (0.7 sounds A, NOTES 2080) the Conchflies' Driller A taken over in Air Antic1 D (it moves on at Drill Antic's
+    // frame event, before the clip's loop section) while its copy plays in that loop: started at the loop it never
+    // moved on (fix-p1-31, p1-43, p2-46; probe_clip_takeover), so a loop-section clip goes from frame 0 there too
+    [Fact]
+    public void A_loop_section_clip_plays_from_its_frame_where_the_state_waits_on_its_events() =>
+        Assert.True(TakeoverStates.PlaysFromFrame(false, true, true));
+
+    // a loop-section clip in a state that does not wait on its events: from its loop's start, as before
+    [Fact]
+    public void A_loop_section_clip_in_a_state_not_waiting_on_it_loops_as_before() =>
+        Assert.False(TakeoverStates.PlaysFromFrame(false, true, false));
+
+    // a play-once clip goes from its frame (PlayOnFrame), whatever the state waits on; a looping clip never does
+    [Fact]
+    public void A_play_once_clip_plays_from_its_frame_and_a_loop_does_not() {
+        Assert.True(TakeoverStates.PlaysFromFrame(true, false, false));
+        Assert.False(TakeoverStates.PlaysFromFrame(false, false, true));
+    }
+
     // the original's clip of that name is shorter than the copy's frame
     [Fact]
     public void A_frame_past_the_clip_is_its_last() => Assert.Equal(7, TakeoverStates.PlayOnFrame(true, 10, 8, false));
@@ -154,4 +173,21 @@ public class TakeoverStatesTests {
     [InlineData(1f, null, "", false)]
     public void A_scale_event_leaves_its_state_when_it_names_an_event(float scale, string? positive, string? negative,
         bool leaves) => Assert.Equal(leaves, TakeoverStates.ScaleEventLeaves(scale, positive, negative));
+
+    // (0.7 sounds A, NOTES 2146) the Conchflies' Driller A taken over in Stomp Aim (no clip of its own) with its copy's
+    // Drill Antic started in its loop; Air Antic1 D then asks for Drill Antic, which tk2d's Play does not restart while
+    // it plays, so its frame-10 event never came (probe_stomp_clip, 3 of 3)
+    [Fact]
+    public void The_takeovers_clip_asked_for_again_while_it_plays_replays() =>
+        Assert.True(TakeoverStates.ReplaysTakenClip(marked: "Drill Antic", playing: "Drill Antic", isPlaying: true,
+            asked: "Drill Antic"));
+
+    // another clip asked for, or another playing, or it stopped, or no mark: tk2d's own Play decides, as before
+    [Theory]
+    [InlineData("Drill Antic", "Drill Antic", true, "Spit Antic")]
+    [InlineData("Drill Antic", "ShootEmerge", true, "Drill Antic")]
+    [InlineData("Drill Antic", "Drill Antic", false, "Drill Antic")]
+    [InlineData(null, "Drill Antic", true, "Drill Antic")]
+    public void Anything_else_plays_as_before(string? marked, string? playing, bool isPlaying, string? asked) =>
+        Assert.False(TakeoverStates.ReplaysTakenClip(marked, playing, isPlaying, asked));
 }

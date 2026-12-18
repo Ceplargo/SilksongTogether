@@ -81,6 +81,20 @@ internal partial class GamePatcher {
     /// </summary>
     private Hook? _damageEnemiesProcessDamageBufferHook;
 
+    /// <summary>(coop, 0.7 hits) A breaker's break or hit on a Breakable (PropHits): a copy's passes props by, the
+    /// scene host's original's is sent.</summary>
+    private Hook? _breakableBreakFromBreakerHook;
+
+    private Hook? _breakableHitFromBreakerHook;
+
+    /// <summary>(coop, 0.7 sounds B) A body's touch on a chain link (ChainTouches): a copy's passes by, the scene host's
+    /// original's is sent.</summary>
+    private Hook? _chainLinkCollisionHook;
+    private Hook? _damageHeroCollisionHook, _damageHeroThunkHook;
+
+    /// <summary>(0.7 sounds A) A taken-over original's clip replayed from frame 0 (TakenClips).</summary>
+    private Hook? _playWithEventsHook;
+
     private Hook? _cameraShakeManagerDoShakeHook;
 
     /// <summary>(coop) The hook on AudioEventManager.TryPlayAudioClip, for KillSounds.</summary>
@@ -200,6 +214,24 @@ internal partial class GamePatcher {
         _damageEnemiesProcessDamageBufferHook = TryCreateHook(
             typeof(DamageEnemies), "ProcessDamageBuffer", DamageEnemiesOnProcessDamageBuffer
         );
+        _breakableBreakFromBreakerHook = TryCreateHook(
+            typeof(Breakable), nameof(Breakable.BreakFromBreaker), BreakableOnBreakFromBreaker
+        );
+        _breakableHitFromBreakerHook = TryCreateHook(
+            typeof(Breakable), nameof(Breakable.HitFromBreaker), BreakableOnHitFromBreaker
+        );
+        _chainLinkCollisionHook = TryCreateHook(
+            typeof(ChainLinkInteraction), "OnCollisionEnter2D", ChainLinkOnCollisionEnter2D
+        );
+        _damageHeroCollisionHook = TryCreateHook(
+            typeof(DamageHero), "OnCollisionEnter2D", DamageHeroOnCollisionEnter2D
+        );
+        _damageHeroThunkHook = TryCreateHook(
+            typeof(DamageHero), "TerrainThunkCondition", DamageHeroOnTerrainThunkCondition
+        );
+        _playWithEventsHook = TryCreateHook(
+            typeof(Tk2dPlayAnimationWithEvents), "DoPlayAnimationWithEvents", PlayWithEventsOnDoPlay
+        );
         _cameraShakeManagerDoShakeHook = TryCreateHook(
             typeof(CameraShakeManager), "DoShake", CameraShakeManagerOnDoShake,
             parameterTypes: [typeof(ICameraShake), typeof(UnityEngine.Object), typeof(bool), typeof(bool), typeof(bool)]
@@ -280,6 +312,11 @@ internal partial class GamePatcher {
             Logger.Error("Could not hook FlingUtils#FlingObject: method does not exist");
         }
         AddHook(typeof(DamageEnemies), nameof(DamageEnemies.LateFixedUpdate), DamageEnemiesOnLateFixedUpdate);
+        // (coop, 0.7 looks, fix 4(b)) a room FSM's collision break by the scene host's original goes to the other games
+        AddHook(typeof(HutongGames.PlayMaker.Actions.Collision2dEvent), "CollisionEnter2D", Collision2dEventOnEnter,
+            [typeof(Collision2D)]);
+        AddHook(typeof(HutongGames.PlayMaker.Actions.Collision2dEventLayer), "DoCollisionEnter2D",
+            Collision2dEventLayerOnEnter, [typeof(Collision2D)]);
         AddHook(typeof(HeroController), nameof(HeroController.CanRecoil), HeroControllerOnCanRecoil);
         AddHook(typeof(HeroController), nameof(HeroController.RecoilDown), HeroControllerOnRecoilDown);
         // (coop, 0.3.21) the soft landings the game spawns for this game's hero: Landing sends only those
@@ -296,6 +333,8 @@ internal partial class GamePatcher {
         AddHook(typeof(BounceBalloon), nameof(BounceBalloon.Hit), IgnoreRemoteHit<BounceBalloon>);
         AddHook(typeof(BreakableHolder), nameof(BreakableHolder.Hit), StruckThingOnHit<BreakableHolder>);
         AddHook(typeof(RosaryCache), nameof(RosaryCache.Hit), StruckThingOnHit<RosaryCache>);
+        AddHook(typeof(HutongGames.PlayMaker.Actions.ReceivedDamageBase),
+            nameof(HutongGames.PlayMaker.Actions.ReceivedDamageBase.Hit), ReceivedDamageOnHit);
         AddHook(typeof(HitResponse), nameof(HitResponse.Hit), HitResponseOnHit);
         AddHook(typeof(HitRigidbody2D), nameof(HitRigidbody2D.Hit), HitRigidbody2DOnHit);
         AddHook(typeof(HeroController), nameof(HeroController.SilkGain), HeroControllerOnSilkGain, Type.EmptyTypes);
@@ -399,6 +438,18 @@ internal partial class GamePatcher {
         _healthManagerHitHook = null;
         _damageEnemiesProcessDamageBufferHook?.Dispose();
         _damageEnemiesProcessDamageBufferHook = null;
+        _breakableBreakFromBreakerHook?.Dispose();
+        _breakableBreakFromBreakerHook = null;
+        _breakableHitFromBreakerHook?.Dispose();
+        _breakableHitFromBreakerHook = null;
+        _chainLinkCollisionHook?.Dispose();
+        _chainLinkCollisionHook = null;
+        _damageHeroCollisionHook?.Dispose();
+        _damageHeroCollisionHook = null;
+        _damageHeroThunkHook?.Dispose();
+        _damageHeroThunkHook = null;
+        _playWithEventsHook?.Dispose();
+        _playWithEventsHook = null;
         _cameraShakeManagerDoShakeHook?.Dispose();
         _cameraShakeManagerDoShakeHook = null;
         _audioEventPlayHook?.Dispose();
@@ -641,6 +692,8 @@ internal partial class GamePatcher {
     /// <summary>(coop) Whether a hit source is another player's: under a tracked player that is not this game's hero.</summary>
     private static bool IsRemotePlayerSource(GameObject? source) {
         if (source == null) return false;
+        // (coop, 0.7 hits) a replayed landed hit whose hitter has left: another player's hit all the same
+        if (HealthManagerComponent.IsStandIn(source)) return true;
         var root = source.GetHitSourceRoot();
         var hero = HeroController.instance != null ? HeroController.instance.gameObject : null;
         foreach (var player in PlayerTargetRegistry.GetTrackedPlayers()) {
@@ -775,9 +828,10 @@ internal partial class GamePatcher {
             c.EmitDelegate<Action<GameObject>>(source => { isLocalPlayer = IsLocalHitSource(source); });
 
             // Replace the local-hero position with the remote player's root position for spawned tink effects.
+            // (coop, 0.7 update) the game's 1.1 build added a bool local before it: the position is local 7, was 6
             c.GotoNext(
                 MoveType.After,
-                i => i.MatchStloc(6)
+                i => i.MatchStloc(7)
             );
 
             var afterRemotePositionLabel = c.DefineLabel();
@@ -785,7 +839,7 @@ internal partial class GamePatcher {
             c.Emit(OpCodes.Brtrue, afterRemotePositionLabel);
             c.Emit(OpCodes.Ldarg_1);
             c.EmitDelegate<Func<GameObject, Vector3>>(GetHitSourcePosition);
-            c.Emit(OpCodes.Stloc, 6);
+            c.Emit(OpCodes.Stloc, 7);
             c.MarkLabel(afterRemotePositionLabel);
 
             // Skip the camera shake block for remote hits.
@@ -806,7 +860,7 @@ internal partial class GamePatcher {
 
             c.GotoNext(
                 MoveType.Before,
-                i => i.MatchLdloca(13)
+                i => i.MatchLdloca(14) // (coop, 0.7 update) 13 before the game's 1.1 build
             );
 
             c.MarkLabel(afterCameraShakeLabel);
@@ -951,20 +1005,161 @@ internal partial class GamePatcher {
     /// hit while it is applied, so the camera shakes it sets off here keep to the owner's rule.
     /// </summary>
     private static void DamageEnemiesOnProcessDamageBuffer(Action<DamageEnemies> orig, DamageEnemies self) {
+        // (coop, 0.7 hits) a copy's damage passes props by: the scene host's game sends its originals' prop hits
+        // (PropHits), as each copy runs about 0.05 s behind and swept props its original missed
+        var buffer = self ? CurrentDamageBuffer(self) : null;
+        if (buffer is { Count: > 0 } && PropHits.IsCopy(self)) {
+            buffer.RemoveAll(r => PropShare.CopyPasses(true, PropHits.IsProp(r.Responder)));
+        }
+
+        var props = buffer is { Count: > 0 } && PropHits.HasSender(self)
+            ? buffer.FindAll(r => PropHits.IsProp(r.Responder))
+            : null;
+
         // (coop) a followed copy's damage (StageBreaks): props and HitResponses only, the scene host's game hits the enemies
         if (self && Entity.Component.ThrownComponent.CopyBreakers.Contains(self)) {
             CurrentDamageBuffer(self)?.RemoveAll(r => !Entity.Component.StageBreaks.Keeps(
                 true, r.Responder is Breakable, r.Responder is global::HitResponse));
         }
 
-        var remote = self && !IsLocalHitSource(self.gameObject);
+        // (coop, 0.7 looks) another player's attack only: an enemy's or a boss's shakes as in the game alone
+        var remote = self && ShakeView.Counts(!IsLocalHitSource(self.gameObject),
+            IsRemotePlayerSource(self.gameObject) || RemoteAttackComponent.IsRemoteAttack(self.gameObject),
+            ShakeView.OnlyPlayers());
         if (remote) RemoteShakes.Begin();
         try {
             orig(self);
         } finally {
             if (remote) RemoteShakes.End();
         }
+
+        if (props is { Count: > 0 }) PropHits.Send(self, props);
     }
+
+    /// <summary>
+    /// (coop, 0.7 hits) A breaker's instant break (BreakableBreaker): a copy's passes the prop by, and the scene host's
+    /// original's is sent when it broke the prop (Looks: the follower's Skull King(Clone)/Breaker broke Bonetown's
+    /// moss_ball_break (5) 3.3 s before the runner's game did). A sent break comes here with no breaker.
+    /// </summary>
+    private static void BreakableOnBreakFromBreaker(Action<Breakable, BreakableBreaker> orig, Breakable self,
+        BreakableBreaker breaker) {
+        if (breaker && self && PropHits.IsCopy(breaker) && PropShare.CopyPasses(true, true)) return;
+        var was = self && self.IsBroken;
+        orig(self, breaker);
+        if (breaker && self && !was && self.IsBroken && PropHits.HasSender(breaker)) {
+            PropHits.SendBreaker(breaker, self, true);
+        }
+    }
+
+    /// <summary>
+    /// (coop, 0.7 looks, fix 4(b)) A room FSM's collision event (its tag test, then Fsm.Event): when it moved the FSM and
+    /// the body was the scene host's original's, the break is sent (PropHits.SendCollision): Moorwing's sickle broke
+    /// Greymoor_05's greymoor_breakable_plat in the host's game only (015624), where the friend's game had no sickle
+    /// there and a followed copy gets no contact.
+    /// </summary>
+    private static void Collision2dEventOnEnter(Action<HutongGames.PlayMaker.Actions.Collision2dEvent, Collision2D> orig,
+        HutongGames.PlayMaker.Actions.Collision2dEvent self, Collision2D collision) {
+        var fsm = self.Fsm;
+        var from = fsm?.ActiveStateName;
+        orig(self, collision);
+        PropHits.SendCollision(collision, fsm, from, self.sendEvent, self.collideTag?.Value);
+    }
+
+    /// <summary>(coop, 0.7 looks, fix 4(b)) The layer variant (Greymoor_08's grey_wood_chain_plat_mid_breakable).</summary>
+    private static void Collision2dEventLayerOnEnter(
+        Action<HutongGames.PlayMaker.Actions.Collision2dEventLayer, Collision2D> orig,
+        HutongGames.PlayMaker.Actions.Collision2dEventLayer self, Collision2D collision) {
+        var fsm = self.Fsm;
+        var from = fsm?.ActiveStateName;
+        orig(self, collision);
+        PropHits.SendCollision(collision, fsm, from, self.sendEvent, self.collideTag?.Value);
+    }
+
+    /// <summary>(coop, 0.7 hits) A breaker's hit (BreakableBreaker that does not break at once), as its break.</summary>
+    private static void BreakableOnHitFromBreaker(Action<Breakable, BreakableBreaker> orig, Breakable self,
+        BreakableBreaker breaker) {
+        if (breaker && self && PropHits.IsCopy(breaker) && PropShare.CopyPasses(true, true)) return;
+        orig(self, breaker);
+        if (breaker && self && !ImmuneToBreaker(self) && PropHits.HasSender(breaker)) {
+            PropHits.SendBreaker(breaker, self, false);
+        }
+    }
+
+    /// <summary>
+    /// (coop, 0.7 sounds B) A body touched a hanging chain's or rag's link (its touch sound, PlayChainSound): a copy's
+    /// body passes the link by (no sound, the links not let go), and the scene host's original's touch is sent
+    /// (ChainTouches; Moorwing's copy rang Greymoor_08's rags in the friend's game only).
+    /// </summary>
+    private static void ChainLinkOnCollisionEnter2D(Action<ChainLinkInteraction, Collision2D> orig,
+        ChainLinkInteraction self, Collision2D collision) {
+        var other = collision != null ? collision.collider : null;
+        var chain = self ? self.Chain : null;
+        if (other && chain && ChainTouches.CopyPasses(PropHits.IsCopyBody(other!))) return;
+        orig(self, collision!);
+        if (other && chain && PropHits.HasSender(other!)) {
+            PropHits.SendChainTouch(other!, self, chain!, collision!.GetSafeContact().Point);
+        }
+    }
+
+    /// <summary>(coop, 0.7 sounds A) The scene host's followed damager whose terrain contact runs now, with it.</summary>
+    private static (DamageHero Damager, Collision2D Collision, DamageHeroComponent Of, int Box)? _thunking;
+
+    /// <summary>
+    /// (coop, 0.7 sounds A; the owner, 2026-12-09) A damager touched terrain (its thunk: the effect, sword_terrain_temp
+    /// and the enemy's recoil). A followed enemy's copy in another game makes none (noTerrainThunk while it runs: its
+    /// place is the scene host's, sent); the scene host's original's thunk is counted (TerrainThunkCondition below) and
+    /// sent (DamageHeroComponent, ThunkCounts). Any other damager, and the clash with a hero's nail, as before.
+    /// </summary>
+    private static void DamageHeroOnCollisionEnter2D(Action<DamageHero, Collision2D> orig, DamageHero self,
+        Collision2D collision) {
+        if (!ThunkCounts.Sent() || DamageHeroComponent.BoxOf(self) is not { } box) {
+            orig(self, collision);
+            return;
+        }
+
+        if (box.Of.IsControlled) {
+            var was = self.noTerrainThunk;
+            self.noTerrainThunk = true;
+            try {
+                orig(self, collision);
+            } finally {
+                self.noTerrainThunk = was;
+            }
+
+            return;
+        }
+
+        _thunking = box.Original ? (self, collision, box.Of, box.Box) : null;
+        try {
+            orig(self, collision);
+        } finally {
+            _thunking = null;
+        }
+    }
+
+    /// <summary>(0.7 sounds A, NOTES 2146) TakenClips first: a takeover's clip asked for again replays from frame 0.</summary>
+    private static void PlayWithEventsOnDoPlay(Action<Tk2dPlayAnimationWithEvents> orig, Tk2dPlayAnimationWithEvents self) {
+        TakenClips.BeforePlay(self);
+        orig(self);
+    }
+
+    /// <summary>(coop, 0.7 sounds A) The game's last test before it spawns a damager's thunk; the thunk spawns when it
+    /// passes and the touched collider thunks (TerrainThunkUtils.GetThunkProperties: every contact of one collision is
+    /// that collider's).</summary>
+    private static bool DamageHeroOnTerrainThunkCondition(Func<DamageHero, TerrainThunkUtils.TerrainThunkConditionArgs, bool> orig,
+        DamageHero self, TerrainThunkUtils.TerrainThunkConditionArgs args) {
+        var passes = orig(self, args);
+        if (passes && _thunking is { } t && t.Damager == self && t.Collision.collider) {
+            var recoil = true;
+            TerrainThunkUtils.GetThunkProperties(t.Collision.collider.gameObject, out var thunks, ref recoil);
+            if (thunks) t.Of.Thunked(t.Box, args.ThunkPos);
+        }
+
+        return passes;
+    }
+
+    private static readonly AccessTools.FieldRef<Breakable, bool> ImmuneToBreaker =
+        AccessTools.FieldRefAccess<Breakable, bool>("immuneToBreakableBreaker");
 
     private static readonly AccessTools.FieldRef<DamageEnemies, List<DamageEnemies.HitResponse>> CurrentDamageBufferRef =
         AccessTools.FieldRefAccess<DamageEnemies, List<DamageEnemies.HitResponse>>("currentDamageBuffer");
@@ -1369,6 +1564,29 @@ internal partial class GamePatcher {
         return PersistentApply.SkipsHit(world, sceneHost, !_netClient.IsConnected)
             ? IHitResponder.Response.None
             : orig(self, damageInstance);
+    }
+
+    /// <summary>
+    /// (coop, 0.7 looks) A Geo Rock's hit that is not this player's own (another player's copied swing, a world object's)
+    /// is left out when this game's rock already played and paid it from its count (<see cref="GeoRockHold.LeavesOut"/>).
+    /// </summary>
+    private static IHitResponder.HitResponse ReceivedDamageOnHit(
+        Func<HutongGames.PlayMaker.Actions.ReceivedDamageBase, HitInstance, IHitResponder.HitResponse> orig,
+        HutongGames.PlayMaker.Actions.ReceivedDamageBase self,
+        HitInstance damageInstance
+    ) {
+        if (self.Fsm.GameObject.TryGetComponent<GeoRock>(out var rock) && GeoRockHold.Rocks.TryGetValue(rock, out var held) &&
+            self.CanRespondToHit(damageInstance)) {
+            var remote = RemoteAttackComponent.IsRemoteAttack(damageInstance.Source) ||
+                         IsRemotePlayerSource(damageInstance.Source);
+            var world = BlockedHits.World(IsLocalHitSource(damageInstance), remote, damageInstance.IsHeroDamage);
+            if (held.LeavesOut(own: !remote && !world)) {
+                Logger.Info($"Geo rock {rock.name}: a hit already paid from its count, left out");
+                return IHitResponder.Response.None;
+            }
+        }
+
+        return orig(self, damageInstance);
     }
 
     /// <summary>

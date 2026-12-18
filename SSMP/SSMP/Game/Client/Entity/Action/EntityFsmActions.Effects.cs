@@ -1,8 +1,10 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
+using MonoMod.RuntimeDetour;
 using SSMP.Game.Client.Entity.Component;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
@@ -50,6 +52,24 @@ internal static partial class EntityFsmActions {
         return true;
     }
 
+    /// <summary>
+    /// (0.7 sounds A, print only; on the final build's removal list) which way a copied roar went and the camera emitter's
+    /// FSM state before and after its event: Moorwing's Rage Roar Antic once played no roar_wave_generic_new in the
+    /// friend's game after its copied StartRoarEmitter (the mini PC's round read, 2026-12-11_142501-sweep; 776 plays with
+    /// none missed in the main PC's runs), and nothing logged why.
+    /// </summary>
+    private static void RoarPrint(StartRoarEmitter action, Transform emitter, string way, string before) =>
+        Logger.Info($"(coop) copied roar: {way} from {action.Fsm?.GameObjectName} {action.State?.Name}, emitter " +
+                    $"{(emitter != null ? emitter.name : "none")} " +
+                    (before != null ? $"{before} -> {EmitterState(emitter)}" : EmitterState(emitter)));
+
+    /// <summary>(0.7 sounds A, print only) The emitter's FSMs' active states, or "no FSM".</summary>
+    private static string EmitterState(Transform emitter) {
+        if (emitter == null) return "none";
+        var fsms = emitter.GetComponents<PlayMakerFSM>();
+        return fsms.Length == 0 ? "no FSM" : string.Join("/", fsms.Select(f => $"{f.FsmName}:{f.ActiveStateName}"));
+    }
+
     /// <summary>(coop) Whether this game's hero is in a roar lock (its Roar and Wound States out of Idle).</summary>
     private static bool HeroInRoarLock() =>
         global::HeroController.SilentInstance is { } hero &&
@@ -83,6 +103,7 @@ internal static partial class EntityFsmActions {
             : null;
         var spawnPoint = action.Fsm?.GetOwnerDefaultTarget(action.spawnPoint);
         if (emitter == null || spawnPoint == null) {
+            RoarPrint(action, emitter, emitter == null ? "no emitter" : "no spawn point", null);
             return;
         }
 
@@ -111,6 +132,7 @@ internal static partial class EntityFsmActions {
 
         void Roar() {
             if (CopyGone(action)) {
+                RoarPrint(action, emitter, "the copy went", null);
                 return;
             }
 
@@ -121,15 +143,19 @@ internal static partial class EntityFsmActions {
             }
 
             if (action.noVisualEffect.Value) {
+                RoarPrint(action, emitter, "no visual effect", null);
                 return;
             }
 
+            var before = EmitterState(emitter);
             if (!Lasting(action)) {
                 FSMUtility.SendEventToGameObject(emitter.gameObject, "BURST");
+                RoarPrint(action, emitter, "BURST", before);
                 return;
             }
 
             FSMUtility.SendEventToGameObject(emitter.gameObject, "START");
+            RoarPrint(action, emitter, "START", before);
             var ended = false;
             MonoBehaviourUtil.Instance.OnUpdateEvent += Watch;
             PendingRoarEnds.Add(End);
@@ -244,8 +270,8 @@ internal static partial class EntityFsmActions {
 
     #region DoCameraShake
 
-    /// <summary>Builds network data from the FSM action.</summary>
-    private static bool GetNetworkDataFromAction(EntityNetworkData data, DoCameraShake action) => true;
+    /// <summary>Builds network data from the FSM action: none for this game's hero's own hit feedback (HitFeedback).</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, DoCameraShake action) => !OwnHitFeedback(action);
 
     /// <summary>Applies network data to the FSM action.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, DoCameraShake action) {
@@ -274,14 +300,17 @@ internal static partial class EntityFsmActions {
         void Shake() => camera.DoShake(profile, action.Owner, action.DoFreeze.Value);
     }
 
+    /// <summary>Whether a flash or shake is this game's hero's own hit feedback, kept from the copies (HitFeedback).</summary>
+    private static bool OwnHitFeedback(FsmStateAction action) => KeepsHitFeedbackHome() && action.State != null &&
+        HitFeedback.IsOwn(action.State.Actions.Select(a => (a.GetType().Name, a.Enabled)));
+
+    /// <summary>The switch: skipped in a twin, a hit's own flash and shakes are sent to the copies, as before C8.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool KeepsHitFeedbackHome() => true;
+
     #endregion
 
     #region DoCameraShakeRepeating
-
-    /// <summary>
-    /// The most shakes a repeating shake makes on a copy, should the scene host's leaving of its state never arrive.
-    /// </summary>
-    private const int RepeatedShakesCap = 100;
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, DoCameraShakeRepeating action) => true;
@@ -307,7 +336,7 @@ internal static partial class EntityFsmActions {
                 yield return new WaitForSeconds(action.Delay.Value);
             }
 
-            for (var i = 0; i < RepeatedShakesCap; i++) {
+            for (var i = 0; RepeatedShakes.Continues(i, action.Fsm.GameObject != null); i++) {
                 var target = action.Target.GetSafe(action);
                 if (!action.MaxCameraDistance.IsNone && target != null) {
                     camera.DoShakeInRange(
@@ -389,7 +418,7 @@ internal static partial class EntityFsmActions {
                 yield return new WaitForSeconds(action.Delay.Value);
             }
 
-            for (var i = 0; i < RepeatedShakesCap; i++) {
+            for (var i = 0; RepeatedShakes.Continues(i, action.Fsm.GameObject != null); i++) {
                 Shake(camera, profile, action, action.Target, action.MaxCameraDistance, action.DoFreeze.Value,
                     action.vibrate.Value);
                 if (action.RepeatDelay.Value <= 0f) {
@@ -487,6 +516,7 @@ internal static partial class EntityFsmActions {
             data.Packet.Write(body != null ? body.linearVelocity.y : 0f);
         }
 
+        WriteDeathPlace(data, target);
         return true;
     }
 
@@ -504,27 +534,49 @@ internal static partial class EntityFsmActions {
             ? new CorpseSnapshot(new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()), data.Packet.ReadFloat(),
                 new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()))
             : null;
-        EmitDeathEffects(data, TargetOf(action.Fsm, action.target), corpse);
+        var place = data != null ? ReadDeathPlace(data) : null;
+        EmitDeathEffects(data, TargetOf(action.Fsm, action.target), corpse, place);
     }
+
+    /// <summary>
+    /// (coop, 0.7 hits, fix order 4(c)) The scene host's enemy's place as its SimulateDeath ran (DeathPlaces): a copy
+    /// emits its effects from there. A bool, then x and y.
+    /// </summary>
+    private static void WriteDeathPlace(EntityNetworkData data, GameObject? target) {
+        data.Packet.Write(target != null);
+        if (target != null) {
+            data.Packet.Write(target.transform.position.x);
+            data.Packet.Write(target.transform.position.y);
+        }
+    }
+
+    private static Vector2? ReadDeathPlace(EntityNetworkData data) =>
+        data.Packet.ReadBool() ? new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()) : null;
 
     /// <summary>The scene host's corpse as SimulateDeath made it: its place, turn (degrees) and velocity.</summary>
     private readonly record struct CorpseSnapshot(Vector2 Position, float Rotation, Vector2 Velocity);
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data,
-        EnemyDeathEffectsRegular.SimulateDeathNoCorpse action) => true;
+        EnemyDeathEffectsRegular.SimulateDeathNoCorpse action) {
+        WriteDeathPlace(data, action.Target.GetSafe(action));
+        return true;
+    }
 
     /// <summary>Applies network data to the FSM action: as <see cref="EnemyDeathEffectsRegular.SimulateDeath"/>.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data,
-        EnemyDeathEffectsRegular.SimulateDeathNoCorpse action) => EmitDeathEffects(data, TargetOf(action.Fsm, action.Target));
+        EnemyDeathEffectsRegular.SimulateDeathNoCorpse action) =>
+        EmitDeathEffects(data, TargetOf(action.Fsm, action.Target), null, data != null ? ReadDeathPlace(data) : null);
 
     /// <summary>Builds network data from the FSM action.</summary>
-    private static bool GetNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeathV2 action) =>
-        true;
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeathV2 action) {
+        WriteDeathPlace(data, action.Target.GetSafe(action));
+        return true;
+    }
 
     /// <summary>Applies network data to the FSM action: as <see cref="EnemyDeathEffectsRegular.SimulateDeath"/>.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeathV2 action) =>
-        EmitDeathEffects(data, TargetOf(action.Fsm, action.Target));
+        EmitDeathEffects(data, TargetOf(action.Fsm, action.Target), null, data != null ? ReadDeathPlace(data) : null);
 
     private static readonly System.Reflection.MethodInfo? EmitEffectsMethod = typeof(EnemyDeathEffects).GetMethod(
         "EmitEffects", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
@@ -535,13 +587,15 @@ internal static partial class EntityFsmActions {
     );
 
     private static readonly System.Reflection.PropertyInfo? CorpseRecyclableProperty = typeof(EnemyDeathEffects)
-        .GetProperty("IsCorpseRecyclable", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        .GetProperty("IsCorpseRecyclable", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public |
+            System.Reflection.BindingFlags.NonPublic);
 
     /// <summary>
     /// The death effects of a copy (EnemyDeathEffects.EmitEffects); with the scene host's corpse, first the copy's own
     /// as SimulateDeath makes it (SimulatedCorpse).
     /// </summary>
-    private static void EmitDeathEffects(EntityNetworkData? data, GameObject? target, CorpseSnapshot? corpse = null) {
+    private static void EmitDeathEffects(EntityNetworkData? data, GameObject? target, CorpseSnapshot? corpse = null,
+        Vector2? place = null) {
         // a start-up state's action comes with no data (EntityInitializer, for every copy, the scene host's too):
         // skipped, or it would play in every game
         if (data == null) {
@@ -550,9 +604,34 @@ internal static partial class EntityFsmActions {
 
         var effects = target == null ? null : target.GetComponent<EnemyDeathEffectsRegular>();
         if (effects != null) {
-            EmitEffectsMethod?.Invoke(effects, [corpse is { } snapshot ? SimulatedCorpse(effects, snapshot) : null]);
+            // (coop, 0.7 Sounds A, known-differences rows 245 and 246) a copy this game's own hit killed, dying by its
+            // FSM's SimulateDeath on the scene host's word (the Pond Skater's Death state), leaves out the hit sounds
+            // that killing hit just played here, as a regular death does (KillSounds): the friend heard
+            // enemy_damage_old once more than the host at each Pond Skater it killed
+            var health = target!.GetComponent<HealthManager>();
+            if (health != null && SimulatedDeathSkipsRepeats()) {
+                KillSounds.Seen.BeginDeath(health.GetInstanceID(), Time.unscaledTimeAsDouble);
+            }
+
+            // (coop, 0.7 hits, fix order 4(c)) from the scene host's place (DeathPlaces): its copy may have left it
+            // already in this frame (the Moss Mothers' crawler, Dormant at x -100, its renderer off)
+            var moved = place != null && DeathPlaces.FromHostPlace(true);
+            var own = target!.transform.position;
+            if (moved) target.transform.position = new Vector3(place!.Value.x, place.Value.y, own.z);
+
+            try {
+                EmitEffectsMethod?.Invoke(effects, [corpse is { } snapshot ? SimulatedCorpse(effects, snapshot) : null]);
+            } finally {
+                KillSounds.Seen.EndDeath();
+                if (moved) target.transform.position = own;
+            }
         }
     }
+
+    /// <summary>(coop, 0.7) Whether a copied SimulateDeath leaves out its killing hit's sounds. Not inlined: its twin
+    /// skips it (false), and the death plays them again.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool SimulatedDeathSkipsRepeats() => true;
 
     /// <summary>
     /// (coop, 0.6 enemies B, Task 8; NOTES 1081) A copy's corpse from SimulateDeath, as the game's action makes it in the
@@ -593,8 +672,8 @@ internal static partial class EntityFsmActions {
 
     #region ScreenFlash
 
-    /// <summary>Builds network data from the FSM action.</summary>
-    private static bool GetNetworkDataFromAction(EntityNetworkData data, ScreenFlash action) => true;
+    /// <summary>Builds network data from the FSM action: none for this game's hero's own hit feedback (HitFeedback).</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, ScreenFlash action) => !OwnHitFeedback(action);
 
     /// <summary>Applies network data to the FSM action: the same flash on this player's screen.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, ScreenFlash action) => action.OnEnter();
@@ -636,11 +715,85 @@ internal static partial class EntityFsmActions {
 
     #region PlayAudioEvent
 
-    /// <summary>Builds network data from the FSM action.</summary>
-    private static bool GetNetworkDataFromAction(EntityNetworkData data, PlayAudioEvent action) => true;
+    /// <summary>Where the action spawns its sound in this game: its spawn position plus its spawn point's (OnEnter).</summary>
+    private static Vector3 SpawnAt(PlayAudioEventBase action) {
+        var point = action.spawnPoint.GetSafe(action);
+        return action.spawnPosition.Value + (point != null ? point.transform.position : Vector3.zero);
+    }
 
-    /// <summary>Applies network data to the FSM action.</summary>
-    private static void ApplyNetworkDataFromAction(EntityNetworkData data, PlayAudioEvent action) => action.OnEnter();
+    /// <summary>Builds network data from the FSM action: where the scene host's game spawned the sound.</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, PlayAudioEvent action) {
+        var at = SpawnAt(action);
+        data.Packet.Write(at.x);
+        data.Packet.Write(at.y);
+        data.Packet.Write(at.z);
+        return true;
+    }
+
+    /// <summary>
+    /// Applies network data to the FSM action: the sound spawns where the scene host's did, and each game's own camera
+    /// decides if it is near enough to hear (AudioEventManager.TryPlayAudioClip). (0.7 sounds A) The Skull Tyrant's
+    /// Rewake leap plays its landings as he comes up far away; the copy got them two frames before his move, at his old
+    /// place by the friend's camera, so the friend heard landings the host's game dropped as too far.
+    /// </summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, PlayAudioEvent action) {
+        if (data == null) {
+            action.OnEnter();
+            return;
+        }
+
+        var host = new Vector3(data.Packet.ReadFloat(), data.Packet.ReadFloat(), data.Packet.ReadFloat());
+        var kept = action.spawnPosition.Value;
+        action.spawnPosition.Value = kept + (host - SpawnAt(action));
+        try {
+            action.OnEnter();
+        } finally {
+            action.spawnPosition.Value = kept;
+        }
+    }
+
+    #endregion
+
+    #region PlayAudioEventRandomBool
+
+    /// <summary>
+    /// Builds network data from the FSM action, when the scene host's game played it (CopiedSounds.SendsRandomBool):
+    /// where it spawned the sound.
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, PlayAudioEventRandomBool action) {
+        if (!CopiedSounds.SendsRandomBool(action.doPlay.Value)) {
+            return false;
+        }
+
+        var at = SpawnAt(action);
+        data.Packet.Write(at.x);
+        data.Packet.Write(at.y);
+        data.Packet.Write(at.z);
+        return true;
+    }
+
+    /// <summary>
+    /// Applies network data to the FSM action: the sound spawns where the scene host's did, played whatever the copy's
+    /// own doPlay holds (the scene host's game played it), and each game's own camera decides if it is near enough to
+    /// hear, as PlayAudioEvent's. Each game picks its own clip of the action's few (bone_worm_fall_1 to _3).
+    /// </summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, PlayAudioEventRandomBool action) {
+        // a start-up state's action comes with no data: skipped, as PlayAudioEventRandom's
+        if (data == null) {
+            return;
+        }
+
+        var host = new Vector3(data.Packet.ReadFloat(), data.Packet.ReadFloat(), data.Packet.ReadFloat());
+        var kept = (action.spawnPosition.Value, action.doPlay.Value);
+        action.spawnPosition.Value = kept.Item1 + (host - SpawnAt(action));
+        action.doPlay.Value = true;
+        try {
+            action.OnEnter();
+        } finally {
+            action.spawnPosition.Value = kept.Item1;
+            action.doPlay.Value = kept.Item2;
+        }
+    }
 
     #endregion
 
@@ -692,9 +845,20 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Applies network data to the FSM action: the scene host's voice line (EntityFsmActions.Picks).</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, AudioPlayRandomVoiceFromTable action) =>
-        PlayWithPick(data, action.audioClipTable, action.OnEnter);
+        PlayWithPick(data, action.audioClipTable, () => PlayVoice(action.Fsm, action.gameObject, action.OnEnter));
 
     #endregion
+
+    /// <summary>
+    /// (coop, 0.7 hits) A voice ends the copied fade still running on its source, as the scene host's state ended its own:
+    /// the fade's stop cut the Dock Guard Slasher's opening roar 12 to 66 ms in (4 of 4 fights at lag 50).
+    /// </summary>
+    private static void PlayVoice(HutongGames.PlayMaker.Fsm fsm, FsmOwnerDefault target, System.Action play) {
+        var self = TargetOf(fsm, target);
+        var source = self == null ? null : self.GetComponent<AudioSource>();
+        if (source != null) EndFade(source);
+        play();
+    }
 
     #region AudioPlayRandomVoiceFromTableV2
 
@@ -704,27 +868,68 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Applies network data to the FSM action: the scene host's voice line (EntityFsmActions.Picks).</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, AudioPlayRandomVoiceFromTableV2 action) =>
-        PlayWithPick(data, action.audioClipTable.Value as RandomAudioClipTable, action.OnEnter);
+        PlayWithPick(data, action.audioClipTable.Value as RandomAudioClipTable, () => PlayVoice(action.Fsm, action.gameObject, action.OnEnter));
+
+    #endregion
+
+    #region DoSurfaceWaterSplash
+
+    /// <summary>
+    /// (coop, 0.7 sounds B, NOTES 2747) Builds network data from the FSM action: the place of the water region the scene
+    /// host's enemy splashed into (WaterSplashes), and the enemy's own: its copy stands up to 1.2 units behind it.
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, DoSurfaceWaterSplash action) {
+        var surface = action.SplashSurface.Value;
+        var region = surface != null ? surface.GetComponentInParent<SurfaceWaterRegion>() : null;
+        var splasher = action.Fsm.GetOwnerDefaultTarget(action.Splasher);
+        if (region == null || splasher == null || !WaterSplashes.Copies()) {
+            return false;
+        }
+
+        data.Packet.Write(region.transform.position.x);
+        data.Packet.Write(region.transform.position.y);
+        data.Packet.Write(splasher.transform.position.x);
+        data.Packet.Write(splasher.transform.position.y);
+        return true;
+    }
+
+    /// <summary>Applies network data to the FSM action: the copy's splash into this game's region at that place.</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, DoSurfaceWaterSplash action) {
+        // a start-up state's action comes with no data (EntityInitializer): no splash
+        if (data == null) {
+            return;
+        }
+
+        var x = data.Packet.ReadFloat();
+        var y = data.Packet.ReadFloat();
+        var from = new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat());
+        var splasher = action.Fsm.GetOwnerDefaultTarget(action.Splasher);
+        var regions = Object.FindObjectsByType<SurfaceWaterRegion>(FindObjectsSortMode.None);
+        var at = WaterSplashes.At(regions.Select(r => (r.transform.position.x, r.transform.position.y)).ToList(), x, y);
+        if (splasher == null || at < 0) {
+            return;
+        }
+
+        if ((DoSurfaceWaterSplash.SplashTypes) (object) action.SplashType.Value == DoSurfaceWaterSplash.SplashTypes.In) {
+            var local = splasher.transform.InverseTransformPoint(
+                new Vector3(from.x, from.y, splasher.transform.position.z));
+            regions[at].DoSplashIn(splasher.transform, local, isBigSplash: false, playSound: true);
+        } else {
+            regions[at].DoSplashOut(splasher.transform, from - (Vector2) splasher.transform.position, playSound: true);
+        }
+    }
 
     #endregion
 
     #region SendEventToRegister
 
     /// <summary>
-    /// The register events a boss sends that set off its arena's stage objects (FSMs on objects that are no SSMP
-    /// entities, so they run in each game and only got the event in the scene host's): the Savage Beastfly's thumps,
-    /// Moss Mother's trap cocoons, Sister Splinter's spikes, the Widow's bells, the Bell Beast's falling bells, the Last
-    /// Judge's gate pilgrims, a camera or music change, a defeated arena's end (Act 1's bosses, 2026-10-27). Events
-    /// about the local hero (HERO DAMAGED, the parry prompts) or that summon enemies (SUMMON) stay the scene host's.
+    /// Builds network data from the FSM action: a stage event (CopiedSounds.PassesRegisterEvent), a roof slam (RoofSlams)
+    /// or Silk Boss's ATTACK CLEAR (SilkRubble).
     /// </summary>
-    private static readonly HashSet<string> StageRegisterEvents = [
-        "THUMP", "CHAPEL MUSIC STOP", "BEAST DEFEATED", "COCOON DESTROY", "SPIKE SPREE", "SPIKE CLEANUP",
-        "SPINNER MID DEATH", "KILL PILGRIMS", "FINAL PHASE", "BOSS DEATH", "TENSION STOP", "LEAVE"
-    ];
-
-    /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, SendEventToRegister action) =>
-        StageRegisterEvents.Contains(action.eventName.Value);
+        CopiedSounds.PassesRegisterEvent(action.eventName.Value) || RoofSlams.Sends(action.eventName.Value) ||
+        global::SSMP.Game.Client.Entity.Component.SilkRubble.PassesClear(action.eventName.Value);
 
     /// <summary>Applies network data to the FSM action: the same event to this game's listeners.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, SendEventToRegister action) =>

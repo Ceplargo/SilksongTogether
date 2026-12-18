@@ -22,6 +22,12 @@ internal class ColliderComponent : EntityComponent {
     private bool[]? _lastSent;
     private bool[] _now = [];
 
+    /// <summary>(coop, 0.7 hits) The scene host's count of its sent states, the last this copy applied (-1 for none),
+    /// and the last sent (stale_turn's forced loss sends it again after the next): a resent older state is dropped
+    /// (TurnOrder), or a box switched off came on again from a lost packet's resend until the next change.</summary>
+    private readonly TurnStamp _stamp = new();
+    private ((uint, ushort) Stamp, bool[] States)? _previous;
+
     public ColliderComponent(
         NetClient netClient,
         ushort entityId,
@@ -42,8 +48,8 @@ internal class ColliderComponent : EntityComponent {
             return;
         }
 
-        if (_collider.Host == null) {
-            return;
+        if (_collider.Host == null || !LeaveWindow.SendsColliders()) {
+            return;  // (0.7) the leaving game's pool teardown stays home, as its "inactive" (LeaveWindow)
         }
 
         var count = System.Math.Max(1, RootColliders.Kept(_hostAll.Length));
@@ -55,16 +61,34 @@ internal class ColliderComponent : EntityComponent {
             Logger.Info($"Collider of {hostName} enabled changed to: {string.Join(",", _now)}");
             _lastSent = (bool[]) _now.Clone();
 
-            var data = new EntityNetworkData {
-                Type = EntityComponentType.Collider
-            };
-            // the first as before, then the root's other colliders (the Peaks Drifter's box that hurts heroes)
-            data.Packet.Write(_now[0]);
-            data.Packet.Write((byte) (count - 1));
-            for (var i = 1; i < count; i++) data.Packet.Write(_now[i]);
+            var stamp = _stamp.Next();
+            Send(stamp, _lastSent);
+            if (!TurnOrder.SendsInOrder() && _previous is { } previous) {
+                Send(previous.Stamp, previous.States);
+            }
 
-            SendData(data);
+            _previous = (stamp, _lastSent);
         }
+    }
+
+    /// <summary>The root colliders' states, with their number.</summary>
+    private void Send((uint, ushort) stamp, bool[] states) {
+        var data = new EntityNetworkData {
+            Type = EntityComponentType.Collider
+        };
+        TurnStamp.Write(data.Packet, stamp);
+        // the first as before, then the root's other colliders (the Peaks Drifter's box that hurts heroes)
+        data.Packet.Write(states[0]);
+        data.Packet.Write((byte) (states.Length - 1));
+        for (var i = 1; i < states.Length; i++) data.Packet.Write(states[i]);
+
+        SendData(data);
+    }
+
+    /// <inheritdoc />
+    public override void InitializeHost(uint sceneHostEpoch) {
+        _stamp.Hosts(sceneHostEpoch);
+        base.InitializeHost(sceneHostEpoch);
     }
 
     /// <inheritdoc />
@@ -81,17 +105,22 @@ internal class ColliderComponent : EntityComponent {
             return;
         }
 
-        if (data.Packet.Length < 1) {
+        if (data.Packet.Length < TurnStamp.Size + 2) {
             Logger.Warn($"Received empty collider update for entity {clientName}, ignoring");
             return;
         }
 
+        if (!_stamp.Takes(data.Packet)) {
+            return;  // a resent older state, overtaken
+        }
         var enabled = data.Packet.ReadBool();
         if (_collider.Host != null) {
             _collider.Host.enabled = enabled;
         }
 
         if (_collider.Client != null) {
+            // (coop, 0.7 hits) print only, NOTES 2040: an SSMP path turning a copy's collider on
+            if (enabled && !_collider.Client.enabled) TurnOnPrint.Line("Collider take", _collider.Client.gameObject);
             _collider.Client.enabled = enabled;
         }
 
@@ -99,7 +128,10 @@ internal class ColliderComponent : EntityComponent {
         for (var i = 1; i <= others; i++) {
             var on = data.Packet.ReadBool();
             if (i < _hostAll.Length && _hostAll[i] != null) _hostAll[i].enabled = on;
-            if (i < _clientAll.Length && _clientAll[i] != null) _clientAll[i].enabled = on;
+            if (i < _clientAll.Length && _clientAll[i] != null) {
+                if (on && !_clientAll[i].enabled) TurnOnPrint.Line($"Collider take, collider {i}", _clientAll[i].gameObject);
+                _clientAll[i].enabled = on;
+            }
         }
 
         Logger.Info($"  Enabled: {enabled}");

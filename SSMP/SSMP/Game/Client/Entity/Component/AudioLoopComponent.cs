@@ -1,7 +1,9 @@
+using System.Collections;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
+using SSMP.Util;
 using UnityEngine;
 
 namespace SSMP.Game.Client.Entity.Component;
@@ -43,12 +45,22 @@ internal class AudioLoopComponent : EntityComponent {
     private readonly AudioClip?[] _lastClipObjects;
     private readonly LoopStarts[] _sourceStarts;
 
+    /// <summary>(coop, 0.7 hits) Whether each host source plays its loop or only a voice, by its position's moves.</summary>
+    private readonly LoopMoves[] _hostMoves;
+
+    /// <summary>(coop, 0.7 hits) What each copy source is watched for (Watch): a stop, a start, or nothing.</summary>
+    private readonly Watched[] _watched;
+
+    private enum Watched : byte { Nothing, Stop, Start }
+
     /// <summary>(coop) The starts on the client clone's sources, for when the copy last played each (none for a source
     /// the clone lacks).</summary>
     private readonly LoopStarts?[] _copyStarts;
     private readonly uint[] _lastSentStarts;
     private readonly uint[] _lastReceivedStarts;
     private readonly bool[] _lastReceivedPlaying;
+    /// <summary>(coop, 0.7 sounds B) The copy's sources whose own random pick is off: they play their loop alone.</summary>
+    private readonly bool[] _loopOnly;
     private ushort _order;
     private int _lastOrder = -1;
 
@@ -67,7 +79,9 @@ internal class AudioLoopComponent : EntityComponent {
     ) : base(netClient, entityId, gameObject) {
         _hostSources = hostSources;
         _clientSources = clientSources;
-        _lastPlaying = hostSources.Select(source => PlaysLoop(source, false)).ToArray();
+        _lastPlaying = new bool[hostSources.Length];
+        _hostMoves = hostSources.Select(_ => new LoopMoves()).ToArray();
+        _watched = new Watched[clientSources.Length];
         _lastClips = hostSources.Select(ClipName).ToArray();
         _lastClipObjects = hostSources.Select(source => source != null ? source.clip : null).ToArray();
         _sourceStarts = hostSources.Select(LoopStarts.Watch).ToArray();
@@ -75,17 +89,40 @@ internal class AudioLoopComponent : EntityComponent {
         _lastSentStarts = new uint[hostSources.Length];
         _lastReceivedStarts = new uint[clientSources.Length];
         _lastReceivedPlaying = new bool[clientSources.Length];
+        _loopOnly = clientSources.Select(LeavesPickToHost).ToArray();
     }
 
     /// <summary>
-    /// Whether the source plays its own looping clip: its position in that clip moves (a one-shot played on it makes it
-    /// play without moving it: the Phantom's landing on her run loop's source started the loop in the friend's game),
-    /// or it counted as playing it before (a loop that wraps round to its start does not stop). Its position is read only
-    /// from a clip: on any other sound resource Unity ignores it with a warning, which every frame flooded the scene host's
-    /// log in a long session (16,000 a round).
+    /// (coop, 0.7 sounds B, NOTES 2745) Switch off the game's AudioLoopRandom on a copy's source, which the loop follow
+    /// gives the scene host's clip: its Start picked a clip of the copy's own, so the Dock Flyers' clank started twice in
+    /// the friend's game, and 29 of 221 kept the other clip. Only a source the follow pairs comes here: a thrown piece's
+    /// (the Chef's Maggot Blob) keeps its pick, and so does the original, for a takeover. Returns whether it did.
     /// </summary>
-    private static bool PlaysLoop(AudioSource? source, bool before) =>
-        source != null && source.loop && source.isPlaying && (before || source.clip == null || source.timeSamples > 0);
+    private static bool LeavesPickToHost(AudioSource? source) {
+        if (source == null || source.GetComponent<AudioLoopRandom>() is not { } random || !FollowsPicks()) return false;
+        random.enabled = false;
+        source.loop = true;  // as its Start would
+        return true;
+    }
+
+    /// <summary>Not inlined: loop_picks' twin skips it (a copy picks its own clip again).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool FollowsPicks() => true;
+
+    /// <summary>
+    /// Whether the source plays its own looping clip: its position in that clip moves (a one-shot played on it makes it
+    /// play without moving it: the Phantom's landing on her run loop's source started the loop in the friend's game;
+    /// LoopMoves). Its position is read only from a clip: on any other sound resource Unity ignores it with a warning,
+    /// which every frame flooded the scene host's log in a long session (16,000 a round). (coop, 0.7 hits) A source with
+    /// neither has no loop: only voices sound on it (the Last Judge's Audio Loop Voice).
+    /// </summary>
+    private static bool PlaysLoop(AudioSource? source, AudioClip? clip, LoopMoves moves, float playedAt) {
+        if (source == null) return false;
+        var sounds = source.loop && source.isPlaying;
+        return clip != null
+            ? moves.Plays(sounds, source.timeSamples, playedAt, Time.unscaledTime)
+            : sounds && source.resource != null;
+    }
 
     /// <summary>(coop) The name of the clip a source holds, or "" for none.</summary>
     private static string ClipName(AudioSource? source) => source != null && source.clip != null ? source.clip.name : "";
@@ -99,15 +136,16 @@ internal class AudioLoopComponent : EntityComponent {
 
         var changed = false;
         for (var i = 0; i < _hostSources.Length; i++) {
-            var playing = PlaysLoop(_hostSources[i], _lastPlaying[i]);
             var starts = _sourceStarts[i].Number;
             var clipObject = _hostSources[i] != null ? _hostSources[i].clip : null;
+            var playing = PlaysLoop(_hostSources[i], clipObject, _hostMoves[i], _sourceStarts[i].PlayedAt);
             var clip = _lastClips[i];
             if (!ReferenceEquals(clipObject, _lastClipObjects[i])) {
                 _lastClipObjects[i] = clipObject;
                 clip = ClipName(_hostSources[i]);
             }
-            if (playing != _lastPlaying[i] || (playing && (starts != _lastSentStarts[i] || clip != _lastClips[i]))) {
+            if (playing != _lastPlaying[i] || clip != _lastClips[i] ||
+                (playing && starts != _lastSentStarts[i])) {
                 changed = true;
             }
             _lastPlaying[i] = playing;
@@ -137,12 +175,15 @@ internal class AudioLoopComponent : EntityComponent {
     /// <inheritdoc />
     protected override void InitializeHost() {
         _sent = false;
+        foreach (var moves in _hostMoves) moves.Reset();
+        System.Array.Clear(_watched, 0, _watched.Length);
     }
 
     public override void InitializeClient(uint sceneHostEpoch) {
         _lastOrder = -1;
         System.Array.Clear(_lastReceivedStarts, 0, _lastReceivedStarts.Length);
         System.Array.Clear(_lastReceivedPlaying, 0, _lastReceivedPlaying.Length);
+        System.Array.Clear(_watched, 0, _watched.Length);
     }
 
     /// <summary>The copy's loops start or stop as the host's did; a source that loops nothing is left alone.</summary>
@@ -174,6 +215,12 @@ internal class AudioLoopComponent : EntityComponent {
                 continue;
             }
 
+            if (LoopStarts.TakesSilentClip(playing, source.isPlaying, clip, ClipName(source)) && FollowsLoopClips() &&
+                Clips.Find(clip) is { } silent) {
+                source.clip = silent;
+                continue;
+            }
+
             // the scene host's loop plays another clip: the copy takes it and plays it from its start
             if (playing && clip.Length > 0 && clip != ClipName(source) && FollowsLoopClips() &&
                 Clips.Find(clip) is { } found) {
@@ -182,18 +229,75 @@ internal class AudioLoopComponent : EntityComponent {
                 continue;
             }
 
+            // (coop, 0.7 hits) no loop to start or stop, only voices; or a start or a stop still watched for
+            if ((source.clip == null && source.resource == null) || LoopMoves.KeepsWatch(playing, _watched[i] == Watched.Start, _watched[i] == Watched.Stop)) {
+                continue;
+            }
+
             // a position is read only from a clip: on any other sound resource Unity ignores it with a warning;
             // (coop, 0.3.21) a loop the copy itself played in the last LoopStarts.StartS has not moved yet (a source the
             // clone lacks was skipped above, so its starts are there)
-            var moves = source.clip == null || source.timeSamples > 0
-                || LoopStarts.JustStarted(_copyStarts[i]!.PlayedAt, Time.unscaledTime);
-            var looping = LoopStarts.CopyLoops(source.isPlaying, moves, wasReportedPlaying);
-            if (LoopStarts.NeedsPlay(playing, looping, previous, starts, wasReportedPlaying)) {
+            var justStarted = LoopStarts.JustStarted(_copyStarts[i]!.PlayedAt, Time.unscaledTime);
+            var moves = source.clip == null || source.timeSamples > 0 || justStarted;
+            var looping = LoopStarts.CopyLoops(source.isPlaying, moves, wasReportedPlaying, _loopOnly[i]);
+            var ownStart = _copyStarts[i]!.OwnStart(Time.unscaledTime);
+            var stops = LoopStarts.StopsLoop(playing, source.isPlaying, wasReportedPlaying, justStarted);
+            var watched = Watched.Nothing;
+            if (LoopStarts.NeedsPlay(playing, looping, previous, starts, wasReportedPlaying, ownStart)) {
                 source.Play();
-            } else if (!playing && source.isPlaying) {
-                source.Stop();
-                _copyStarts[i]!.Stopped();
+                _copyStarts[i]!.Followed(Time.unscaledTime);
+            } else if (stops) {
+                if (source.clip != null && !LoopMoves.SureLoop(source.timeSamples, wasReportedPlaying)) {
+                    watched = Watched.Stop;
+                } else {
+                    source.Stop();
+                    _copyStarts[i]!.Stopped();
+                }
+            } else if (playing && source.clip != null &&
+                       LoopMoves.UnsureStart(looping, wasReportedPlaying, justStarted)) {
+                watched = Watched.Start;
             }
+
+            if (watched == _watched[i]) continue;
+            _watched[i] = watched;
+            if (watched != Watched.Nothing) MonoBehaviourUtil.Instance.StartCoroutine(Watch(i, source, watched));
+        }
+    }
+
+    /// <summary>
+    /// (coop, 0.7 hits, NOTES 2681) A copy's source sounds and its loop is not sure to play: for LoopMoves.WatchS its
+    /// position tells. The scene host's stop then stops it only if its loop moves (a Stop also ends the voice on it: the
+    /// friend lost 1,694 voices in 4,754 recorded rows), and the scene host's start plays its loop if it does not. A new
+    /// report, or a Play of the copy's own, ends the watch.
+    /// </summary>
+    private IEnumerator Watch(int i, AudioSource source, Watched watched) {
+        var starts = _copyStarts[i]!;
+        var from = source.timeSamples;
+        var at = Time.unscaledTime;
+        var number = starts.Number;
+        var moved = false;
+        // (0.7 sounds B, NOTES 2749) timed from the next frame: a long one (0.5 s) held the whole watch, and no stop came
+        var awake = float.PositiveInfinity;
+        while (!moved && LoopMoves.Watches(awake, starts.PlayedAt, Time.unscaledTime)) {
+            yield return null;
+            awake = Mathf.Min(awake, Time.unscaledTime);
+            if (_watched[i] != watched) yield break;
+            if (source == null || source.clip == null || starts.PlayedSince(number, at)) {
+                _watched[i] = Watched.Nothing;
+                yield break;
+            }
+
+            if (!source.isPlaying) break;
+            moved = LoopMoves.Moved(from, source.timeSamples);
+        }
+
+        _watched[i] = Watched.Nothing;
+        if (watched == Watched.Stop && moved) {
+            source.Stop();
+            starts.Stopped();
+        } else if (watched == Watched.Start && !moved) {
+            source.Play();
+            starts.Followed(Time.unscaledTime);
         }
     }
 

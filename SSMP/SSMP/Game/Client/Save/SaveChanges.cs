@@ -81,19 +81,49 @@ internal class SaveChanges {
     private static readonly FieldInfo? PickupBool =
         typeof(CollectableItemPickup).GetField("playerDataBool", BindingFlags.NonPublic | BindingFlags.Instance);
 
+    // (0.7) The pickup's saved item, its held item and its start check (CheckActivation); null after a game update
+    // that renames one: then such pickups wait for their room's next load, as before
+    private static readonly FieldInfo? PickupPersistent =
+        typeof(CollectableItemPickup).GetField("persistent", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly FieldInfo? PickupItem =
+        typeof(CollectableItemPickup).GetField("item", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly MethodInfo? PickupCheck =
+        typeof(CollectableItemPickup).GetMethod("CheckActivation", BindingFlags.NonPublic | BindingFlags.Instance);
+    // (NOTES 2344) this player's own take: its routine running, or its own save of the take set
+    private static readonly FieldInfo? PickupRoutine =
+        typeof(CollectableItemPickup).GetField("pickupRoutine", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly FieldInfo? PickupSaved =
+        typeof(CollectableItemPickup).GetField("activatedSave", BindingFlags.NonPublic | BindingFlags.Instance);
+
     /// <summary>The loaded pickups kept by the PlayerData bool name: each runs SetPlayerDataBool, which puts it away
     /// (and runs its picked-up events) now that the bool is true.</summary>
     private static void HidePickupsKeptBy(string name) {
         if (PickupBool == null) return;
         try {
             foreach (var pickup in UnityEngine.Object.FindObjectsByType<CollectableItemPickup>(FindObjectsSortMode.None)) {
-                if ((string?) PickupBool.GetValue(pickup) != name) continue;
-                Logger.Info($"(coop) A pickup another player took goes here too: {pickup.name} ({name})");
-                pickup.SetPlayerDataBool(name);
+                var kept = (string?) PickupBool.GetValue(pickup);
+                if (kept == name) {
+                    Logger.Info($"(coop) A pickup another player took goes here too: {pickup.name} ({name})");
+                    pickup.SetPlayerDataBool(name);
+                } else if (PutsAwayByItem(pickup, kept)) {
+                    // (0.7, known-differences rows 91 and 107) the map inspects: their map, shared, can't be got again
+                    Logger.Info($"(coop) A pickup whose item can't be got again goes here too: {pickup.name} ({name})");
+                    PickupCheck!.Invoke(pickup, null);
+                }
             }
         } catch (Exception e) {
             Logger.Warn($"Could not put away the pickups of {name}: {e.GetBaseException().Message}");
         }
+    }
+
+    /// <summary>A loaded, active pickup kept by no bool and no saved item whose item can't be got again now.</summary>
+    private static bool PutsAwayByItem(CollectableItemPickup pickup, string? kept) {
+        if (PickupPersistent == null || PickupItem == null || PickupCheck == null || PickupRoutine == null ||
+            PickupSaved == null || !pickup.isActiveAndEnabled) return false;
+        var item = PickupItem.GetValue(pickup) as SavedItem;
+        var persistent = PickupPersistent.GetValue(pickup) is UnityEngine.Object p && p;
+        var taking = PickupRoutine.GetValue(pickup) != null || PickupSaved.GetValue(pickup) is true;
+        return SaveSyncRules.PutsAwayByItem(kept, persistent, item != null, item != null && item.CanGetMore(), taking);
     }
 
     /// <summary>

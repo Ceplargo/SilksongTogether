@@ -49,7 +49,7 @@ public class CutsceneCatalogTests {
     [Fact]
     public void The_followed_cutscenes_name_the_state_by_which_a_held_hero_is_given_back() {
         var entries = CutsceneCatalog.Load(Shipped);
-        Assert.Equal(new[] { "churchkeeper_intro", "greymoor_crash", "widow_intro", "widow_win", "widow_win/memory", "silk_heart_bellbeast",
+        Assert.Equal(new[] { "churchkeeper_intro", "greymoor_crash", "mr_mushroom", "widow_intro", "widow_win", "widow_win/memory", "silk_heart_bellbeast",
                 "silk_heart_bellbeast/memory", "shrine_silkspear",
                 "shrine_swift_step", "shrine_silk_charge", "shrine_thread_storm", "shrine_cling_grip", "crest_beast",
                 "crest_wanderer", "crest_reaper", "crest_toolmaster", "shrine_harpoon_dash", "drifters_cloak", "charge_slash", "needolin_deep_antqueen", "needolin_deep_coraltower", "needolin_deep_shellwood", "bellway_ride",
@@ -61,7 +61,9 @@ public class CutsceneCatalogTests {
         // game (her corpse's Heart Death) brings its hero back
         // (0.6 world B, 6a B) the Ant Queen's deep memory (Ant_Queen) and Coral_Tower_01's, split out of needolin_memory
         // as Shellwood_11b's was
-        Assert.Equal(new[] { "End", null, "End", null, null, null, null, "Set Finished", "Set Finished", "Set Finished", "Set Finished",
+        // (0.7 sounds A, E1) Mr Mushroom's flight away (Cradle_Destroyed_Challenge_01): followed, each game keeping its
+        // own hero; his last state gives no hero back
+        Assert.Equal(new[] { "End", null, null, "End", null, null, null, null, "Set Finished", "Set Finished", "Set Finished", "Set Finished",
                 "Set Finished", "End 2", "End 2", "End 2", "End 2", "Set Finished", "Talk End 3", "Down To Idle", null, null, null, null, null, null,
                 "Silk Enter", null, "Start Festival", null, null },
             entries.Where(e => e.Follow).Select(e => e.Release));
@@ -89,7 +91,7 @@ public class CutsceneCatalogTests {
     [Fact]
     public void A_ride_is_followed_without_the_followers_hero() {
         var entries = CutsceneCatalog.Load(Shipped);
-        Assert.Equal(new[] { "bellway_ride", "caravan_ride", "abandoned_town_memento" }, entries.Where(e => e.KeepsHero).Select(e => e.Name));
+        Assert.Equal(new[] { "mr_mushroom", "bellway_ride", "caravan_ride", "abandoned_town_memento" }, entries.Where(e => e.KeepsHero).Select(e => e.Name));
         var beast = entries.Single(e => e.Name == "bellway_ride");
         Assert.Equal(new[] { "Appear Delay" }, beast.Start);
         Assert.Subset(beast.Skip!.ToHashSet(), new[] { "Open map", "Fade", "Hero Jump", "Hero Fire", "Jump Sing",

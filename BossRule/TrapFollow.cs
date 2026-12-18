@@ -72,8 +72,9 @@ internal static class TrapFollow {
             }
 
             Watched[path] = (fsm, now);
+            var owned = Owned.Contains(path); // (0.7) before Track: a lava platform's last step ends in Idle
             Track(path, fsm, now);
-            if (Owned.Contains(path) && FollowsResets() &&
+            if (owned && FollowsResets() &&
                 LocalTraps.StepOf(fsm.FsmName, fsm.gameObject.name, last, now) is { } step) {
                 Send?.Invoke(scene, Prefix + path + "|" + step); // routine: not printed
                 continue;
@@ -193,7 +194,7 @@ internal static class TrapFollow {
         // the event changes its state at once: Tick sees no setting off of this game's own, so tells no one back
         Watched[path] = (w.Fsm, w.Fsm.ActiveStateName);
         if (!LocalTraps.Resets.Any(r => r.Event == ev) &&
-            LocalTraps.NextOf(w.Fsm.FsmName, w.Fsm.gameObject.name, "Break") != null) {
+            LocalTraps.Timed(w.Fsm.FsmName, w.Fsm.gameObject.name)) {
             Followed.Add(path); // another game's player set it off: its steps are that game's
             Owned.Remove(path);
         }

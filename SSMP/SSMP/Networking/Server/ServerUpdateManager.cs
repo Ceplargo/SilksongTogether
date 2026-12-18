@@ -389,12 +389,32 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// <param name="entityId">The ID of the entity.</param>
     /// <param name="animationId">The animation ID of the entity.</param>
     /// <param name="animationWrapMode">The wrap mode of the animation of the entity.</param>
-    public void UpdateEntityAnimation(ushort entityId, byte animationId, byte animationWrapMode) {
+    public void UpdateEntityAnimation(ushort entityId, byte animationId, byte animationWrapMode, uint epoch,
+        ushort order) {
         lock (Lock) {
-            var entityUpdate = FindOrCreateEntityUpdate<EntityUpdate>(entityId, ClientUpdatePacketId.EntityUpdate);
+            _animationRepeats.Note(new AnimationRepeats.Clip(entityId, animationId, animationWrapMode, epoch, order));
+        }
+    }
+
+    /// <summary>(coop, 0.7) Drops the clips still to be repeated to this player, who left its room.</summary>
+    public void ClearAnimationRepeats() {
+        lock (Lock) {
+            _animationRepeats.Clear();
+        }
+    }
+
+    /// <summary>(coop, 0.7) Each body's clip in this send and its next ones, with its number (AnimationRepeats).</summary>
+    private readonly AnimationRepeats _animationRepeats = new();
+
+    /// <inheritdoc />
+    protected override void BeforeSend() {
+        foreach (var clip in _animationRepeats.Due()) {
+            var entityUpdate = FindOrCreateEntityUpdate<EntityUpdate>(clip.Id, ClientUpdatePacketId.EntityUpdate);
             entityUpdate!.UpdateTypes.Add(EntityUpdateType.Animation);
-            entityUpdate.AnimationId = animationId;
-            entityUpdate.AnimationWrapMode = animationWrapMode;
+            entityUpdate.AnimationId = clip.AnimationId;
+            entityUpdate.AnimationWrapMode = clip.WrapMode;
+            entityUpdate.AnimationEpoch = clip.Epoch;
+            entityUpdate.AnimationOrder = clip.Order;
         }
     }
 
@@ -403,12 +423,14 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// </summary>
     /// <param name="entityId">The ID of the entity.</param>
     /// <param name="isActive">Whether the entity is active or not.</param>
-    public void UpdateEntityIsActive(ushort entityId, bool isActive) {
+    public void UpdateEntityIsActive(ushort entityId, bool isActive, uint epoch, ushort number) {
         lock (Lock) {
             var entityUpdate =
                 FindOrCreateEntityUpdate<ReliableEntityUpdate>(entityId, ClientUpdatePacketId.ReliableEntityUpdate);
             entityUpdate!.UpdateTypes.Add(EntityUpdateType.Active);
             entityUpdate.IsActive = isActive;
+            entityUpdate.ActiveEpoch = epoch;
+            entityUpdate.ActiveNumber = number;
         }
     }
 

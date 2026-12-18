@@ -95,6 +95,7 @@ internal class ThreefoldPin : BaseAttackTool {
         body.linearVelocity = new Vector2(x, y);
 
         SetDamageHeroState(pin, ServerSettings.ThreefoldPinDamage);
+        FixRemoteTool(pin);
 
         // Set poison settings and deflection
         if (pin.TryGetComponent<ToolPin>(out var controller)) {

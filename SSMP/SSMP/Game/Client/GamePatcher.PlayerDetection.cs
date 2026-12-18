@@ -391,7 +391,12 @@ internal partial class GamePatcher {
 
         if (!AlertColliderCache.TryGetValue(alertRange, out var cached)) {
             var rangeColliders = alertRange.GetComponents<Collider2D>();
-            cached = new CachedCollider { Colliders = rangeColliders, Bounds = new Bounds[rangeColliders.Length] };
+            // shortcut: a range's turn is read once, when first tested; read it each frame if a turning range needs it
+            cached = new CachedCollider {
+                Colliders = rangeColliders, Bounds = new Bounds[rangeColliders.Length],
+                Plain = rangeColliders.Select(c => c == null ||
+                                                   RangeShape.IsPlainBox(c is BoxCollider2D, c.transform.eulerAngles.z)).ToArray()
+            };
             AlertColliderCache.Add(alertRange, cached);
         }
 
@@ -424,6 +429,7 @@ internal partial class GamePatcher {
                             player == HeroController.instance.gameObject
                 ? HeroBodyColliders(player)
                 : PlayerTargetRegistry.GetPlayerColliders(player);
+            playerInfo.Colliders = colliders;
             if (playerInfo.ColliderBounds.Length != colliders.Length) {
                 playerInfo.ColliderBounds = new Bounds[colliders.Length];
             }
@@ -448,14 +454,16 @@ internal partial class GamePatcher {
             }
 
             // Check collider intersections using cached bounds in 2D
-            foreach (var playerBounds in playerInfo.ColliderBounds) {
+            for (var j = 0; j < playerInfo.ColliderBounds.Length; j++) {
+                var playerBounds = playerInfo.ColliderBounds[j];
                 if (playerBounds.extents is { x: 0f, y: 0f }) {
                     continue;
                 }
 
-                // 2D box intersection check (ignores Z)
+                // 2D box intersection check (ignores Z), then the range's real shape
                 if (alertBounds.min.x <= playerBounds.max.x && alertBounds.max.x >= playerBounds.min.x &&
-                    alertBounds.min.y <= playerBounds.max.y && alertBounds.max.y >= playerBounds.min.y) {
+                    alertBounds.min.y <= playerBounds.max.y && alertBounds.max.y >= playerBounds.min.y &&
+                    OverlapsRangeShape(cached, i, playerInfo.Colliders[j])) {
                     return true;
                 }
             }
@@ -470,6 +478,22 @@ internal partial class GamePatcher {
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// (coop) Whether a player collider whose box meets a range collider's box also meets the range's real shape, as the
+    /// game's own trigger tests it. The box alone counted a hero inside Moorwing's Escape Range (two PolygonCollider2Ds)
+    /// where the game alone does not, so in co-op she took ESCAPE and broke off where the game alone attacks (Greymoor_05,
+    /// 0.7 looks runs 223409, 223620 and 223733). A plain box on the axes is its own bounds (RangeShape.IsPlainBox), so
+    /// it keeps the box test alone; an answer Unity cannot give (isValid false) keeps the box's.
+    /// </summary>
+    private static bool OverlapsRangeShape(CachedCollider cached, int i, Collider2D? player) {
+        if (player == null || cached.Plain[i] || !RangeShape.TestsRealShape()) {
+            return true;
+        }
+
+        var distance = Physics2D.Distance(cached.Colliders[i], player);
+        return !distance.isValid || distance.distance <= 0f;
     }
 
     /// <summary>
@@ -618,6 +642,11 @@ internal class CachedCollider {
     public Collider2D[] Colliders = [];
 
     /// <summary>
+    /// (coop) Whether each collider is a plain box on the axes, its bounds its shape (RangeShape.IsPlainBox).
+    /// </summary>
+    public bool[] Plain = [];
+
+    /// <summary>
     /// The frame number when the bounds were last updated.
     /// </summary>
     public int FrameCount = -1;
@@ -636,6 +665,11 @@ internal class CachedPlayerInfo {
     /// The frame number when the player info was last cached.
     /// </summary>
     public int FrameCount = -1;
+
+    /// <summary>
+    /// The player's colliders this frame, in the order of <see cref="ColliderBounds"/>.
+    /// </summary>
+    public Collider2D[] Colliders = [];
 
     /// <summary>
     /// The cached bounds of the player's colliders.

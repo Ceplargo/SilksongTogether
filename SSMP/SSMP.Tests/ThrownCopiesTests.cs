@@ -2,6 +2,15 @@ using SSMP.Game.Client.Entity.Component;
 using Xunit;
 
 public class ThrownCopiesTests {
+    // 0.7 looks (NOTES 2706): a late copy of the Last Judge's Flame Wave came from the pool unturned and faced the other
+    // way (her game's wave at (0, 180, 180), the copy at (0, 0, 180))
+    [Theory]
+    [InlineData(0f, 180f, 0f, 0f)]
+    [InlineData(0f, 0f, 0f, 180f)]
+    [InlineData(180f, 0f, 0f, 0f)]
+    public void A_late_copy_takes_the_scene_hosts_turn(float hostX, float hostY, float ownX, float ownY) =>
+        Assert.Equal((hostX, hostY), ThrownCopies.LateTurn(hostX, hostY, ownX, ownY));
+
     [Theory]
     [InlineData(true, false, true)]
     [InlineData(false, false, true)]

@@ -21,8 +21,9 @@ internal static class LocalTraps {
         // (0.6) and under the name Control on the tall ones (crumble_plat_peak_tall: Peak_01, Peak_05c, Peak_07)
         ("Control", "crumble_plat_", ["Idle", "Check Collision", "Check Collision 2", "Try H Crumble"],
             [("Crumble Antic", "CRUMBLE")]),
-        // (0.3.21) the same platform's FSM under another name: Bone_03's bone_plat_02_crumble (probe_touch_sources)
-        ("Control", "bone_plat_02_crumble", ["Idle", "Check Collision", "Check Collision 2", "Try H Crumble"],
+        // (0.3.21) the same platform's FSM under another name: Bone_03's bone_plat_02_crumble (probe_touch_sources);
+        // (0.7) and bone_plat_crumble_tall (Bone_East_LavaChallenge, Abyss_09; from the dumps, NOTES 2611)
+        ("Control", "bone_plat_", ["Idle", "Check Collision", "Check Collision 2", "Try H Crumble"],
             [("Crumble Antic", "CRUMBLE")]),
         // a hero lands on it (its trigger's LAND) or slashes its chain: it falls and stays down
         ("Control", "Chain Drop Platform", ["Idle"], [("Break Antic", "LAND"), ("Slash Break", "BREAK")]),
@@ -76,6 +77,10 @@ internal static class LocalTraps {
         // game only, the other kept its weight up and its floor shut (the world sweep's Song_10 rows, four orders). Not
         // the other rooms' Rope Plats (Bone_04's, Under_05's, Under_27's barrels): their saved values keep them
         ("Rope Plat", "Chain Platform Breaker", ["Idle"], [("Fall", "CUT")]),
+        // (0.7 looks, the known-differences row of 2026-11-29) its Vine's own Vine Cut: Hit then Destroy, which destroys
+        // its Sprites, in the cutter's game only, so the other screen kept the cut vine hanging from the falling weight.
+        // Its NAIL HIT reads its own game's hero and slash (Check cancels a hero below it), so Destroy is set directly
+        ("Vine Cut", "Vine", ["Idle"], [("Destroy", "@Destroy")]),
         // (0.5 World B, 5d) the Dust Maze's spike droppers: Idle's alert range sends FALL, and it falls and lands for
         // good (its Terrain Collider then a solid). Under lag, a copy the other game never saw in range left that
         // game's dropper up (Dust_Maze_08's Level Set (10), the world sweep's lag rows, two of four orders)
@@ -84,6 +89,13 @@ internal static class LocalTraps {
         // TILT PLAT LANDED, and its Break moves the plat 1000 units away for 2.25 s, then Reform brings it back. In the
         // lander's game only: the other game's stayed Idle, a floor there (Memory_Red's Entry plat: probe_6ab_red_plat)
         ("Control", "memory_ground_plat", ["Idle"], [("Break Antic", "TILT PLAT LANDED")]),
+        // (0.7) the lava platforms (Dock_02 and nine more rooms' dumps, 34, one FSM): a hero's landing (COLLIDE) drops
+        // it for its Return Time, in the lander's game only, so Dock_02's Bone Circler's body lay on it on one screen
+        // and fell into the lava on the other. Its other way out, AWAY, reads a Go Away no room's FSM sets
+        ("Control", "lava_crumble_plat", ["Idle"], [("Drop Antic", "COLLIDE")]),
+        // (0.7) the mossy ones (Aqueduct_04, Bay_06, Wisp_07 and ten Shadow rooms' dumps, 51): the same FSM. Their
+        // child Hero Shover moves its own game's hero only, so it stays each game's own
+        ("Control", "moss_crumble_plat", ["Idle"], [("Drop Antic", "COLLIDE")]),
     ];
 
     /// <summary>(0.3.21) The word a state-told kind ("@") going off in its set state tells the room: the Lech's Wounded
@@ -130,9 +142,16 @@ internal static class LocalTraps {
                 ["Crumble Antic", "Break", "Core Antic"], ["Crumble Antic", "Break", "Core Antic", "Rebuild"]),
             ("Control", "crumble_plat_", "HAZARD RESPAWNED", ["Hazard Respawn Reset", "Idle"],
                 ["Crumble Antic", "Break", "Core Antic"], ["Crumble Antic", "Break", "Core Antic", "Rebuild"]),
-            // the same FSM under another name: Bone_03's bone_plat_02_crumble (probe_traps falling, 2026-11-10)
-            ("Control", "bone_plat_02_crumble", "HAZARD RESPAWNED", ["Hazard Respawn Reset", "Idle"],
+            // the same FSM under another name: bone_plat_02_crumble (probe_traps falling, 2026-11-10) and _crumble_tall
+            ("Control", "bone_plat_", "HAZARD RESPAWNED", ["Hazard Respawn Reset", "Idle"],
                 ["Crumble Antic", "Break", "Core Antic"], ["Crumble Antic", "Break", "Core Antic", "Rebuild"]),
+            // (0.7) Return Antic leaves for Idle by itself too (Passing), so only its step tells of that
+            ("Control", "lava_crumble_plat", "HAZARD RESPAWNED", ["Hazard Reset", "Idle"],
+                ["Drop Antic", "Drop"], ["Drop Antic", "Drop", "Return Antic"]),
+            // the mossy ones' FSM takes it too, but none in their 13 rooms has the EventRegister that brings it: a
+            // respawned hero's own platform came back by its own wait (Wisp_07, 2026-12-16)
+            ("Control", "moss_crumble_plat", "HAZARD RESPAWNED", ["Hazard Reset", "Idle"],
+                ["Drop Antic", "Drop"], ["Drop Antic", "Drop", "Return Antic"]),
         ];
 
     /// <summary>(0.3.21) A crumbling platform's timed states and the state each one's own wait leads to. The game whose
@@ -143,8 +162,15 @@ internal static class LocalTraps {
         ("bone_crumble_plat", "bone_plat_", [("Break", "Core Antic"), ("Core Antic", "Rebuild")]),
         ("bone_crumble_plat", "crumble_plat_", [("Break", "Core Antic"), ("Core Antic", "Rebuild")]),
         ("Control", "crumble_plat_", [("Break", "Core Antic"), ("Core Antic", "Rebuild")]),
-        ("Control", "bone_plat_02_crumble", [("Break", "Core Antic"), ("Core Antic", "Rebuild")]),
+        ("Control", "bone_plat_", [("Break", "Core Antic"), ("Core Antic", "Rebuild")]),
+        ("Control", "lava_crumble_plat", [("Drop", "Return Antic"), ("Return Antic", "Return")]),
+        ("Control", "moss_crumble_plat", [("Drop", "Return Antic"), ("Return Antic", "Return")]),
     ];
+
+    /// <summary>(0.7) Step states that pass inside one frame, and the state a frame watch sees in their place: a lava
+    /// or mossy platform's Return goes on to Idle at once.</summary>
+    private static readonly (string Fsm, string Name, string Passes, string Seen)[] Passing =
+        [("Control", "lava_crumble_plat", "Return", "Idle"), ("Control", "moss_crumble_plat", "Return", "Idle")];
 
     /// <summary>(0.3.21) How long past its own wait another game's platform waits for the step before taking it itself
     /// (the setting-off game left, or its word was lost).</summary>
@@ -153,7 +179,9 @@ internal static class LocalTraps {
     /// <summary>(0.3.21) The step word the setting-off game sends as its platform goes from one timed state to the next,
     /// or null.</summary>
     public static string? StepOf(string fsm, string name, string? before, string? now) =>
-        StepsOf(fsm, name).Where(s => s.From == before && s.To == now).Select(s => "@" + s.To).FirstOrDefault();
+        StepsOf(fsm, name).Where(s => s.From == before && (s.To == now || Passing.Any(p => p.Fsm == fsm &&
+                name.StartsWith(p.Name, StringComparison.Ordinal) && p.Passes == s.To && p.Seen == now)))
+            .Select(s => "@" + s.To).FirstOrDefault();
 
     /// <summary>(0.3.21) The state a step word leads out of, or null for any other word.</summary>
     public static string? StepFrom(string fsm, string name, string ev) =>
@@ -173,15 +201,26 @@ internal static class LocalTraps {
     public static bool TellsSteps(bool ownSetOff, bool otherSetOff, bool sceneHost) =>
         ownSetOff && (!otherSetOff || sceneHost);
 
-    private static (string From, string To)[] StepsOf(string fsm, string name) => Steps
+    /// <summary>(0.7) Whether another game's word also hands it this kind's timed steps.</summary>
+    public static bool Timed(string fsm, string name) => StepsOf(fsm, name).Length > 0;
+
+    private static (string From, string To)[] StepsOf(string fsm, string name) => Own(name) ? [] : Steps
         .Where(k => k.Fsm == fsm && name.StartsWith(k.Name, StringComparison.Ordinal)).Select(k => k.Steps)
         .FirstOrDefault() ?? [];
 
     /// <summary>The Skull King's: they drop on his attack, which his fight's own follow sends (StageFollowed).</summary>
     private const string BossBoulders = "Bone_Boulder SK";
 
+    /// <summary>(0.7) The Lava Challenge's platform under its own game's respawned hero (LAVA DEATH): another FSM with
+    /// some of the lava platforms' state names.</summary>
+    private const string RespawnPlat = "lava_crumble_plat respawn";
+
+    /// <summary>Whether an object named as a kind is no trap of the room's.</summary>
+    private static bool Own(string name) => name.StartsWith(BossBoulders, StringComparison.Ordinal) ||
+                                            name.StartsWith(RespawnPlat, StringComparison.Ordinal);
+
     private static (string Fsm, string Name, string[] Waits, (string State, string Event)[] Sets)? Kind(string fsm,
-        string name) => name.StartsWith(BossBoulders, StringComparison.Ordinal) ? null : Kinds
+        string name) => Own(name) ? null : Kinds
         .Where(k => k.Fsm == fsm && name.StartsWith(k.Name, StringComparison.Ordinal))
         .Cast<(string, string, string[], (string, string)[])?>().FirstOrDefault();
 
@@ -207,6 +246,6 @@ internal static class LocalTraps {
     public static bool PlateTells(bool down, bool echoed) => !down && !echoed;
 
     private static (string Fsm, string Name, string Event, string[] Into, string[] Leaves, string[] From)? Reset(
-        string fsm, string name) => Resets.Where(r => r.Fsm == fsm && name.StartsWith(r.Name, StringComparison.Ordinal))
+        string fsm, string name) => Own(name) ? null : Resets.Where(r => r.Fsm == fsm && name.StartsWith(r.Name, StringComparison.Ordinal))
         .Cast<(string, string, string, string[], string[], string[])?>().FirstOrDefault();
 }

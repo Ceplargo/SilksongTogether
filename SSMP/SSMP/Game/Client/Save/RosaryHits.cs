@@ -1,6 +1,8 @@
 using System.Collections;
 using HarmonyLib;
+using SSMP.Util;
 using UnityEngine;
+using Logger = SSMP.Logging.Logger;
 
 namespace SSMP.Game.Client.Save;
 
@@ -39,8 +41,42 @@ internal static class RosaryHits {
     /// <summary>Its hits up to value, played after the wait unless the copy's swing (or this game's) took them.</summary>
     public static void Owe(RosaryCache cache, int value) => cache.StartCoroutine(Play(cache, value));
 
+    /// <summary>(0.7 hits) Whether another player's swing, skill or thrown tool could still reach it here
+    /// (<see cref="PersistentApply.WaitsForSwing"/>). Its beads hang below it, so the distance is to its colliders.</summary>
+    private static bool SwingMayCome(RosaryCache cache) {
+        var nearest = float.PositiveInfinity;
+        foreach (var player in PlayerTargetRegistry.RemotePlayers) {
+            if (player == null || !player.activeInHierarchy) continue;
+            Vector2 at = player.transform.position;
+            nearest = Mathf.Min(nearest, Vector2.Distance(at, cache.transform.position));
+            foreach (var part in cache.GetComponentsInChildren<Collider2D>()) {
+                if (!part.enabled) continue; // its bounds are an empty box at the room's origin
+                nearest = Mathf.Min(nearest, Vector2.Distance(at, part.bounds.ClosestPoint(new Vector3(at.x, at.y, part.bounds.center.z))));
+            }
+        }
+
+        var attack = System.Array.Find(
+            Object.FindObjectsByType<RemoteAttackComponent>(FindObjectsInactive.Include, FindObjectsSortMode.None), IsOut);
+        var waits = PersistentApply.WaitsForSwing(nearest, attack != null);
+        Logger.Info($"(coop) {cache.name}'s owed hits {(waits ? "wait for a swing" : "play now")}: the nearest other player " +
+                    $"{nearest:0.0} units away, attack out: {(attack == null ? "none" : attack.name)}");
+        return waits;
+    }
+
+    /// <summary>(0.7 hits) Whether that attack of another player's is out now. Under its player (a swing, a Silk Spear) while
+    /// a collider of it is on; on its own (a thrown tool, a Rune Rage blast, whose damager comes on later) while its object
+    /// is in the room, not back in the pool.</summary>
+    private static bool IsOut(RemoteAttackComponent attack) {
+        if (PlayerTargetRegistry.IsUnderRemotePlayer(attack.transform)) {
+            return attack.isActiveAndEnabled && System.Array.Exists(attack.GetComponentsInChildren<Collider2D>(), c => c.enabled);
+        }
+
+        var root = attack.transform.root;
+        return attack.isActiveAndEnabled || root.gameObject.activeSelf && root.GetComponent<ObjectPool>() == null;
+    }
+
     private static IEnumerator Play(RosaryCache cache, int value) {
-        yield return new WaitForSeconds(WaitS);
+        yield return SwingMayCome(cache) ? new WaitForSeconds(WaitS) : null;
         RemoteShakes.Begin();
         try {
             // shortcut: struck from its own place (its beads fly one way), not the hitter's side, as HolderHits does

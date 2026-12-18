@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace SSMP.Game.Client.Entity.Action;
@@ -29,6 +31,39 @@ internal static class DelaySpawns {
     /// time, as before 0.6.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool UsesRealClock() => true;
+
+    /// <summary>(coop, 0.7 sounds B) Whether a copy's delayed spawns run out their waits past the scene host's exit:
+    /// the state was left only by FINISHED (<paramref name="eventsToNext"/>: the events of its transitions, global ones
+    /// included, that lead to the host's next state), which comes once every action is done, so every spawn was made in
+    /// the host's game. A late replay lost the rest at the exit: the friend got Slams Outer's 8 spawns 0.277 s after the
+    /// host entered it and the exit to Scream End about 0.05 s later; 3 slashes came, 5 never (widow_slams, lag 50,
+    /// laptop round 5, 2026-12-08).</summary>
+    public static bool RunsOutPastExit(IEnumerable<string?> eventsToNext) {
+        var events = eventsToNext.ToList();
+        return events.Count > 0 && events.All(e => e == "FINISHED") && FinishedRunsOut();
+    }
+
+    /// <summary>(coop, 0.7 hits) Whether a copy's delayed actions run out their waits past an exit the copy learnt by a
+    /// skip: the state's own transitions (<paramref name="ownEvents"/>) are FINISHED alone, and the copy's new state is
+    /// reached from it by the FSM's own transitions and is no global transition's target (<paramref name="reachedByOwn"/>).
+    /// The scene host then left it by FINISHED, every spawn made. The copy learns the host's state once an update, so a
+    /// short state is often never sent: the friend's copy went from Slams Outer straight to Evade 1, from Slams R to
+    /// Evade 1, and RunsOutPastExit found no transition to it and cut the waits (a slash missing in 1 of 6 Widow rows at
+    /// lag 50, friend first, Hits' prints 2026-12-10; Sounds B's page x, run 073151).</summary>
+    public static bool RunsOutPastSkip(IEnumerable<string?> ownEvents, bool reachedByOwn) {
+        var events = ownEvents.ToList();
+        return reachedByOwn && events.Count > 0 && events.All(e => e == "FINISHED") && SkipsRunOut() && FinishedRunsOut();
+    }
+
+    /// <summary>(0.7 hits) Not inlined: widow_slams' skipped twin (widow_slams+skipped) skips it, which gives false: a
+    /// skip cuts the waits, as before.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool SkipsRunOut() => true;
+
+    /// <summary>(0.7) Not inlined: widow_slams' late twin (widow_slams+late) skips it, which gives false: the exit cuts
+    /// the waits, as before 0.7.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool FinishedRunsOut() => true;
 
     /// <summary>Not inlined: widow_slams' twin skips it, which gives false (the spawn dropped at the exit, as before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

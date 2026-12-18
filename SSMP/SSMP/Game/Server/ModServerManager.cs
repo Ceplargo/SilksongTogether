@@ -89,11 +89,13 @@ internal class ModServerManager : ServerManager {
         // Register handlers for UI events
         _uiManager.RequestServerStartHostEvent += (_, port, _, transportType, _) =>
             OnRequestServerStartHost(port, _modSettings.FullSynchronisation, transportType);
-        _uiManager.RequestServerStopHostEvent += Stop;
+        _uiManager.RequestServerStopHostEvent += OnStopHost;
         PlayerConnectEvent += _ => UpdateMatchmakingRemotePlayerCount();
         PlayerDisconnectEvent += _ => UpdateMatchmakingRemotePlayerCount();
         ServerShutdownEvent += () => UpdateMatchmakingRemotePlayerCount(0);
 
+        // (coop, 0.7) On for as long as the game runs, not taken off at a server stop: only this puts it on, so a second
+        // hosting in the same game wrote no friends' data with the host's saves. OnGameSave does nothing with no server.
         EventHooks.GameManagerSaveGame += OnGameSave;
         MonoBehaviourUtil.Instance.OnUpdateEvent += AutoSaveIfDue;
         PlayerDisconnectEvent += player => {
@@ -225,8 +227,6 @@ internal class ModServerManager : ServerManager {
 
         CommandManager.DeregisterCommand(_settingsCommand);
         CommandManager.DeregisterCommand(_lobbyOnlyCommand);
-
-        EventHooks.GameManagerSaveGame -= OnGameSave;
     }
 
     /// <summary>
@@ -246,6 +246,33 @@ internal class ModServerManager : ServerManager {
             : Players.Count(player => player.AuthKey != hostAuthKey);
         _uiManager.ConnectInterface.MmsClient.SetConnectedPlayers(remotePlayerCount);
     }
+
+    /// <summary>
+    /// (coop, 0.7) The host's Quit to Menu: UiManager.OnReturnToMainMenu, at the start of UIManager.ReturnToMainMenu,
+    /// is the one raiser of RequestServerStopHostEvent. The stop comes before the game's quit save, and the save
+    /// hook writes nothing with no server, so the friends' save data is written here first, in step with that save
+    /// (NOTES 2720). Closing the window and a crash are not this path: the game saves nothing then.
+    /// </summary>
+    private void OnStopHost() {
+        var pd = PlayerData.instance;
+        if (pd != null && CoopAutoSave.WritesAtQuit(_netServer.IsStarted, FullSynchronisation, pd.disablePause,
+                pd.disableSaveQuit) && WritesFriendsAtQuit()) {
+            try {
+                Logging.Logger.Info("The host quits to the menu: writing the friends' save data before the server stops");
+                WriteModSave(global::GameManager.instance.profileID);
+            } catch (Exception e) {
+                Logging.Logger.Error($"Could not write the friends' save data at the host's quit: {e}");
+            }
+        }
+
+        Stop();
+    }
+
+    /// <summary>
+    /// (coop, 0.7) host_quit_saves' twin switch: CoopQA skips it, and the quit writes nothing, as before.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool WritesFriendsAtQuit() => true;
 
     /// <summary>
     /// Intercepts native save events to serialize remote player-specific save data to disk.

@@ -12,6 +12,7 @@ namespace BossRule;
 internal class BossRuleServerAddon : ServerAddon {
     private readonly FightRooms _fights = new();
     private readonly DropTakes _drops = new();
+    private readonly HeartGrants _grants = new();
     private IServerApi? _api;
     private IServerAddonNetworkSender<BossPacketId>? _sender;
 
@@ -56,8 +57,19 @@ internal class BossRuleServerAddon : ServerAddon {
             // (0.5.1 world B) her ending's last state goes to every player: a game elsewhere plays the ending too
             var to = EndingRule.ToEveryone(state.Name, state.State) ? serverApi.ServerManager.Players.Select(p => p.Id) : InRoom(state.Scene);
             var others = to.Where(p => p != id).ToArray();
+            state.From = id;  // (0.7 sounds B) a run's leader, the key of its heart's grant
+            if (state.Seq == 1) _grants.Opened(state.Name, id);
             if (others.Length > 0) _sender.SendCollectionData(BossPacketId.CutsceneState, state, others);
         });
+        // (0.7 sounds B, NOTES 2154) a Silk Heart's +1: the run's first ask gives it, in the game whose return set the flag.
+        // Limit, not fixed: the flag's update and the heart's reach the host one round trip apart, so a host save in that
+        // gap followed by a crash before the next save leaves the flag alone on disk
+        receiver.RegisterPacketHandler<RewardRun>(BossPacketId.RewardAsk, (id, ask) => {
+            var granted = _grants.Ask(id, ask.Name, ask.Leader, OneGrant());
+            Logger.Info($"BossRule: {ask.Name}'s reward asked by player {id}: {(granted ? "granted" : "refused")}");
+            if (granted) Grant(id, ask.Name, ask.Leader);
+        });
+        receiver.RegisterPacketHandler<RewardRun>(BossPacketId.RewardGiven, (id, given) => _grants.Given(id, given.Name, given.Leader));
         // A mark goes to every other connected player, at most MarkBudget.Max of one player's a session
         var marks = new MarkBudget();
         receiver.RegisterPacketHandler<Mark>(BossPacketId.Mark, (id, packet) => {
@@ -97,12 +109,33 @@ internal class BossRuleServerAddon : ServerAddon {
             var others = serverApi.ServerManager.Players.Where(p => p.Id != id).Select(p => p.Id).ToArray();
             if (others.Length > 0) _sender.SendCollectionData(BossPacketId.Fight, packet, others);
         });
+        // (0.7 sounds B) a room FSM's echoed state goes to every other player: a game whose FSM still waits plays it
+        receiver.RegisterPacketHandler<EchoState>(BossPacketId.Echo, (id, packet) => {
+            var others = serverApi.ServerManager.Players.Where(p => p.Id != id).Select(p => p.Id).ToArray();
+            if (others.Length > 0) _sender.SendCollectionData(BossPacketId.Echo, packet, others);
+        });
 
         // A player who leaves the room or the game stops fighting. SSMP does not report every room change as a leave,
         // so entering another room counts too
         serverApi.ServerManager.PlayerLeaveSceneEvent += player => Left(player.Id);
         serverApi.ServerManager.PlayerEnterSceneEvent += player => Left(player.Id, player.CurrentScene);
         serverApi.ServerManager.PlayerDisconnectEvent += player => Left(player.Id);
+        // (0.7 sounds B, NOTES 2154) the first game to join a server is the host's own, whose save it is: it gives back a
+        // Silk Heart a 0.6 save lost (HeartRepair), once per server, through the normal save sync
+        var repairSent = false;
+        serverApi.ServerManager.PlayerConnectEvent += player => {
+            if (repairSent) return;
+            repairSent = true;
+            _sender!.SendSingleData(BossPacketId.RepairHearts, new RewardRun { Name = "repair" }, player.Id);
+        };
+        serverApi.ServerManager.ServerShutdownEvent += () => repairSent = false;
+        // (0.7 sounds B, NOTES 2154) a grantee gone before it gave: the grant to the next that asked in its run
+        serverApi.ServerManager.PlayerDisconnectEvent += player => {
+            foreach (var (to, name) in _grants.Gone(player.Id)) {
+                Logger.Info($"BossRule: {name}'s grant passes from player {player.Id}, gone, to player {to}");
+                Grant(to, name, HeartGrants.Me);
+            }
+        };
 
         Logger.Info("BossRule server add-on registered");
     }
@@ -145,6 +178,13 @@ internal class BossRuleServerAddon : ServerAddon {
             Scene = scene, Kind = (byte) outcome.Kind, Players = outcome.Players.ToArray()
         }, to);
     }
+
+    private void Grant(ushort to, string name, ushort leader) =>
+        _sender!.SendSingleData(BossPacketId.RewardGrant, new RewardRun { Name = name, Leader = leader }, to);
+
+    /// <summary>(0.7 sounds B, NOTES 2154) Whether a heart run's reward is granted once (off: every ask, two adds).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool OneGrant() => true;
 
     private ushort[] InRoom(string scene) =>
         _api!.ServerManager.Players.Where(p => p.CurrentScene == scene).Select(p => p.Id).ToArray();

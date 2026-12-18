@@ -41,6 +41,9 @@ internal class Entity {
     /// </summary>
     private static readonly ConditionalWeakTable<GameObject, GameObject> Originals = new();
 
+    /// <summary>(coop, 0.7 looks) Each original's copy, the other way round from Originals (CopyOf).</summary>
+    private static readonly ConditionalWeakTable<GameObject, GameObject> Copies = new();
+
     /// <summary>
     /// The net client for networking.
     /// </summary>
@@ -226,6 +229,28 @@ internal class Entity {
     /// </summary>
     private bool _lastIsActive;
 
+    /// <summary>(coop, 0.7 looks) stale_turn's forced loss of the active state (TurnOrder.SendsInOrder skipped): the
+    /// state before the last change, sent again <see cref="LateActiveS"/> s after it, in a later packet, as a lost
+    /// packet's resend comes. Null in play.</summary>
+    private bool? _lateActive;
+
+    /// <summary>When <see cref="_lateActive"/> goes.</summary>
+    private float _lateActiveAt;
+
+    /// <summary>(coop, 0.7 looks, NOTES 2207) The active state's numbers (TurnOrder): those it sends as scene host and
+    /// the last it applied as a copy. A lost "off" resent by SSMP after the newer "on" left the copy off for good, as
+    /// the scene host sends its state only when it changes.</summary>
+    private readonly TurnStamp _activeStamp = new();
+
+    /// <summary>The last active state's stamp sent, and <see cref="_lateActive"/>'s.</summary>
+    private (uint, ushort)? _activeSent;
+
+    private (uint, ushort) _lateStamp;
+
+    /// <summary>After a change, when its forced late resend goes: past SSMP's slow send interval (50 ms), so it rides
+    /// a packet of its own.</summary>
+    private const float LateActiveS = 0.1f;
+
     /// <summary>
     /// Whether to allow the client entity to animate itself.
     /// </summary>
@@ -233,6 +258,10 @@ internal class Entity {
     private uint _childAnimationEpoch;
     private ushort _childAnimationOrder;
     private int _lastChildAnimationOrder = -1;
+
+    /// <summary>(coop, 0.7 looks) Whether each of the hidden original's FSM components was on when it was held off
+    /// (HiddenFsms); null while not held.</summary>
+    private bool[]? _heldFsms;
 
     /// <summary>
     /// List of snapshots for each FSM of a host entity that contain latest values for state and FSM variables.
@@ -276,6 +305,9 @@ internal class Entity {
                 if (CopyClamps.Frees(true, clamp.localSpace)) clamp.enabled = false;
             }
             Originals.Add(Object.Client, hostObject);
+            if (OffProbe.On) OffProbe.Made(Object.Client, hostObject);  // (coop, 0.7 hits) print only, NOTES 1823
+            Copies.Remove(hostObject);
+            Copies.Add(hostObject, Object.Client);
 
             _hasParent = false;
         } else {
@@ -306,6 +338,10 @@ internal class Entity {
 
         // Register an update event to send position updates and check for certain value changes
         MonoBehaviourUtil.Instance.OnUpdateEvent += OnUpdate;
+        // (coop, 0.7 hits) a copy carrying the game's ConstrainPosition gets SSMP's placed spot back before each physics
+        // step (CopyClamps.PlacesForPhysics): the clamp is for drawing, as in the scene host's game
+        _clamps = Object.Client.GetComponents<ConstrainPosition>();
+        if (_clamps.Length > 0) MonoBehaviourUtil.Instance.OnFixedUpdateEvent += OnFixedUpdate;
 
         _animator = new HostClientPair<tk2dSpriteAnimator> {
             Host = Object.Host.GetComponent<tk2dSpriteAnimator>(),
@@ -313,6 +349,7 @@ internal class Entity {
         };
         ListenToWalker();
         CopyPresses.Listen(Object.Host, SendBonePress);
+        PropHits.Listen(Object.Host, SendPropHit);
         if (_animator.Host != null) {
             _animationClipNameIds = new BiLookup<string, byte>();
 
@@ -442,6 +479,9 @@ internal class Entity {
     /// </summary>
     public static GameObject? OriginalOf(GameObject copy) => Originals.TryGetValue(copy, out var original) ? original : null;
 
+    /// <summary>(coop, 0.7 looks) The copy made of a scene object, or null.</summary>
+    public static GameObject? CopyOf(GameObject original) => Copies.TryGetValue(original, out var copy) ? copy : null;
+
     /// <summary>
     /// The parent of the given transform; for a client object made at the scene's root, the parent of the scene object
     /// it stands in for, so its FSM's lookups find what the original's would (a boss's stage, for one).
@@ -477,9 +517,9 @@ internal class Entity {
 
     private void DestroyManagedChildren(GameObject root) {
         // Only an explicitly allowed corpse of this root (pre-instantiated by EnemyDeathEffects) stays.
+        // (coop, 0.7 update) the game's 1.1 build keeps them per corpse style (corpseSets), its default one included
         var corpses = root.GetComponent<EnemyDeathEffects>() is { } effects
-            ? typeof(EnemyDeathEffects).GetField("instantiatedCorpses", BindingFlags.NonPublic | BindingFlags.Instance)
-                ?.GetValue(effects) as GameObject[] ?? []
+            ? effects.corpseSets.Values.SelectMany(set => set.instantiatedCorpses ?? []).ToArray()
             : [];
         Destroy(root);
 
@@ -685,13 +725,22 @@ internal class Entity {
 
             //Logger.Info($"Adding DamageHero component to entity: {Object.Host.name}");
 
-            _components[EntityComponentType.DamageHero] = new DamageHeroComponent(
+            var damageHeroComponent = new DamageHeroComponent(
                 _netClient,
                 Id,
                 Object,
                 hostDamageHeroes,
                 clientDamageHeroes
             );
+            // (coop, 0.7 hits, NOTES 2068, 2156) the replayed switch-ons of a box object, named in a lost replay's line
+            damageHeroComponent.ReplaySources = target => string.Join(" ", _hookedActions.Keys
+                .OfType<ActivateGameObject>()
+                .Where(activation => activation.activate.Value &&
+                                     activation.Fsm.GetOwnerDefaultTarget(activation.gameObject) == target &&
+                                     !DamagePairs.UsesNativeActivation(activation.resetOnExit, activation.recursive.Value,
+                                         damageHeroComponent.OwnsActivation(target)))
+                .Select(activation => $"{activation.Fsm.Name}/{activation.State?.Name}"));
+            _components[EntityComponentType.DamageHero] = damageHeroComponent;
 
             //addedComponentsString += " DamageHero";
         }
@@ -756,6 +805,13 @@ internal class Entity {
             //addedComponentsString += $" {type}";
         }
 
+        // (coop, 0.7 looks, NOTES 2716, 2717) An enemy the game gives a depth of its own sends it
+        // (CopyDepth.SendsGameDepth), any other once its states move it nearer or farther (SendsStateDepth)
+        if (!_components.ContainsKey(EntityComponentType.ZPosition) && Object.Host != null &&
+            (ZPositionComponent.HasOwnDepth(Object.Host) ? CopyDepth.SendsGameDepth() : CopyDepth.SendsStateDepth())) {
+            _components[EntityComponentType.ZPosition] = new ZPositionComponent(_netClient, Id, Object, false);
+        }
+
         // (coop, 0.5.1) Lace's tower body keeps the scene host's body box, which her registry entry does not ask for
         // (BodyBox.Added): her CrossSlash turns it off, and her copy's stayed on about 1 s
         if (!_components.ContainsKey(EntityComponentType.BodyBox) && BodyBox.Added(Object.Host.name) &&
@@ -783,6 +839,12 @@ internal class Entity {
             _fsms.Host.Any(fsm => fsm.FsmStates.Any(state => state.Actions.Any(action => action is SpawnObjectFromGlobalPool)))) {
             _components[EntityComponentType.Thrown] =
                 ComponentFactory.InstantiateByType(EntityComponentType.Thrown, _netClient, Id, Object);
+        }
+
+        // (coop, 0.7 sounds A, NOTES 2097) An enemy with a body keeps the scene host's body type for a take-over (see
+        // BodyTypeComponent)
+        if (Object.Host.GetComponent<Rigidbody2D>() != null) {
+            _components[EntityComponentType.BodyType] = new BodyTypeComponent(_netClient, Id, Object);
         }
 
         // (coop) An enemy whose FSMs change its layer keeps the scene host's for a take-over (see LayerComponent)
@@ -937,6 +999,10 @@ internal class Entity {
             if (TurnBoxes.SendsFirst(self is SetRotation, hasBoxes)) boxes!.OnUpdate();
 
             _netClient.UpdateManager.AddEntityData(Id, networkData);
+            // (coop, 0.7 hits, NOTES 2156) a sent switch-on: the box it turned on is marked at the next poll
+            if (self is ActivateGameObject { activate.Value: true } sent && hasBoxes && boxes is DamageHeroComponent marks) {
+                marks.ReplaySent(sent.Fsm.GetOwnerDefaultTarget(sent.gameObject));
+            }
         }
     }
 
@@ -944,6 +1010,63 @@ internal class Entity {
     /// Callback method for handling updates.
     /// </summary>
     [SuppressMessage("ReSharper", "CompareOfFloatsByEqualityOperator")]
+    /// <summary>(coop, 0.7 hits) The game's ConstrainPosition components on the copy (CopyClamps.PlacesForPhysics).</summary>
+    private ConstrainPosition[] _clamps = [];
+
+    /// <summary>(coop, 0.7 looks) Whether the scene host's body is past its clamp (CopyClamps.HostPast).</summary>
+    private bool _hostPastClamp;
+
+    /// <summary>(coop, 0.7 looks) Whether a clamped copy's own body box was on at the last look (BoxCameOn).</summary>
+    private bool _clampedBoxOn;
+
+    /// <summary>
+    /// (coop, 0.7 looks, NOTES 2787) Whether a clamped copy's own body box came on since the last look: the scene host's
+    /// body is then taken as inside its clamp until a place past it arrives. The box's word came up to two updates before
+    /// the Phantom's first place inside it.
+    /// </summary>
+    private bool BoxCameOn() {
+        // looked up each time: the Phantom's copy has another box than when the entity was made
+        var on = Object.Client != null && Object.Client.TryGetComponent<Collider2D>(out var box) && box.enabled;
+        var came = on && !_clampedBoxOn;
+        _clampedBoxOn = on;
+        if (came) _hostPastClamp = false;
+        return came;
+    }
+
+    /// <summary>(coop, 0.7 looks, NOTES 2787) The copy's place moved inside its clamps (CopyClamps.Placed).</summary>
+    private void HoldInsideClamps(PredictiveInterpolation interpolation) {
+        if (interpolation.LastPlaced is not { } at) return;
+        var held = at;
+        foreach (var clamp in _clamps) {
+            if (clamp == null || !clamp.enabled) continue;
+            held.x = CopyClamps.Placed(held.x, clamp.constrainX, clamp.xMin, clamp.xMax, _hostPastClamp);
+            held.y = CopyClamps.Placed(held.y, clamp.constrainY, clamp.yMin, clamp.yMax, _hostPastClamp);
+        }
+
+        if (held != at) interpolation.PlaceAt(held);
+    }
+
+    /// <summary>
+    /// (coop, 0.7 hits) Before a physics step: a copy whose enabled ConstrainPosition moved it after SSMP placed it gets
+    /// that place back, so its colliders step where the scene host's body does; LateUpdate clamps it again for drawing.
+    /// </summary>
+    private void OnFixedUpdate() {
+        if (Object.Client == null || !Object.Client.TryGetComponent<PredictiveInterpolation>(out var interpolation)) return;
+        if (BoxCameOn()) HoldInsideClamps(interpolation);  // (coop, 0.7 looks) since this frame's placing
+        if (interpolation.LastPlaced is not { } placed) return;
+
+        var clamped = false;
+        foreach (var clamp in _clamps) {
+            if (clamp != null && clamp.enabled) {
+                clamped = true;
+                break;
+            }
+        }
+
+        var transform = Object.Client.transform;
+        if (CopyClamps.PlacesForPhysics(clamped, transform.position != placed)) transform.position = placed;
+    }
+
     private void OnUpdate() {
         if (_followedDeath != null) FollowsDeathThenHide();
         if (Object.Host == null) {
@@ -959,10 +1082,7 @@ internal class Entity {
 
                 _lastIsActive = false;
 
-                _netClient.UpdateManager.UpdateEntityIsActive(
-                    Id,
-                    false
-                );
+                SendActive(false);
             }
 
             FliesOn();
@@ -973,6 +1093,8 @@ internal class Entity {
         var hostObjectActive = Object.Host.activeSelf;
 
         if (_isControlled) {
+            // (coop, 0.7 looks) its FSMs held off from its first controlled update (the second game in gets no InitializeClient)
+            HoldFsms();
             if (hostObjectActive) {
                 if (!_isSceneHostDetermined) {
                     //Logger.Info(
@@ -990,6 +1112,10 @@ internal class Entity {
                 Object.Client.TryGetComponent<PredictiveInterpolation>(out var interpolation)) {
                 interpolation.AdaptToRTT(_netClient.UpdateManager.AverageRtt);
                 interpolation.ManualUpdate(Time.deltaTime);
+                if (_clamps.Length > 0) {
+                    BoxCameOn();
+                    HoldInsideClamps(interpolation);
+                }
             }
 
             // The hidden host object stands where its client object is, so the scene's objects that track it (a
@@ -1068,10 +1194,19 @@ internal class Entity {
 
             //Logger.Info($"Entity '{Object.Host.name}' changed active: {newActive}");
 
-            _netClient.UpdateManager.UpdateEntityIsActive(
-                Id,
-                newActive
-            );
+            var before = _activeSent;
+            SendActive(newActive);
+            if (!TurnOrder.SendsInOrder() && before is { } stamp) {
+                _lateActive = !newActive;
+                _lateStamp = stamp;
+                _lateActiveAt = Time.unscaledTime + LateActiveS;
+            }
+        }
+
+        if (_lateActive is { } late && Time.unscaledTime >= _lateActiveAt) {
+            _lateActive = null;
+            Logger.Info($"Entity {Id} ('{Object.Host.name}'): (coop) active {late} sent again late (stale_turn)");
+            _netClient.UpdateManager.UpdateEntityIsActive(Id, late, _lateStamp);
         }
 
         // Sync Host FSM states and variables.
@@ -1349,8 +1484,10 @@ internal class Entity {
     /// Initializes the entity when the client user is the scene host.
     /// </summary>
     public void InitializeHost(uint sceneHostEpoch = 0) {
+        FreeFsms();
         LetGoBones();
         ResetChildAnimation(sceneHostEpoch);
+        _activeStamp.Hosts(sceneHostEpoch);
         if (!_uninterruptedStartup) {
             Object.Host.SetActive(_originalIsActive);
             SetsUpItems(Object.Host);
@@ -1364,7 +1501,7 @@ internal class Entity {
         //    $"Initializing entity '{Object.Host.name}' with active: {_originalIsActive}, sending active: {_lastIsActive}"
         //);
 
-        _netClient.UpdateManager.UpdateEntityIsActive(Id, _lastIsActive);
+        SendActive(_lastIsActive);
 
         _isControlled = false;
         _isSceneHostDetermined = true;
@@ -1415,7 +1552,9 @@ internal class Entity {
 
     private void SendAnimation(byte animationId, byte wrapMode) {
         if (!EntityParenting.SendsChildAnimationReliably(_hasParent)) {
-            _netClient.UpdateManager.UpdateEntityAnimation(Id, animationId, wrapMode);
+            // (coop, 0.7) numbered on the child path's counter, so its repeats (AnimationRepeats) play once
+            _netClient.UpdateManager.UpdateEntityAnimation(Id, animationId, wrapMode, _childAnimationEpoch,
+                ++_childAnimationOrder);
             return;
         }
 
@@ -1435,6 +1574,32 @@ internal class Entity {
     }
 
     /// <summary>
+    /// (coop, 0.7 looks) Holds the hidden original's FSM components off (HiddenFsms), once: woken by its room, it runs
+    /// none of its state's actions in the frame before Update hides it again. Turning a component off runs the OnDisable
+    /// that hiding the object already ran.
+    /// </summary>
+    private void HoldFsms() {
+        if (_heldFsms != null || !HiddenFsms.Holds(_uninterruptedStartup, _isSceneHostDetermined) || Object.Host == null) return;
+        _heldFsms = _fsms.Host.Select(fsm => fsm != null && fsm.enabled).ToArray();
+        foreach (var fsm in _fsms.Host) {
+            if (fsm == null) continue;
+            fsm.enabled = false;
+            // the Fourth Chorus: her SongGolem cue is found in her FSM's OnEnable, which a held FSM never runs
+            if (HiddenFsms.ReadsMusic(true)) MusicComponent.Resolve(fsm);
+        }
+    }
+
+    /// <summary>(coop, 0.7 looks) Gives the held FSM components back as they were.</summary>
+    private void FreeFsms() {
+        if (_heldFsms == null) return;
+        for (var i = 0; i < _fsms.Host.Count && i < _heldFsms.Length; i++) {
+            if (_fsms.Host[i] != null) _fsms.Host[i].enabled = _heldFsms[i];
+        }
+
+        _heldFsms = null;
+    }
+
+    /// <summary>
     /// Initializes the entity when the client user is a scene client. Only sets a variable to indicate the scene
     /// host has been determined.
     /// </summary>
@@ -1442,6 +1607,7 @@ internal class Entity {
         ResetChildAnimation(sceneHostEpoch);
         _isSceneHostDetermined = true;
         if (_uninterruptedStartup) Object.Host.SetActive(false);
+        HoldFsms();
 
         // Deregister the hook for updating the active value of the host object
         _activateGameObjectHook?.Dispose();
@@ -1483,8 +1649,11 @@ internal class Entity {
     /// Makes the entity a host entity if the client user became the scene host.
     /// </summary>
     public void MakeHost(uint sceneHostEpoch) {
+        // (coop, 0.7 looks) given back while the original is still hidden, so the takeover goes on as before
+        FreeFsms();
         LetGoBones();
         ResetChildAnimation(sceneHostEpoch);
+        _activeStamp.Hosts(sceneHostEpoch);
         //Logger.Info($"Making entity ({Id}, {Type}) a host entity");
 
         // If the client object is null, we don't have to care about doing anything for the host object anymore
@@ -1650,6 +1819,31 @@ internal class Entity {
         void SetBody() {
             var rigidBody = Object.Host.GetComponent<Rigidbody2D>();
             if (rigidBody != null) {
+                var before = rigidBody.bodyType;
+                // (coop, 0.7) a sprite's body box made before the body is decided (TakeoverBodies.BuildsSpriteBoxFirst).
+                // tk2d makes it only on a frame that defines a box (tk2dBaseSprite.UpdateCollider), and the hidden
+                // original's frame defines none (the first build, adf5fd3: "built none"), so it takes the frame the
+                // players see (the copy's) when that is a box frame, else a box frame of its own clips; its animator's
+                // next frame sizes the box or turns it off, as the lead's game does
+                var built = "";
+                if (Object.Host.TryGetComponent(out tk2dSprite sprite) &&
+                    TakeoverBodies.BuildsSpriteBoxFirst(Object.Host.GetComponent<Collider2D>() != null, true)) {
+                    var from = "none";
+                    if (Object.Client != null && Object.Client.TryGetComponent(out tk2dSprite shown) &&
+                        IsBoxFrame(shown.Collection, shown.spriteId)) {
+                        sprite.SetSprite(shown.Collection, shown.spriteId);
+                        from = "the copy's frame";
+                    } else if (FirstBoxFrame(Object.Host.GetComponent<tk2dSpriteAnimator>()) is { } frame) {
+                        sprite.SetSprite(frame.spriteCollection, frame.spriteId);
+                        from = "a box frame of its clips";
+                    }
+
+                    if (from != "none") sprite.ForceBuild();
+                    built = Object.Host.GetComponent<BoxCollider2D>() is { } box
+                        ? $", built its sprite's box from {from} (enabled {box.enabled}, trigger {box.isTrigger}, size {box.size})"
+                        : $", built none (no box frame: {from})";
+                }
+
                 //Logger.Debug("  Resetting isKinematic of Rigidbody to ensure physics work for host object");
                 rigidBody.isKinematic = !TakeoverBodies.MakesDynamic(
                     Object.Host.GetComponents<Collider2D>().Any(collider => collider.enabled && !collider.isTrigger),
@@ -1663,8 +1857,54 @@ internal class Entity {
                 } else if (rigidBody.isKinematic && HasChildSolid(rigidBody) && ByWayIn(TakeoverBodies.ReleasedByWayIn)) {
                     rigidBody.isKinematic = false;
                 }
+
+                // (coop, 0.7 sounds A, NOTES 2097) the lead's body type, when one came, over today's rules above: the
+                // Conchflies' Driller A, kinematic in the lead's game, was made dynamic and pushed onto a ledge by the walls
+                // it sat against (TakeoverBodies.BodyAtTakeover)
+                var held = _components.TryGetValue(EntityComponentType.BodyType, out var bodyType)
+                    ? (BodyTypeComponent) bodyType : null;
+                var lead = held?.LeadBody;
+                // (NOTES 2153) and its gravity: Moorwing's root fell at g0.35 in the lead's game, floated at g0 here
+                var ownGravity = rigidBody.gravityScale;
+                rigidBody.gravityScale = TakeoverBodies.GravityAtTakeover(held?.LeadGravity, ownGravity);
+                if (!rigidBody.gravityScale.Equals(ownGravity)) {
+                    Logger.Info($"(coop) takeover gravity {Object.Host.name}: the lead's {rigidBody.gravityScale}, its own {ownGravity}");
+                }
+                var todays = (TakeoverBodies.BodyKind) rigidBody.bodyType;
+                rigidBody.bodyType = (RigidbodyType2D) TakeoverBodies.BodyAtTakeover(lead, todays);
+                if (lead == null) {
+                    Logger.Info($"(coop) takeover body type {Object.Host.name}: no body type had come from the lead; " +
+                                $"today's rules made it {todays}");
+                } else if (lead != todays) {
+                    Logger.Info($"(coop) takeover body type {Object.Host.name}: the lead's {lead}, " +
+                                $"today's rules gave {todays}; now {rigidBody.bodyType}");
+                }
+
+                // (coop, 0.7) one line per taken-over original with gravity: what decided its body (named the Phantom's)
+                if (rigidBody.gravityScale != 0f) {
+                    Logger.Info($"(coop) takeover body {Object.Host.name}: gravity {rigidBody.gravityScale}{built}, " +
+                                $"colliders [{string.Join(", ", Object.Host.GetComponents<Collider2D>().Select(c => $"{c.GetType().Name} enabled {c.enabled} trigger {c.isTrigger}"))}], " +
+                                $"{before} -> {rigidBody.bodyType}");
+                }
             }
         }
+
+        // a frame whose definition gives the sprite a 2D box (tk2dBaseSprite.UpdateCollider makes one only then)
+        static bool IsBoxFrame(tk2dSpriteCollectionData collection, int id) {
+            var defs = collection != null ? collection.inst.spriteDefinitions : null;
+            return defs != null && id >= 0 && id < defs.Length &&
+                   defs[id].colliderType == tk2dSpriteDefinition.ColliderType.Box &&
+                   defs[id].physicsEngine == tk2dSpriteDefinition.PhysicsEngine.Physics2D;
+        }
+
+        // the first box frame of the animator's clips, its current clip first
+        static tk2dSpriteAnimationFrame FirstBoxFrame(tk2dSpriteAnimator animator) =>
+            animator == null || animator.Library == null || animator.Library.clips == null
+                ? null
+                : animator.Library.clips.Where(clip => clip != null && clip.frames != null)
+                    .OrderByDescending(clip => clip == animator.CurrentClip)
+                    .SelectMany(clip => clip.frames)
+                    .FirstOrDefault(frame => frame != null && IsBoxFrame(frame.spriteCollection, frame.spriteId));
 
         bool ByWayIn(Func<string, string, IReadOnlyCollection<string>, IReadOnlyDictionary<string, TakeoverBodies.State>,
             bool> rule) =>
@@ -1682,6 +1922,53 @@ internal class Entity {
                 if (!t.gameObject.activeSelf) return false;
             }
             return true;
+        }
+
+        // (coop, 0.7) the scene host's last special death, which its copy carries (TakeoverBodies.SpecialDeathAfter)
+        if (Object.Client != null && Object.Client.TryGetComponent(out HealthManager copyHealth) &&
+            Object.Host.TryGetComponent(out HealthManager health) && health.hasSpecialDeath != copyHealth.hasSpecialDeath) {
+            var was = health.hasSpecialDeath;
+            health.hasSpecialDeath = TakeoverBodies.SpecialDeathAfter(was, copyHealth.hasSpecialDeath);
+            Logger.Info($"(coop) takeover special death {Object.Host.name}: {was} -> {health.hasSpecialDeath} (the copy's)");
+        }
+
+        // (coop, 0.7 sounds B, NOTES 2153) the original's children as its copy has them (TakeoverStates.ChildrenFromCopy),
+        // before the body (a child's solid can hold it up) and before the states, so a state entered next has the last word
+        if (TakeoverStates.TakesCopysChildren()) TakeCopysChildren();
+
+        void TakeCopysChildren() {
+            // (the project on Hits' hold) a copy's box held apart from the scene host's state counts as that state
+            var held = new Dictionary<GameObject, bool>();
+            if (_components.TryGetValue(EntityComponentType.DamageHero, out var damage) && damage is DamageHeroComponent boxes) {
+                foreach (var (box, lead) in boxes.HeldBoxes()) held[box] = lead;
+            }
+            var heldPaths = new HashSet<string>(Object.Client.GetComponentsInChildren<Transform>(true)
+                .Where(t => held.ContainsKey(t.gameObject)).Select(t => PathUnder(t, Object.Client.transform)));
+            var original = Object.Host.GetComponentsInChildren<Transform>(true).Where(t => t != Object.Host.transform).ToArray();
+            var copy = Object.Client.GetComponentsInChildren<Transform>(true).Where(t => t != Object.Client.transform).ToArray();
+            var to = TakeoverStates.ChildrenFromCopy(
+                original.Select(t => PathUnder(t, Object.Host.transform)).ToArray(),
+                original.Select(t => t.gameObject.activeSelf).ToArray(),
+                copy.Select(t => PathUnder(t, Object.Client.transform)).ToArray(),
+                copy.Select(t => TakeoverStates.CopyShows(t.gameObject.activeSelf,
+                    held.TryGetValue(t.gameObject, out var lead) ? lead : null)).ToArray());
+            var set = new List<string>();
+            for (var i = 0; i < original.Length; i++) {
+                if (to[i] is not { } on) continue;
+                original[i].gameObject.SetActive(on);
+                var path = PathUnder(original[i], Object.Host.transform);
+                set.Add($"{path} {(on ? "on" : "off")}{(heldPaths.Contains(path) ? " (held: the scene host's)" : "")}");
+            }
+
+            if (set.Count > 0) {
+                Logger.Info($"(coop) takeover children {Object.Host.name}: {set.Count} as the copy's: {string.Join(", ", set.Take(12))}");
+            }
+        }
+
+        static string PathUnder(Transform t, Transform root) {
+            var path = t.name;
+            for (var p = t.parent; p != null && p != root; p = p.parent) path = $"{p.name}/{path}";
+            return path;
         }
 
         var bodyFirst = TakeoverStates.SetsBodyFirst();
@@ -1765,13 +2052,28 @@ internal class Entity {
 
                 // (coop, 0.4) a play-once clip goes on from the copy's frame, so its event frames still come
                 // (TakeoverStates.PlayOnFrame)
-                if (wrapMode is tk2dSpriteAnimationClip.WrapMode.Once or tk2dSpriteAnimationClip.WrapMode.Single &&
+                // (0.7 sounds A, NOTES 2064, 2080) a taken-over state that leaves on its clip's events is logged beside the
+                // copy's clip (ClipLine): fix-p1-31's Driller A stood in Air Antic1 D (Drill Antic's event its one way out)
+                var waitsOnClip = WaitsOnClipEvents();
+                var copyFrame = _animator.Client.CurrentFrame;
+                var copyPlaying = _animator.Client.Playing;
+                // (0.7 sounds A, NOTES 2080) and a loop-section clip in a state that waits on its events, from frame 0 there:
+                // started at its loop, an event before the loop never comes (TakeoverStates.PlaysFromFrame)
+                var loopSection = wrapMode == tk2dSpriteAnimationClip.WrapMode.LoopSection &&
+                                  TakeoverStates.LoopSectionsFromStart();
+                if (TakeoverStates.PlaysFromFrame(
+                        wrapMode is tk2dSpriteAnimationClip.WrapMode.Once or tk2dSpriteAnimationClip.WrapMode.Single,
+                        loopSection, waitsOnClip) &&
                     TakeoverStates.PlaysOnFromCopy() && _animator.Host.GetClipByName(clientAnimation) is { } hostClip) {
                     _animator.Host.PlayFromFrame(clientAnimation, TakeoverStates.PlayOnFrame(_animator.Client.Playing,
                         _animator.Client.CurrentFrame, hostClip.frames.Length, WaitsOnClipEvents()));
                 } else {
                     LateUpdateAnimation(_animator.Host, clientAnimation, wrapMode);
                 }
+                if (waitsOnClip) ClipLine(clientAnimation, wrapMode, copyFrame, copyPlaying);
+                // (0.7 sounds A, NOTES 2146) else marked: a later state that asks for this clip while it still plays
+                // replays it from frame 0 (TakenClips)
+                else TakenClips.Mark(_animator.Host, clientAnimation);
             }
         }
 
@@ -1865,6 +2167,33 @@ internal class Entity {
 
         foreach (var component in _components.Values) {
             component.InitializeHost(sceneHostEpoch);
+        }
+    }
+
+    /// <summary>
+    /// (0.7 sounds A, NOTES 2064, 2080) Each taken-over FSM whose state waits on its clip's events: the state, the
+    /// clip its Tk2dPlayAnimationWithEvents plays (or "watches" for a Tk2dWatchAnimationEvents), the copy's clip, wrap,
+    /// frame and whether it played, and the clip and frame MakeHost left the original playing.
+    /// </summary>
+    private void ClipLine(string copyClip, tk2dSpriteAnimationClip.WrapMode wrap, int copyFrame, bool copyPlaying) {
+        var loopStart = _animator.Client?.GetClipByName(copyClip)?.loopStart;
+        foreach (var fsm in _fsms.Host) {
+            foreach (var action in fsm.Fsm.ActiveState?.Actions ?? []) {
+                string? plays = action switch {
+                    Tk2dPlayAnimationWithEvents play when action.Enabled &&
+                        (play.animationTriggerEvent != null || play.animationCompleteEvent != null) => play.clipName.Value,
+                    Tk2dWatchAnimationEvents watch when action.Enabled &&
+                        (watch.animationTriggerEvent != null || watch.animationCompleteEvent != null) => "(watches)",
+                    _ => null
+                };
+                if (plays == null) continue;
+                var left = _animator.Host.CurrentClip;
+                Logger.Info($"(coop) took over {Object.Host.name} in {fsm.FsmName}'s {fsm.ActiveStateName}, which " +
+                            $"leaves on its clip's events: the state plays {plays}; the copy showed {copyClip} ({wrap}, " +
+                            $"frame {copyFrame}, loop start {loopStart}, playing {copyPlaying}); left playing " +
+                            $"{left?.name} at frame " +
+                            $"{_animator.Host.CurrentFrame}");
+            }
         }
     }
 
@@ -1965,10 +2294,15 @@ internal class Entity {
             return;
         }
 
+        // (coop, 0.7 looks) CopyDepth: an entity whose depth the host sends takes that word, not its original's depth
         var unityPos = new Vector3(
             position.X,
             position.Y,
-            _hasParent ? Object.Host.transform.localPosition.z : Object.Host.transform.position.z
+            CopyDepth.Of(
+                _components.TryGetValue(EntityComponentType.ZPosition, out var depth) ? ((ZPositionComponent) depth).Told : null,
+                _hasParent,
+                _hasParent ? Object.Host.transform.localPosition.z : Object.Host.transform.position.z
+            )
         );
 
         // Child updates are relative to their parent; the predictor consumes world coordinates.
@@ -1982,6 +2316,13 @@ internal class Entity {
             return;
         }
 
+        var past = false;
+        foreach (var clamp in _clamps) {
+            past |= clamp != null && clamp.enabled && CopyClamps.HostPast(_hostPastClamp, position.X, position.Y,
+                clamp.constrainX, clamp.xMin, clamp.xMax, clamp.constrainY, clamp.yMin, clamp.yMax);
+        }
+
+        _hostPastClamp = past;
         positionInterpolation.SetNewPosition(unityPos);
     }
 
@@ -2044,6 +2385,28 @@ internal class Entity {
     }
 
     /// <summary>
+    /// (coop, 0.7) A body's clip from its unreliable update, numbered by the scene host's game and sent in several
+    /// sends in a row (AnimationRepeats): only a newer one plays, so a repeat never restarts it (EntityParenting.PlaysClip).
+    /// </summary>
+    public void UpdateAnimation(
+        byte animationId,
+        tk2dSpriteAnimationClip.WrapMode wrapMode,
+        bool alreadyInSceneUpdate,
+        uint epoch,
+        ushort order
+    ) {
+        var newer = EntityParenting.PlaysClip(epoch, order, _childAnimationEpoch, _lastChildAnimationOrder, false);
+        if (!EntityParenting.PlaysClip(epoch, order, _childAnimationEpoch, _lastChildAnimationOrder,
+                alreadyInSceneUpdate)) return;
+        if (newer) {
+            _childAnimationEpoch = epoch;
+            _lastChildAnimationOrder = order;
+        }
+
+        UpdateAnimation(animationId, wrapMode, alreadyInSceneUpdate);
+    }
+
+    /// <summary>
     /// Updates the animation of the client entity.
     /// </summary>
     /// <param name="animationId">The ID of the animation.</param>
@@ -2097,6 +2460,12 @@ internal class Entity {
         if (_isControlled || !CopiesWalkEvents()) return;
         var data = new EntityNetworkData { Type = EntityComponentType.WalkEvent };
         data.Packet.Write(WalkEvents.Encode(running, on));
+        _netClient.UpdateManager.AddEntityData(Id, data);
+    }
+
+    /// <summary>(coop, 0.7 hits) A prop the scene host's enemy or its throw hit (PropHits): from that game only.</summary>
+    private void SendPropHit(EntityNetworkData data) {
+        if (_isControlled) return;
         _netClient.UpdateManager.AddEntityData(Id, data);
     }
 
@@ -2309,6 +2678,22 @@ internal class Entity {
         }
     }
 
+    /// <summary>(coop, 0.7 looks) Sends the active state with its next number (TurnOrder).</summary>
+    private void SendActive(bool active) {
+        var stamp = _activeStamp.Next();
+        _activeSent = stamp;
+        _netClient.UpdateManager.UpdateEntityIsActive(Id, active, stamp);
+    }
+
+    /// <summary>(coop, 0.7 looks) Whether a received active state is applied: not a resent one older than the last
+    /// applied (TurnOrder; its twin, TurnOrder.DropsOld skipped, applies it), which leaves a print line.</summary>
+    public bool TakesActive(bool active, uint epoch, ushort number) {
+        if (_activeStamp.Takes(epoch, number)) return true;
+        Logger.Info($"Entity {Id} ('{(Object.Client != null ? Object.Client.name : "gone")}'): (coop) a resent " +
+                    $"older active {active} dropped ({epoch}/{number})");
+        return false;
+    }
+
     /// <summary>
     /// Updates whether the game object for the client entity is active.
     /// </summary>
@@ -2331,7 +2716,9 @@ internal class Entity {
             _hideCameAt = null;
             ApplyHeldRenderer();
             if (active) _seenDeadAt = null;
-            Object.Client.SetActive(active);
+            // (coop, 0.7 hits) print only, NOTES 2040
+            if (active && !Object.Client.activeSelf) Component.TurnOnPrint.Line("Active take", Object.Client);
+            Component.SelfOffWatch.BySsmp(() => Object.Client.SetActive(active));
             if (active) SetsUpItems(Object.Client);
             if (active && _isControlled && !_announced) Announce();
         } else {
@@ -2425,154 +2812,180 @@ internal class Entity {
                 return i;
             }
 
-            if (data.Type == EntityComponentType.ThrownBreak) {
-                // (coop, 0.6) another game's copy of a throw broke on that game's player (see ThrownBreaks)
-                Thrown?.Update(data, alreadyInSceneUpdate);
-                continue;
-            }
-
-            if (data.Type == EntityComponentType.WalkEvent) {
-                // shortcut: a late player's catch-up holds only the last event (walking or running); send both if a
-                // copy is ever found in the wrong one
-                if (!_isControlled || data.Packet.Length != 1 || !CopiesWalkEvents()) continue;
-                var walker = Object.Client != null ? Object.Client.GetComponent<WalkerV2>() : null;
-                if (walker == null) continue;
-                var (running, on) = WalkEvents.Decode(data.Packet.ReadByte());
-                var silent = SilentLoops(Object.Client);
-                (running ? walker.OnRunning : walker.OnWalking)?.Invoke(on);
-                MarkAwakeLoops(silent);
-                continue;
-            }
-
-            if (data.Type == EntityComponentType.BonePress) {
-                PressSentBone(data, alreadyInSceneUpdate);
-                continue;
-            }
-
-            if (data.Type == EntityComponentType.Startle) {
-                // a late entry's catch-up holds the last one, long played
-                if (_isControlled && !alreadyInSceneUpdate && PlaysStartleSound()) PlayStartle();
-                continue;
-            }
-
-            if (data.Type == EntityComponentType.ChildAnimation) {
-                if (!_isControlled || !_hasParent || data.Packet.Length != 8) continue;
-                var epoch = data.Packet.ReadUInt();
-                var order = data.Packet.ReadUShort();
-                if (EntityParenting.IsOldChildAnimation(epoch, order, _childAnimationEpoch, _lastChildAnimationOrder))
-                    continue;
-                _childAnimationEpoch = epoch;
-                _lastChildAnimationOrder = order;
-                var animationId = data.Packet.ReadByte();
-                var wrapMode = (tk2dSpriteAnimationClip.WrapMode) data.Packet.ReadByte();
-                UpdateAnimation(animationId, wrapMode, alreadyInSceneUpdate);
-                continue;
-            }
-
-            if (data.Type == EntityComponentType.Fsm) {
-                PlayMakerFSM fsm;
-
-                if (_fsms.Client == null) {
-                    continue;
-                }
-
-                if (_fsms.Client.Count > 1) {
-                    // Do a check on the length of the data
-                    if (data.Packet.Length < 3) {
-                        continue;
-                    }
-
-                    var fsmIndex = data.Packet.ReadByte();
-                    if (fsmIndex >= _fsms.Client.Count) {
-                        continue;
-                    }
-
-                    fsm = _fsms.Client[fsmIndex];
-                } else {
-                    // Do a check on the length of the data
-                    if (data.Packet.Length < 2) {
-                        continue;
-                    }
-
-                    if (_fsms.Client.Count == 0) {
-                        continue;
-                    }
-
-                    fsm = _fsms.Client[0];
-                }
-
-                if (fsm == null || fsm.FsmStates == null) {
-                    continue;
-                }
-
-                var stateIndex = data.Packet.ReadByte();
-                var actionIndex = data.Packet.ReadByte();
-
-                if (stateIndex >= fsm.FsmStates.Length) {
-                    continue;
-                }
-
-                var state = fsm.FsmStates[stateIndex];
-                if (state?.Actions == null || actionIndex >= state.Actions.Length) {
-                    continue;
-                }
-
-                var action = state.Actions[actionIndex];
-
-                //Logger.Info(
-                //    $"Received entity network data for FSM: {fsm.Fsm.Name}, {state.Name}, {actionIndex} ({action.GetType()})"
-                //);
-
-                // (coop) a throw it spawned seconds ago has ended or moved on in the scene host's game; one still out
-                // comes back at its place from the next thrown update. Anything else still plays (LateSpawns). The scene
-                // host's number comes after the spawn's place and rotation (6 floats)
-                // (coop, 0.6 enemies B) and so does one whose throw this game already copied from that update, which
-                // came first (ThrownCopies.SkipsReplay: else both showed)
-                if (action is SpawnObjectFromGlobalPool &&
-                    (LateSpawns.Skips(late, data.Packet.PeekByte(6 * sizeof(float)), Thrown != null) ||
-                     ThrownCopies.SkipsReplay(Thrown?.CopiedFirst(data.Packet.PeekByte(6 * sizeof(float))) == true)))
-                    continue;
-
-                // (coop) the copy's own renderer turned by its FSM waits with a hide that waits for its death, or a
-                // switch-off for that death (HoldsRenderer)
-                if (_followedDeath != null && action is SetMeshRenderer setMesh &&
-                    setMesh.Fsm.GetOwnerDefaultTarget(setMesh.gameObject) == Object.Client &&
-                    HoldsRenderer(setMesh.active.Value, "action")) continue;
-
-                EntityFsmActions.ApplyNetworkDataFromAction(data, action);
-                KeepCopyStill();
-
-                // The scene host's number for what it spawned (see ThrownComponent)
-                if (action is SpawnObjectFromGlobalPool spawn) {
-                    var number = data.Packet.ReadByte();
-                    if (spawn.gameObject?.Value != null) {
-                        Thrown?.Follow(number, spawn.storeObject.Value);
-                    }
-                }
-
-                continue;
-            }
-
-            // (coop) a renderer update of a copy that follows its death waits with its hide, or a switch-off for its
-            // death (HoldsRenderer)
-            // shortcut: the mesh renderer only (the Wasp's); hold the sprite renderer too if a sprite copy goes undrawn
-            if (_followedDeath != null && data.Type == EntityComponentType.MeshRenderer) {
-                var on = data.Packet.ReadBool();
-                if (!HoldsRenderer(on, "update") &&
-                    _components.TryGetValue(EntityComponentType.MeshRenderer, out var meshComponent) &&
-                    meshComponent is MeshRendererComponent mesh) mesh.SetEnabled(on);
-                continue;
-            }
-
-            if (_components.TryGetValue(data.Type, out var component)) {
-                component.Update(data, alreadyInSceneUpdate);
-            } else if (data.Type == EntityComponentType.Music) {
-                // The room's one music component can sit on another enemy here than in the scene host's game
-                MusicComponent.Instance?.Update(data, alreadyInSceneUpdate);
+            try {
+                UpdateItem(data, alreadyInSceneUpdate, late);
+            } catch (Exception e) {
+                // (coop, 0.7 hits) one item that fails (a replayed hit with no source threw in the game's own Hit) loses
+                // only itself: the rest of the update still applies
+                Logger.Error($"(coop) {Type} entity {Id}: its {data.Type} data failed, the rest of the update goes on: {e}");
             }
         }
 
         return -1;
+    }
+
+    /// <summary>One item of an entity update applied (UpdateData).</summary>
+    private void UpdateItem(EntityNetworkData data, bool alreadyInSceneUpdate, bool late) {
+        if (data.Type == EntityComponentType.ThrownBreak) {
+            // (coop, 0.6) another game's copy of a throw broke on that game's player (see ThrownBreaks)
+            Thrown?.Update(data, alreadyInSceneUpdate);
+            return;
+        }
+
+        if (data.Type == EntityComponentType.WalkEvent) {
+            // shortcut: a late player's catch-up holds only the last event (walking or running); send both if a
+            // copy is ever found in the wrong one
+            if (!_isControlled || data.Packet.Length != 1 || !CopiesWalkEvents()) return;
+            var walker = Object.Client != null ? Object.Client.GetComponent<WalkerV2>() : null;
+            if (walker == null) return;
+            var (running, on) = WalkEvents.Decode(data.Packet.ReadByte());
+            var silent = SilentLoops(Object.Client);
+            (running ? walker.OnRunning : walker.OnWalking)?.Invoke(on);
+            MarkAwakeLoops(silent);
+            return;
+        }
+
+        if (data.Type == EntityComponentType.BonePress) {
+            PressSentBone(data, alreadyInSceneUpdate);
+            return;
+        }
+
+        if (data.Type == EntityComponentType.PropHit) {
+            // a late entry's catch-up passes it by: the room it loads has its own props
+            if (_isControlled && !alreadyInSceneUpdate && PropShare.Shares()) PropHits.Apply(data, Object.Client, (n, i) => Thrown?.CopyDamager(n, i));
+            return;
+        }
+
+        if (data.Type == EntityComponentType.Startle) {
+            // a late entry's catch-up holds the last one, long played
+            if (_isControlled && !alreadyInSceneUpdate && PlaysStartleSound()) PlayStartle();
+            return;
+        }
+
+        if (data.Type == EntityComponentType.ChildAnimation) {
+            if (!_isControlled || !_hasParent || data.Packet.Length != 8) return;
+            var epoch = data.Packet.ReadUInt();
+            var order = data.Packet.ReadUShort();
+            if (EntityParenting.IsOldChildAnimation(epoch, order, _childAnimationEpoch, _lastChildAnimationOrder))
+                return;
+            _childAnimationEpoch = epoch;
+            _lastChildAnimationOrder = order;
+            var animationId = data.Packet.ReadByte();
+            var wrapMode = (tk2dSpriteAnimationClip.WrapMode) data.Packet.ReadByte();
+            UpdateAnimation(animationId, wrapMode, alreadyInSceneUpdate);
+            return;
+        }
+
+        if (data.Type == EntityComponentType.Fsm) {
+            PlayMakerFSM fsm;
+
+            if (_fsms.Client == null) {
+                return;
+            }
+
+            if (_fsms.Client.Count > 1) {
+                // Do a check on the length of the data
+                if (data.Packet.Length < 3) {
+                    return;
+                }
+
+                var fsmIndex = data.Packet.ReadByte();
+                if (fsmIndex >= _fsms.Client.Count) {
+                    return;
+                }
+
+                fsm = _fsms.Client[fsmIndex];
+            } else {
+                // Do a check on the length of the data
+                if (data.Packet.Length < 2) {
+                    return;
+                }
+
+                if (_fsms.Client.Count == 0) {
+                    return;
+                }
+
+                fsm = _fsms.Client[0];
+            }
+
+            if (fsm == null || fsm.FsmStates == null) {
+                return;
+            }
+
+            var stateIndex = data.Packet.ReadByte();
+            var actionIndex = data.Packet.ReadByte();
+
+            if (stateIndex >= fsm.FsmStates.Length) {
+                return;
+            }
+
+            var state = fsm.FsmStates[stateIndex];
+            if (state?.Actions == null || actionIndex >= state.Actions.Length) {
+                return;
+            }
+
+            var action = state.Actions[actionIndex];
+
+            //Logger.Info(
+            //    $"Received entity network data for FSM: {fsm.Fsm.Name}, {state.Name}, {actionIndex} ({action.GetType()})"
+            //);
+
+            // (coop) a throw it spawned seconds ago has ended or moved on in the scene host's game; one still out
+            // comes back at its place from the next thrown update. Anything else still plays (LateSpawns). The scene
+            // host's number comes after the spawn's place and rotation (6 floats)
+            // (coop, 0.6 enemies B) and so does one whose throw this game already copied from that update, which
+            // came first (ThrownCopies.SkipsReplay: else both showed)
+            if (action is SpawnObjectFromGlobalPool &&
+                (LateSpawns.Skips(late, data.Packet.PeekByte(6 * sizeof(float)), Thrown != null) ||
+                 ThrownCopies.SkipsReplay(Thrown?.CopiedFirst(data.Packet.PeekByte(6 * sizeof(float))) == true)))
+                return;
+
+            // (coop) the copy's own renderer turned by its FSM waits with a hide that waits for its death, or a
+            // switch-off for that death (HoldsRenderer)
+            if (_followedDeath != null && action is SetMeshRenderer setMesh &&
+                setMesh.Fsm.GetOwnerDefaultTarget(setMesh.gameObject) == Object.Client &&
+                HoldsRenderer(setMesh.active.Value, "action")) return;
+
+            // (coop, 0.7 hits) a copy box the damage words switch: its replayed delayed switch is left out
+            // (DamagePairs.SkipsDelayedSwitch; Lace's Combo Slash went off one frame after the words' on)
+            if (action is ActivateGameObjectDelay delayedSwitch &&
+                _components.TryGetValue(EntityComponentType.DamageHero, out var delayedBoxes) &&
+                delayedBoxes is DamageHeroComponent switchedBoxes &&
+                DamagePairs.SkipsDelayedSwitch(
+                    switchedBoxes.SwitchesCopyBox(delayedSwitch.Fsm.GetOwnerDefaultTarget(delayedSwitch.gameObject))))
+                return;
+
+            EntityFsmActions.ApplyNetworkDataFromAction(data, action);
+            KeepCopyStill();
+
+            // The scene host's number for what it spawned (see ThrownComponent)
+            if (action is SpawnObjectFromGlobalPool spawn) {
+                var number = data.Packet.ReadByte();
+                if (spawn.gameObject?.Value != null) {
+                    Thrown?.Follow(number, spawn.storeObject.Value);
+                }
+            }
+
+            return;
+        }
+
+        // (coop) a renderer update of a copy that follows its death waits with its hide, or a switch-off for its
+        // death (HoldsRenderer)
+        // shortcut: the mesh renderer only (the Wasp's); hold the sprite renderer too if a sprite copy goes undrawn
+        if (_followedDeath != null && data.Type == EntityComponentType.MeshRenderer) {
+            var on = data.Packet.ReadBool();
+            if (!HoldsRenderer(on, "update") &&
+                _components.TryGetValue(EntityComponentType.MeshRenderer, out var meshComponent) &&
+                meshComponent is MeshRendererComponent mesh) mesh.SetEnabled(on);
+            return;
+        }
+
+        if (_components.TryGetValue(data.Type, out var component)) {
+            component.Update(data, alreadyInSceneUpdate);
+        } else if (data.Type == EntityComponentType.Music) {
+            // The room's one music component can sit on another enemy here than in the scene host's game
+            MusicComponent.Instance?.Update(data, alreadyInSceneUpdate);
+        }
     }
 
     /// <summary>(coop) The frame the scene host's data last turned a hurt box of the copy on, or -1.</summary>
@@ -2725,10 +3138,12 @@ internal class Entity {
     /// </summary>
     public void Destroy() {
         MonoBehaviourUtil.Instance.OnUpdateEvent -= OnUpdate;
+        MonoBehaviourUtil.Instance.OnFixedUpdateEvent -= OnFixedUpdate;
         LetGoBones();
         // (coop) by reference: on a room change the original is already destroyed, and Unity's != null would keep its
         // entry (and this whole Entity) in CopyPresses for the rest of the session
         if (!ReferenceEquals(Object.Host, null)) CopyPresses.Stop(Object.Host);
+        if (!ReferenceEquals(Object.Host, null)) PropHits.Stop(Object.Host);
 
         if (_hostWalker != null) {
             if (_onWalking != null) _hostWalker.OnWalking?.RemoveListener(_onWalking);

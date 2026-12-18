@@ -26,4 +26,46 @@ public class DelaySpawnsTests {
     [Fact]
     public void The_real_clock_adds_no_spawn_the_host_left_before() =>
         Assert.False(DelaySpawns.AtExit(false, DelaySpawns.Elapsed(0.05f, 0.06f), 0.24f));
+
+    // (0.7) a late replay: the friend got Slams Outer's 8 spawns 0.277 s after the host entered it, the host's exit to
+    // Scream End (its FINISHED: all 8 made) about 0.05 s later, and 5 of 8 never came (laptop round 5, lag 50). A state
+    // left by FINISHED made every spawn in the host's game, so the copy's waits run on past the exit.
+    [Fact]
+    public void A_state_left_by_finished_runs_out_its_waits() =>
+        Assert.True(DelaySpawns.RunsOutPastExit(["FINISHED"]));
+
+    // left by another event (a hit, a stagger), the host's later spawns were cut: the exit decides, as before
+    [Fact]
+    public void A_state_left_by_another_event_does_not() =>
+        Assert.False(DelaySpawns.RunsOutPastExit(["TOOK DAMAGE"]));
+
+    // the next state reached by FINISHED and by another event too: which one left it is unknown, so as before
+    [Fact]
+    public void A_state_with_another_way_to_the_next_does_not() =>
+        Assert.False(DelaySpawns.RunsOutPastExit(["FINISHED", "STUN"]));
+
+    // no transition of the state leads to the next (a state set from outside, as a forced one): as before
+    [Fact]
+    public void A_state_with_no_way_to_the_next_does_not() => Assert.False(DelaySpawns.RunsOutPastExit([]));
+
+    // (0.7 hits) the copy learnt Evade 1 straight after Slams Outer (Scream End and Set Evade To Idle never sent): Slams
+    // Outer is left by FINISHED alone and Evade 1 is reached by its own transitions, so the host made every spawn
+    [Fact]
+    public void A_skip_from_a_state_left_only_by_finished_runs_out() =>
+        Assert.True(DelaySpawns.RunsOutPastSkip(["FINISHED"], true));
+
+    // SlamString 4 (FINISHED or TOOK DAMAGE): a skip may have come through the hit, which cut the host's waits too
+    [Fact]
+    public void A_skip_from_a_state_with_another_way_out_does_not() =>
+        Assert.False(DelaySpawns.RunsOutPastSkip(["FINISHED", "TOOK DAMAGE"], true));
+
+    // Stun Start, a global transition's target, or a state the own transitions never reach: as before
+    [Fact]
+    public void A_skip_to_a_state_not_reached_by_own_transitions_does_not() =>
+        Assert.False(DelaySpawns.RunsOutPastSkip(["FINISHED"], false));
+
+    // Ptn All has no transitions of its own (the sweep forces it in and out): as before
+    [Fact]
+    public void A_skip_from_a_state_with_no_own_transitions_does_not() =>
+        Assert.False(DelaySpawns.RunsOutPastSkip([], true));
 }

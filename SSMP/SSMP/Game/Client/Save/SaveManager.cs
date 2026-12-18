@@ -655,24 +655,32 @@ internal class SaveManager {
 
             var fsmInt = fsm.FsmVariables.GetFsmInt("Hits");
 
-            var persistentFsmData = new PersistentFsmData {
+            PersistentFsmData persistentFsmData = null!;
+            persistentFsmData = new PersistentFsmData {
                 PersistentItemKey = persistentItemData,
                 Owner = geoRock,
                 GetCurrentInt = () => fsmInt.Value,
-                // (coop, 0.3.21) an arrived 0 on a rock still standing here breaks it as the game's BreakFromBreaker
-                // does, its last hit sent as TAKE DAMAGE (only Hits set to 0, it stayed in Idle)
+                // (coop, 0.3.21) the hits this game's rock missed are played as the game's BreakFromBreaker does, sent as
+                // TAKE DAMAGE (only Hits set to 0, it stayed in Idle); the rock ends at the arrived count all the same
                 SetCurrentInt = value => {
-                    if (GeoRockHold.Breaks(fsmInt.Value, value)) {
-                        fsmInt.Value = 1;
-                        fsm.SendEvent("TAKE DAMAGE");
-                    } else {
-                        fsmInt.Value = value;
-                    }
+                    var owed = GeoRockHold.Owed(fsmInt.Value, value);
+                    fsmInt.Value = value + owed;
+                    persistentFsmData.Held.Paid(owed);
+                    for (; owed > 0; owed--) fsm.SendEvent("TAKE DAMAGE");
+                    fsmInt.Value = value;
+                },
+                // (coop, 0.7 looks) a hit made before this player was in the room: the rock as its save would load it
+                SetIntUnpaid = value => {
+                    if (value >= fsmInt.Value) return;
+                    fsmInt.Value = value;
+                    if (value == 0 && fsm.ActiveStateName is ("Idle" or "Gleam")) fsm.SetState("Broken");
                 },
                 LastIntValue = fsmInt.Value
             };
 
             _persistentFsmData.Add(persistentFsmData);
+            GeoRockHold.Rocks.Remove(geoRock);
+            GeoRockHold.Rocks.Add(geoRock, persistentFsmData.Held);
         }
 
         foreach (var persistentBoolItem in Out<PersistentBoolItem>()) {
@@ -763,7 +771,7 @@ internal class SaveManager {
                         return;
                     }
                     Logger.Info($"Arrived break: {itemObject.name} breaks here");
-                    if (silkPod.isActiveAndEnabled) SilkPodBreak.Invoke(silkPod, [false]);
+                    if (silkPod.isActiveAndEnabled) SilkPodBreak.Invoke(silkPod, [false, true]);
                     else persistentBoolItem.PreSetup();
                     SilkPodDestroyed.SetValue(silkPod, true);
                 };
@@ -798,19 +806,39 @@ internal class SaveManager {
                 };
             }
 
-            // (0.3.21 Task 8) the other lever class the same: its own hit, once (Bone_08's lever)
-            var plainLever = itemObject.GetComponent<Lever>();
-            if (plainLever) {
+            // (0.3.21 Task 8) the other lever class the same: its own hit, once (Bone_08's lever). (0.7 sounds A, E7) And
+            // a child lever that saves this item's value (Greymoor_06's drop platform): the arrived value's DROP dropped
+            // it at once, about 1 s before the doer's, whose lever waits its delay before it sends the DROP
+            var ownPlainLever = itemObject.GetComponent<Lever>();
+            var childLever = ownPlainLever ? null : LeverHit.ChildSaving(persistentBoolItem);
+            var plainLever = ownPlainLever ? ownPlainLever : childLever;
+            if (PersistentApply.PlaysItsLever(ownPlainLever, childLever) && plainLever) {
                 getCurrentBoolFunc = persistentBoolItem.GetCurrentValue;
                 setCurrentBoolAction = value => {
-                    var action = plainLever.isActiveAndEnabled
-                        ? PersistentApply.ForLever(value, LeverHit.IsActivated(plainLever))
-                        : LeverArrival.Load;
+                    var action = !plainLever.isActiveAndEnabled ? LeverArrival.Load
+                        : childLever ? PersistentApply.ForChildLever(value, LeverHit.IsActivated(plainLever), _joining)
+                        : PersistentApply.ForLever(value, LeverHit.IsActivated(plainLever));
                     if (action == LeverArrival.Hit) {
                         LeverHit.Play(plainLever);
                     } else if (action == LeverArrival.Load) {
                         persistentBoolItem.PreSetup();
                     }
+                };
+            }
+
+            // (0.7 sounds A) a pressure plate another player pressed plays its own press here (its plate down, then its
+            // gates' Gate.Open, animation and sound); the load snapped Shellwood_02's gate open (PersistentApply.PressesPlate)
+            var pressurePlate = itemObject.GetComponent<PersistentPressurePlate>();
+            if (pressurePlate) {
+                getCurrentBoolFunc = persistentBoolItem.GetCurrentValue;
+                setCurrentBoolAction = value => {
+                    if (!PersistentApply.PressesPlate(value, PlateActivated(pressurePlate), pressurePlate.isActiveAndEnabled)) {
+                        if (!value || !PlateActivated(pressurePlate)) persistentBoolItem.PreSetup();
+                        return;
+                    }
+                    Logger.Info($"Arrived press: {itemObject.name} presses here");
+                    PlateDepressed.Invoke(pressurePlate, null);
+                    PlateActivate.Invoke(pressurePlate, null);
                 };
             }
 
@@ -1144,6 +1172,14 @@ internal class SaveManager {
 
     // (coop, optimization fix B) made once: a lambda here was a new delegate every frame
     private Predicate<PersistentFsmData?>? _isDestroyed;
+
+    // (0.7 sounds A) a pressure plate's down flag, its plate's look down, and its own Activate (private or protected)
+    private static readonly HarmonyLib.AccessTools.FieldRef<PersistentPressurePlate, bool> PlateActivated =
+        HarmonyLib.AccessTools.FieldRefAccess<PersistentPressurePlate, bool>("activated");
+    private static readonly System.Reflection.MethodInfo PlateDepressed = typeof(PressurePlateBase).GetMethod(
+        "SetDepressed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+    private static readonly System.Reflection.MethodInfo PlateActivate = typeof(PersistentPressurePlate).GetMethod(
+        "Activate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
 
     // (0.6 world A) a silk pod's own break and its broken flag (both private in the game)
     private static readonly System.Reflection.FieldInfo SilkPodDestroyed = typeof(SilkcatcherPlant).GetField(
@@ -1932,7 +1968,15 @@ internal class SaveManager {
                 var existingItemData = persistentFsmData.PersistentItemKey;
 
                 if (existingItemData.Id == itemData.Id && existingItemData.SceneName == itemData.SceneName) {
-                    if (GeoRockHold.Holds()) {
+                    var gm = global::GameManager.SilentInstance;
+                    // (not HasFinishedEnteringScene: it keeps the last room's true through a ChangeToScene)
+                    var entered = gm != null && !gm.IsInSceneTransition &&
+                                  gm.GameState is (GameState.PLAYING or GameState.PAUSED or GameState.CUTSCENE);
+                    if (!GeoRockHold.PaysNow(_joining, entered)) {
+                        Logger.Info($"  before this player was in the room: set to {value}, nothing paid");
+                        persistentFsmData.SetIntUnpaid?.Invoke(value);
+                        persistentFsmData.LastIntValue = persistentFsmData.GetCurrentInt.Invoke();
+                    } else if (GeoRockHold.Holds()) {
                         persistentFsmData.Held.Received(value, Time.unscaledTime);
                     } else {
                         persistentFsmData.SetCurrentInt.Invoke(value);

@@ -16,6 +16,56 @@ using Logger = SSMP.Logging.Logger;
 namespace SSMP.Game.Client.Entity.Action;
 
 internal static partial class EntityFsmActions {
+    #region Translate
+
+    /// <summary>
+    /// Builds network data from the FSM action: (coop, 0.7 looks, C9) only a Translate of a particle system that is not
+    /// the entity's own body (<see cref="ParticleMoves"/>).
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, Translate action) {
+        var target = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
+        return target != null &&
+               ParticleMoves.Sends(target.GetComponent<ParticleSystem>() != null, target == action.Fsm.GameObject);
+    }
+
+    /// <summary>
+    /// Applies network data to the FSM action: the copy's own object moved as the game's DoTranslate moves it, once, or
+    /// each frame until the copy's state leaves (its late or fixed update taken as the update).
+    /// </summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, Translate action) {
+        var target = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
+        if (data == null || target == null) return;
+        if (!action.everyFrame) {
+            Step();
+            return;
+        }
+
+        new ActionInState {
+            Fsm = action.Fsm,
+            StateName = action.State.Name,
+            Coroutine = MonoBehaviourUtil.Instance.StartCoroutine(Move())
+        }.Register();
+        return;
+
+        IEnumerator Move() {
+            while (target != null) {
+                Step();
+                yield return null;
+            }
+        }
+
+        void Step() {
+            if (target == null) return;
+            var move = action.vector.IsNone ? new Vector3(action.x.Value, action.y.Value, action.z.Value) : action.vector.Value;
+            if (!action.x.IsNone) move.x = action.x.Value;
+            if (!action.y.IsNone) move.y = action.y.Value;
+            if (!action.z.IsNone) move.z = action.z.Value;
+            target.transform.Translate(action.perSecond ? move * Time.deltaTime : move, action.space);
+        }
+    }
+
+    #endregion
+
     #region SetParticleEmission
 
     /// <summary>Builds network data from the FSM action.</summary>
@@ -46,6 +96,24 @@ internal static partial class EntityFsmActions {
 #pragma warning disable CS0618
         particleSystem.enableEmission = action.emission.Value;
 #pragma warning restore CS0618
+
+        // (coop, 0.7 looks) As the action does when its state ends: back once the scene host's FSM leaves the state
+        // (the Savage Beastfly's Pt Charge stayed on for the friend after its first charge, EmissionResets)
+        if (EmissionResets.OnExit(action.resetOnExit, action.emission.Value) is not { } back) {
+            return;
+        }
+
+        new ActionInState {
+            Fsm = action.Fsm,
+            StateName = action.State.Name,
+            ExitAction = () => {
+                if (particleSystem != null) {
+#pragma warning disable CS0618
+                    particleSystem.enableEmission = back;
+#pragma warning restore CS0618
+                }
+            }
+        }.Register();
     }
 
     #endregion
@@ -217,6 +285,8 @@ internal static partial class EntityFsmActions {
         }
 
         particleSystem.Play();
+        // (coop, 0.7 hits) print only, NOTES 1823; off unless CoopQA's offprobe starts it
+        if (OffProbe.On) OffProbe.Watch(gameObject, $"SSMP's particle replay of {action.Fsm.GameObject?.name}/{action.Fsm.Name}/{action.State.Name}");
 
         new ActionInState {
             Fsm = action.Fsm,
@@ -629,6 +699,8 @@ internal static partial class EntityFsmActions {
         var flag = BlastSettle.Flag(action.activate.Value && body != null,
             body != null && action.activate.Value && HasHurtBox(gameObject),
             body != null ? body.transform.lossyScale.x : 1f);
+        // (coop, 0.7 hits) whether its object came on fresh here (SwitchSkip: not fresh is already on)
+        flag = BlastSettle.WithFresh(flag, action.activate.Value && !WasOn(action));
         data.Packet.Write(flag);
         if (BlastSettle.HasPlace(flag)) {
             var place = body!.transform.position;
@@ -649,6 +721,33 @@ internal static partial class EntityFsmActions {
         HurtBoxes.Add(gameObject, has);
         return has;
     }
+
+    /// <summary>(coop, 0.7 hits) Whether an object's tree holds a collider or a hurt box, found once per object
+    /// (SwitchSkip).</summary>
+    private static readonly ConditionalWeakTable<GameObject, object> Boxes = new();
+
+    private static bool HoldsBox(GameObject gameObject) {
+        if (Boxes.TryGetValue(gameObject, out var known)) return (bool) known;
+        var has = gameObject.GetComponentInChildren<Collider2D>(true) != null || HasHurtBox(gameObject);
+        Boxes.Add(gameObject, has);
+        return has;
+    }
+
+    /// <summary>(coop, 0.7 hits) The last switch-on entered in this game and whether its object was on before it ran
+    /// (the hook notes it before the action, the send reads it after).</summary>
+    private static ActivateGameObject? _notedAction;
+
+    private static bool _notedWasOn;
+
+    internal static void NoteWasOn(ActivateGameObject action) {
+        var target = action.activate.Value ? action.Fsm.GetOwnerDefaultTarget(action.gameObject) : null;
+        (_notedAction, _notedWasOn) = (action, target != null && target.activeSelf);
+    }
+
+    /// <summary>Whether the switch-on's object was on before it ran; one not noted counts as off (fresh: the copy comes
+    /// on, as before the skip): a switch-on's own OnEnter can enter another switch-on before the send, which takes the
+    /// one slot (NOTES 2150).</summary>
+    private static bool WasOn(ActivateGameObject action) => ReferenceEquals(_notedAction, action) && _notedWasOn;
 
     /// <summary>(coop, 0.4 enemies) Settles so far in this game (print only: the proof runs read them).</summary>
     private static int _settles;
@@ -706,20 +805,55 @@ internal static partial class EntityFsmActions {
         }
 
         void SwitchOn() {
-            if (action.recursive.Value) {
-                SetActiveRecursively(gameObject, action.activate.Value);
-            } else {
-                gameObject.SetActive(action.activate.Value);
+            Component.SelfOffWatch.BySsmp(() => {
+                if (action.recursive.Value) {
+                    SetActiveRecursively(gameObject, action.activate.Value);
+                } else {
+                    gameObject.SetActive(action.activate.Value);
+                }
+            });
+
+            // (coop, 0.7 hits) print only, NOTES 1823
+            if (OffProbe.On) {
+                var who = $"SSMP's replay of {action.Fsm.GameObject?.name}/{action.Fsm.Name}/{action.State.Name}";
+                OffProbe.Switched(gameObject, gameObject.activeSelf, who);
+                if (action.activate.Value) OffProbe.Watch(gameObject, who);
             }
         }
 
         var body = action.Fsm.GameObject;
+        // (coop, 0.7 hits) print only, NOTES 2040: the action replay turning a copy's object on
+        if (action.activate.Value && !gameObject.activeSelf) {
+            Component.TurnOnPrint.Line($"action replay of {action.Fsm.Name}/{action.State.Name}", gameObject);
+        }
+
         RunEarlyResets(action.Fsm, action.State.Name, gameObject);
-        if (BlastSettle.HasPlace(flag) && body != null) {
+        // (coop, 0.7 hits) the host's object already on, the copy's just off by itself: it stays off (SwitchSkip)
+        var watch = action.activate.Value && HoldsBox(gameObject)
+            ? gameObject.GetComponent<Component.SelfOffWatch>() ?? gameObject.AddComponent<Component.SelfOffWatch>()
+            : null;
+        var sinceOwnOff = watch != null ? SwitchSkip.Since(watch.OwnOffAt, Time.unscaledTime) : float.PositiveInfinity;
+        if (data != null && StaleSwitches.Skips(StaleSwitches.WaitedS, action.activate.Value, action.resetOnExit,
+                HasHurtBox(gameObject), gameObject.activeSelf)) {
+            // (coop, 0.7 hits) a self-ending attack's switch-on out of a freeze's backlog: the host's has run (StaleSwitches)
+            Logger.Info($"(coop) stale switch-on of {gameObject.name} for {action.Fsm.GameObject?.name}/{action.Fsm.Name}/" +
+                        $"{action.State.Name} left out: its packet waited {StaleSwitches.WaitedS:0.000} s, frame {Time.frameCount}");
+            return;
+        }
+
+        if (data != null && SwitchSkip.Skips(action.activate.Value && !BlastSettle.Fresh(flag), gameObject.activeSelf,
+                sinceOwnOff)) {
+            // print only (the proof sweep reads them)
+            Logger.Info($"(coop) skipped switch-on of {gameObject.name} for {action.Fsm.GameObject?.name}/" +
+                        $"{action.Fsm.Name}/{action.State.Name}: its own off {sinceOwnOff:0.000} s before, frame {Time.frameCount}");
+        } else if (BlastSettle.HasPlace(flag) && body != null) {
             PosedSwitch(body, gameObject, x, y, BlastSettle.Sign(flag), SwitchOn);
         } else {
             SwitchOn();
         }
+
+        // (coop, 0.7 hits) a box shown before its replay takes this as the replay's arrival (SwitchOnWait)
+        if (data != null && action.activate.Value && gameObject.activeSelf) SwitchOnWait.NoteArrival(gameObject.GetInstanceID());
 
         // As the action does when its state ends: the object goes back once the scene host's FSM leaves the state
         // (the Vampire Gnat's Slash Terrain Detector stayed on for the friend after its first dive)
@@ -733,11 +867,17 @@ internal static partial class EntityFsmActions {
                         return;
                     }
 
-                    if (action.recursive.Value) {
-                        SetActiveRecursively(gameObject, !action.activate.Value);
-                    } else {
-                        gameObject.SetActive(!action.activate.Value);
-                    }
+                    Component.SelfOffWatch.BySsmp(() => {
+                        if (action.recursive.Value) {
+                            SetActiveRecursively(gameObject, !action.activate.Value);
+                        } else {
+                            gameObject.SetActive(!action.activate.Value);
+                        }
+                    });
+
+                    // (coop, 0.7 hits) print only, NOTES 1823
+                    if (OffProbe.On) OffProbe.Switched(gameObject, gameObject.activeSelf,
+                        $"SSMP's reset on exit of {action.Fsm.GameObject?.name}/{action.Fsm.Name}/{action.State.Name}");
                 }
             }.Register();
         }
@@ -772,6 +912,9 @@ internal static partial class EntityFsmActions {
             ExitAction = () => {
                 if (switched && action.resetOnExit && gameObject != null) {
                     gameObject.SetActive(initial);
+                    // (coop, 0.7 hits) print only, NOTES 1823
+                    if (OffProbe.On) OffProbe.Switched(gameObject, gameObject.activeSelf,
+                        $"SSMP's delayed reset of {action.Fsm.GameObject?.name}/{action.Fsm.Name}/{action.State.Name}");
                 }
             }
         }.Register();
@@ -786,6 +929,12 @@ internal static partial class EntityFsmActions {
             switched = DelayedSwitch.Run(gameObject, go => go != null, go => go.activeSelf, (go, on) => go.SetActive(on),
                 action.activate.Value, out var before);
             if (switched) initial = before;
+            // (coop, 0.7 hits) print only, NOTES 1823
+            if (OffProbe.On && switched && gameObject != null) {
+                var who = $"SSMP's delayed replay of {action.Fsm.GameObject?.name}/{action.Fsm.Name}/{action.State.Name}";
+                OffProbe.Switched(gameObject, gameObject.activeSelf, who);
+                if (action.activate.Value) OffProbe.Watch(gameObject, who);
+            }
         }
     }
 
@@ -816,6 +965,67 @@ internal static partial class EntityFsmActions {
         }
 
         animator.Play(action.clipName.Value);
+    }
+
+    #endregion
+
+    #region Tk2dPlayAnimationDelay
+
+    /// <summary>(coop, 0.7 hits) The delayed play being told to the copies, from its DoPlayAnimation.</summary>
+    private static object? _toldDelayedPlay;
+
+    private static MonoMod.RuntimeDetour.Hook? _delayedPlayHook;
+
+    /// <summary>
+    /// (coop, 0.7 hits) Hooks Tk2dPlayAnimationDelay's play (its private DoPlayAnimation, once its delay is out), so the
+    /// scene host's game tells the copies then. Told at its OnEnter, a copy waiting out the delay itself played the
+    /// clip after the host's had left the state: the Cogwork Dancers' Jump v2 and Dash v2 Idle Anim, a one-frame body
+    /// box mid-air in the friend's game. A failed hook is logged, and the copies miss the play as before.
+    /// </summary>
+    private static void HookDelayedPlays() {
+        try {
+            _delayedPlayHook = new MonoMod.RuntimeDetour.Hook(
+                typeof(Tk2dPlayAnimationDelay).GetMethod("DoPlayAnimation",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!,
+                (System.Action<System.Action<Tk2dPlayAnimationDelay>, Tk2dPlayAnimationDelay>) ((orig, self) => {
+                    orig(self);
+                    _toldDelayedPlay = self;
+                    try {
+                        FsmActionHooks.Tell(self);
+                    } finally {
+                        _toldDelayedPlay = null;
+                    }
+                }));
+        } catch (System.Exception e) {
+            Logger.Error($"Could not hook Tk2dPlayAnimationDelay's play, copies miss it:\n{e}");
+        }
+    }
+
+    /// <summary>(coop, 0.7 hits) Builds network data from the FSM action: only when its play is told (not its OnEnter),
+    /// and never for a hero (Lace's Look Up in Song_05 and Song_20 plays Hornet's LookUp; each game's hero is its own).</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, Tk2dPlayAnimationDelay action) {
+        if (_toldDelayedPlay != action) {
+            return false;
+        }
+
+        var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
+        return gameObject != null && !IsObjectInRegistry(gameObject) && !IsHero(gameObject);
+    }
+
+    /// <summary>
+    /// (coop, 0.7 hits) Applies network data to the FSM action: the clip plays as the scene host's played it (the
+    /// Fourth Chorus's Swipe L and R: her bottom right hand's Hand Still 1.5 s in, which the friend's game never played).
+    /// A start-up state's action comes with no data: nothing plays.
+    /// </summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData? data, Tk2dPlayAnimationDelay action) {
+        if (data == null) {
+            return;
+        }
+
+        var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
+        if (gameObject != null && !IsHero(gameObject) && gameObject.GetComponent<tk2dSpriteAnimator>() is { } animator) {
+            animator.Play(action.clipName.Value);
+        }
     }
 
     #endregion
@@ -1009,20 +1219,65 @@ internal static partial class EntityFsmActions {
 
     #region SetAnimatorTrigger
 
-    /// <summary>Builds network data from the FSM action.</summary>
+    /// <summary>
+    /// Builds network data from the FSM action: the trigger, then (coop, 0.7 hits) the state of the host's Animator the
+    /// trigger acts from (the state it is going to when in a transition) and how far in, or 0 with no Animator.
+    /// </summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, SetAnimatorTrigger action) {
         data.Packet.Write(action.trigger.Value);
+        var animator = GetAnimator(action.Fsm, action.gameObject);
+        var state = animator != null && animator.isActiveAndEnabled ? FromState(animator) : default;
+        data.Packet.Write(animator != null && animator.isActiveAndEnabled ? state.fullPathHash : 0);
+        data.Packet.Write(state.normalizedTime);
         return true;
     }
 
-    /// <summary>Applies network data to the FSM action.</summary>
+    /// <summary>
+    /// Applies network data to the FSM action: (coop, 0.7 hits) a copy's Animator settled in another state than the one
+    /// the host's trigger acted from is put on that state first (AlignAnimator), then the trigger is set.
+    /// </summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, SetAnimatorTrigger action) {
         var trigger = data.Packet.ReadString();
+        var hostState = data.Packet.ReadInt();
+        var hostTime = data.Packet.ReadFloat();
         var animator = GetAnimator(action.Fsm, action.gameObject);
         if (animator != null) {
+            AlignAnimator(animator, hostState, hostTime);
             animator.SetTrigger(trigger);
+            TriggeredFrame[animator.GetInstanceID()] = UnityEngine.Time.frameCount;
         }
     }
+
+    /// <summary>The frame each copy Animator was last given a copied trigger, by its instance id.</summary>
+    private static readonly System.Collections.Generic.Dictionary<int, int> TriggeredFrame = new();
+
+    /// <summary>The state an Animator's trigger acts from on layer 0: the state a transition goes to, else its own.</summary>
+    private static AnimatorStateInfo FromState(Animator animator) =>
+        animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0);
+
+    /// <summary>
+    /// (coop, 0.7 hits) The copy's Animator put on the host's state (layer 0, that far in) when the state its trigger would
+    /// act from (FromState: the one a transition goes to) is another:
+    /// the Fourth Chorus's short Sing (a Needolin let go as she takes Sing Antic) skips Sing's roar, so the host's Animator
+    /// stays in Roar Antic and her hand box never comes on, while her copy got the same triggers 20 to 30 ms later and in 3
+    /// of 4 rows left Roar Antic: its next HandSlam put her hand box on in the friend's game alone (NOTES 2129). A copy
+    /// still in its transition out of Roar Antic is put back too: skipping one let the host's next slam take it there
+    /// (animator_align, pair 4, align-fix-1). Not when the copy was given a trigger this frame (its Animator has not taken
+    /// it yet), nor for a state it has not.
+    /// </summary>
+    private static void AlignAnimator(Animator animator, int hostState, float hostTime) {
+        if (hostState == 0 || !animator.isActiveAndEnabled || !AlignsAnimators()) return;
+        if (TriggeredFrame.TryGetValue(animator.GetInstanceID(), out var frame) && frame == UnityEngine.Time.frameCount) return;
+        if (FromState(animator).fullPathHash == hostState || !animator.HasState(0, hostState)) return;
+        animator.Play(hostState, 0, hostTime);
+    }
+
+    /// <summary>
+    /// (coop, 0.7 hits) Whether a copy's Animator is aligned (AlignAnimator). Not inlined: animator_align's twin skips it,
+    /// which gives false.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static bool AlignsAnimators() => true;
 
     #endregion
 

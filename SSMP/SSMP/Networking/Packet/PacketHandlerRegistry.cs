@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using SSMP.Game.Client.Entity.Action;
 using SSMP.Logging;
 using SSMP.Util;
 
@@ -143,6 +145,15 @@ internal class ClientPacketHandlerRegistryDispatcher : IPacketHandlerRegistryDis
     
     /// <inheritdoc/>
     public void Dispatch(Action action) {
-        ThreadUtil.RunActionOnMainThread(action);
+        // (coop, 0.7 hits) when it came, read here on the network thread: a freeze's backlog knows its wait (StaleSwitches)
+        var came = Stopwatch.GetTimestamp();
+        ThreadUtil.RunActionOnMainThread(() => {
+            StaleSwitches.Applying(came);
+            try {
+                action.Invoke();
+            } finally {
+                StaleSwitches.Applying(0);
+            }
+        });
     }
 }

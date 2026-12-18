@@ -49,6 +49,111 @@ public class LocalTrapsTests {
         Assert.Equal("HAZARD RESPAWNED", LocalTraps.Sets("Control", "crumble_plat_peak_tall", "Core Antic", "Idle"));
     }
 
+    // 0.7 (Dock_02's Bone Circler: its body lay on the platform in the host's game and fell into the lava in the
+    // friend's): the Docks' lava_crumble_plat, 34 in ten rooms' dumps, one FSM. A hero's landing (COLLIDE) drops it for
+    // Return Time, in the lander's game only: every crumble in 3 runs' logs was that game's own hero landing
+    [Fact]
+    public void A_lava_platform_landed_on_tells_the_room_its_drop() {
+        Assert.Equal("COLLIDE", LocalTraps.Sets("Control", "lava_crumble_plat (2)", "Idle", "Drop Antic"));
+        Assert.Null(LocalTraps.Sets("Control", "lava_crumble_plat (2)", "Drop Antic", "Drop"));
+        Assert.Null(LocalTraps.Sets("Control", "lava_crumble_plat (2)", "Init", "Idle"));
+        Assert.True(LocalTraps.Echoes("Control", "lava_crumble_plat", "Idle", "COLLIDE"));
+        Assert.False(LocalTraps.Echoes("Control", "lava_crumble_plat", "Drop", "COLLIDE"));
+    }
+
+    [Fact]
+    public void A_lava_platforms_respawn_reset_tells_the_room() {
+        Assert.Equal("HAZARD RESPAWNED", LocalTraps.Sets("Control", "lava_crumble_plat (1)", "Drop", "Idle"));
+        Assert.Equal("HAZARD RESPAWNED", LocalTraps.Sets("Control", "lava_crumble_plat (1)", "Drop Antic", "Hazard Reset"));
+        Assert.Null(LocalTraps.Sets("Control", "lava_crumble_plat (1)", "Return Antic", "Idle")); // its own return
+        Assert.True(LocalTraps.Echoes("Control", "lava_crumble_plat (1)", "Return Antic", "HAZARD RESPAWNED"));
+        Assert.False(LocalTraps.Echoes("Control", "lava_crumble_plat (1)", "Idle", "HAZARD RESPAWNED"));
+    }
+
+    [Fact]
+    public void A_lava_platforms_timed_steps_are_told() {
+        Assert.Equal("@Return Antic", LocalTraps.StepOf("Control", "lava_crumble_plat", "Drop", "Return Antic"));
+        // Return passes inside one frame: a watch sees Return Antic, then Idle
+        Assert.Equal("@Return", LocalTraps.StepOf("Control", "lava_crumble_plat", "Return Antic", "Idle"));
+        Assert.Equal("@Return", LocalTraps.StepOf("Control", "lava_crumble_plat", "Return Antic", "Return"));
+        Assert.Null(LocalTraps.StepOf("Control", "lava_crumble_plat", "Return", "Idle"));
+        Assert.Null(LocalTraps.StepOf("Control", "lava_crumble_plat", "Drop", "Idle")); // a reset
+        Assert.Equal("Return Antic", LocalTraps.StepFrom("Control", "lava_crumble_plat", "@Return"));
+        Assert.Equal("Return", LocalTraps.NextOf("Control", "lava_crumble_plat", "Return Antic"));
+        Assert.True(LocalTraps.Timed("Control", "lava_crumble_plat (3)"));
+        Assert.True(LocalTraps.Timed("bone_crumble_plat", "bone_plat_01_crumble"));
+        Assert.False(LocalTraps.Timed("Control", "Bone_Boulder"));
+    }
+
+    // 0.7 (the project, 2026-12-16): the mossy platforms, 51 in 13 rooms' dumps (Aqueduct_04, Bay_06, ten Shadow
+    // rooms, Wisp_07), the lava platform's FSM to the last wait under another name: each went in the lander's game only
+    [Fact]
+    public void A_mossy_platform_landed_on_tells_the_room_its_drop() {
+        Assert.Equal("COLLIDE", LocalTraps.Sets("Control", "moss_crumble_plat (5)", "Idle", "Drop Antic"));
+        Assert.Null(LocalTraps.Sets("Control", "moss_crumble_plat", "Drop Antic", "Drop"));
+        Assert.True(LocalTraps.Echoes("Control", "moss_crumble_plat", "Idle", "COLLIDE"));
+        Assert.False(LocalTraps.Echoes("Control", "moss_crumble_plat", "Drop", "COLLIDE"));
+    }
+
+    [Fact]
+    public void A_mossy_platforms_respawn_reset_tells_the_room() {
+        Assert.Equal("HAZARD RESPAWNED", LocalTraps.Sets("Control", "moss_crumble_plat (5)", "Drop", "Idle"));
+        Assert.Null(LocalTraps.Sets("Control", "moss_crumble_plat (5)", "Return Antic", "Idle")); // its own return
+        Assert.True(LocalTraps.Echoes("Control", "moss_crumble_plat (5)", "Return Antic", "HAZARD RESPAWNED"));
+        Assert.False(LocalTraps.Echoes("Control", "moss_crumble_plat (5)", "Idle", "HAZARD RESPAWNED"));
+    }
+
+    [Fact]
+    public void A_mossy_platforms_timed_steps_are_told() {
+        Assert.Equal("@Return Antic", LocalTraps.StepOf("Control", "moss_crumble_plat", "Drop", "Return Antic"));
+        Assert.Equal("@Return", LocalTraps.StepOf("Control", "moss_crumble_plat", "Return Antic", "Idle"));
+        Assert.Null(LocalTraps.StepOf("Control", "moss_crumble_plat", "Drop", "Idle")); // a reset
+        Assert.Equal("Return", LocalTraps.NextOf("Control", "moss_crumble_plat", "Return Antic"));
+        Assert.True(LocalTraps.Timed("Control", "moss_crumble_plat (9)"));
+    }
+
+    // 0.7 (the one-game search, NOTES 2611): bone_plat_crumble_tall (Bone_East_LavaChallenge 3, Abyss_09 7) runs the
+    // crumbling platforms' FSM under the name Control, as bone_plat_02_crumble does: each went in the lander's game only
+    [Fact]
+    public void A_tall_bone_platform_landed_on_tells_the_room() {
+        Assert.Equal("CRUMBLE", LocalTraps.Sets("Control", "bone_plat_crumble_tall (3)", "Check Collision", "Crumble Antic"));
+        Assert.True(LocalTraps.Echoes("Control", "bone_plat_crumble_tall", "Idle", "CRUMBLE"));
+        Assert.False(LocalTraps.Echoes("Control", "bone_plat_crumble_tall", "Break", "CRUMBLE"));
+        Assert.Equal("CRUMBLE", LocalTraps.Sets("Control", "bone_plat_02_crumble (6)", "Idle", "Crumble Antic"));
+    }
+
+    [Fact]
+    public void A_tall_bone_platforms_respawn_reset_tells_the_room() {
+        Assert.Equal("HAZARD RESPAWNED", LocalTraps.Sets("Control", "bone_plat_crumble_tall (4)", "Core Antic", "Idle"));
+        Assert.Null(LocalTraps.Sets("Control", "bone_plat_crumble_tall (4)", "Rebuild", "Idle")); // its own return
+        Assert.True(LocalTraps.Echoes("Control", "bone_plat_crumble_tall (4)", "Rebuild", "HAZARD RESPAWNED"));
+    }
+
+    [Fact]
+    public void A_tall_bone_platforms_timed_steps_are_told() {
+        Assert.Equal("@Core Antic", LocalTraps.StepOf("Control", "bone_plat_crumble_tall (5)", "Break", "Core Antic"));
+        Assert.Equal("@Rebuild", LocalTraps.StepOf("Control", "bone_plat_crumble_tall (5)", "Core Antic", "Rebuild"));
+        Assert.True(LocalTraps.Timed("Control", "bone_plat_crumble_tall (5)"));
+    }
+
+    // each mossy platform's child "Hero Shover" has a Control FSM too: it moves its own game's hero out of the way
+    [Fact]
+    public void A_mossy_platforms_hero_shover_stays_each_games_own() {
+        Assert.Null(LocalTraps.Sets("Control", "Hero Shover", "Idle", "Shove"));
+        Assert.False(LocalTraps.Timed("Control", "Hero Shover"));
+    }
+
+    // the Lava Challenge's "lava_crumble_plat respawn" comes up under its own game's respawned hero (LAVA DEATH), with
+    // other states behind the same names: each game's own
+    [Fact]
+    public void The_lava_challenges_respawn_platform_stays_each_games_own() {
+        Assert.Null(LocalTraps.Sets("Control", "lava_crumble_plat respawn", "Idle", "Drop Antic"));
+        Assert.Null(LocalTraps.Sets("Control", "lava_crumble_plat respawn", "Drop Antic", "Idle"));
+        Assert.False(LocalTraps.Echoes("Control", "lava_crumble_plat respawn", "Idle", "COLLIDE"));
+        Assert.False(LocalTraps.Echoes("Control", "lava_crumble_plat respawn", "Drop", "HAZARD RESPAWNED"));
+        Assert.False(LocalTraps.Timed("Control", "lava_crumble_plat respawn"));
+    }
+
     // 0.6 World B, 6a B (probe_6ab_red_plat): a hero landing on a memory plat breaks it (its Tilt Plat's landing sends
     // its parent's Control TILT PLAT LANDED; Break moves the plat away for 2.25 s) in the lander's game only: the
     // other game's stayed Idle, a floor there where the lander's had none
@@ -353,6 +458,20 @@ public class LocalTrapsTests {
         // kept by their saved values), stays as it is
         Assert.False(LocalTraps.Echoes("Rope Plat", "Chain Platform Breaker", "Fall", "CUT"));
         Assert.Null(LocalTraps.Sets("Rope Plat", "Fall_platform_barrel", "Idle", "Fall"));
+    }
+
+    // 0.7 looks (a known problem taken by the owner's rule of Dec 8; the row of 2026-11-29): the weight and the floor
+    // follow, but the vine itself stayed hanging on the other screen. Its own FSM, Vine Cut, goes Idle, NAIL HIT, Check
+    // (its game's hero above it, else CANCEL), Left or Right, Hit (the cut's shake, shred and the weight's CUT), then
+    // Destroy, which destroys its Sprites (probe_song10_vine's dump, run 2026-12-09 on pair 3). A NAIL HIT in another
+    // game reads that game's hero and slash, so Destroy is set there directly
+    [Fact]
+    public void Song_10s_cut_vine_tells_the_room_its_destroy() {
+        Assert.Equal("@Destroy", LocalTraps.Sets("Vine Cut", "Vine", "Hit", "Destroy"));
+        Assert.Null(LocalTraps.Sets("Vine Cut", "Vine", "Idle", "Check"));
+        Assert.True(LocalTraps.Echoes("Vine Cut", "Vine", "Idle", "@Destroy"));
+        // a vine already cut here stays as it is
+        Assert.False(LocalTraps.Echoes("Vine Cut", "Vine", "Destroy", "@Destroy"));
     }
 
     // 0.5 World B, 5d: the Dust Maze's spike droppers (Dust_Maze_08's Mist Maze Controller/Trap Sets/Level Set (10)).

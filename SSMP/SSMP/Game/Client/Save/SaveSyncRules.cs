@@ -32,6 +32,19 @@ internal static class SaveSyncRules {
     /// <param name="roomLoaded">Whether a game room is loaded (SaveManager.RoomLoaded): then the looks run anyway.</param>
     public static bool LooksIntoRooms(bool joining, bool roomLoaded) => !joining || roomLoaded || !JoinSkipsRoomLooks();
 
+    /// <summary>
+    /// (0.7, known-differences rows 91 and 107) Whether a loaded pickup kept by no PlayerData bool and no saved item goes
+    /// away as another player's value arrives: it holds an item, and the item can't be got again now. The game checks
+    /// this only as the pickup starts (CollectableItemPickup.CheckActivation): Aqueduct_07's and Under_16's map inspects
+    /// hold the shared map, so after one player read one it stayed out on the other's screen until the room loaded.
+    /// Not a pickup this player is taking or took here (taking: its pickup routine running, or its own save of the take
+    /// set): its item can't be got again from 0.75 s into the routine, and putting it away there ended the routine before
+    /// the hero got control back (the project's guard, NOTES 2344).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool PutsAwayByItem(string? playerDataBool, bool persistent, bool item, bool canGetMore, bool taking) =>
+        string.IsNullOrEmpty(playerDataBool) && !persistent && item && !canGetMore && !taking;
+
     /// <summary>Its twin's switch: skipped (CoopQA skip), the join's snapshot looks into the rooms again.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool JoinSkipsRoomLooks() => true;

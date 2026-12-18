@@ -173,13 +173,25 @@ internal static partial class EntityFsmActions {
 
     #region SendEventByName
 
-    /// <summary>Builds network data from the FSM action.</summary>
+    /// <summary>
+    /// Builds network data from the FSM action: (coop, 0.7 looks) a seed when it starts one of Silk Boss's Rubble Fields,
+    /// so every game's field drops its boulders alike (0 for any other target).
+    /// </summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, SendEventByName action) {
-        return action.eventTarget.gameObject.GameObject.Value != action.Fsm.GameObject.gameObject;
+        if (action.eventTarget.gameObject.GameObject.Value == action.Fsm.GameObject.gameObject) {
+            return false;
+        }
+
+        data.Packet.Write(global::SSMP.Game.Client.Entity.Component.SilkRubble.Sent(
+            EventTargetOf(action.Fsm, action.eventTarget)
+        ));
+        return true;
     }
 
     /// <summary>Applies network data to the FSM action.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, SendEventByName action) {
+        var seed = data.Packet.ReadInt();
+        global::SSMP.Game.Client.Entity.Component.SilkRubble.Received(EventTargetOf(action.Fsm, action.eventTarget), seed);
         if (action.delay.Value < 1.0 / 1000.0) {
             SendCopiedEvent(action.Fsm, action.eventTarget, action.sendEvent.Value);
         } else {
@@ -204,12 +216,21 @@ internal static partial class EntityFsmActions {
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     private static void SendCopiedEvent(HutongGames.PlayMaker.Fsm fsm, FsmEventTarget eventTarget, string eventName) {
         if (eventTarget.target is FsmEventTarget.EventTarget.GameObject or FsmEventTarget.EventTarget.GameObjectFSM &&
-            eventTarget.gameObject != null) {
-            TargetOf(fsm, eventTarget.gameObject);
+            eventTarget.gameObject != null &&
+            TargetOf(fsm, eventTarget.gameObject) is { } target &&
+            !global::SSMP.Game.Client.Entity.Component.SongGolemRocks.Sends(target.transform.parent?.name, target.name)) {
+            return; // (0.7 looks) the Fourth Chorus's rock stages: the follow carries the rocks
         }
 
         fsm.Event(eventTarget, eventName);
     }
+
+    /// <summary>The object an event aims at when its target is an object (else null).</summary>
+    private static GameObject? EventTargetOf(HutongGames.PlayMaker.Fsm fsm, FsmEventTarget eventTarget) =>
+        eventTarget.target is FsmEventTarget.EventTarget.GameObject or FsmEventTarget.EventTarget.GameObjectFSM &&
+        eventTarget.gameObject != null
+            ? TargetOf(fsm, eventTarget.gameObject)
+            : null;
 
     /// <summary>
     /// The object a copy's action aims at. A variable that is empty on the copy is filled from the original's FSM

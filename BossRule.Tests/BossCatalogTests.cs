@@ -333,7 +333,18 @@ public class BossCatalogTests {
         var follow = shipped.Single(b => b.Flag == "defeatedAntTrapper").Follow;
         Assert.NotNull(follow);
         Assert.Equal("Enter Pause", follow!.State);
-        Assert.Equal(["Idle", "Wait For Bench Break"], follow.From.Split('|'));
+        Assert.Equal(["Idle", "Idle 2", "Wait For Bench Break"], follow.From.Split('|'));
+    }
+
+    [Fact]
+    public void The_Ant_Trappers_rematch_is_held_where_the_1_1_game_waits_for_it() {
+        // (0.7 mini PC) the game's 1.1 build sends an encountered fight to Idle 2 and its Reencounter Start Range; the
+        // catalog held Idle alone, so a rematch began unheld and unscaled (laptop, 2026-12-17_002410)
+        var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
+        var e = shipped.Single(b => b.Flag == "defeatedAntTrapper");
+        Assert.True(e.Holds("Idle 2", "ENTER", true));
+        Assert.False(e.Holds("Idle 2", "ENTER", false));  // the twin: StartGate.HoldsRefights skipped
+        Assert.Equal("ENTER", e.WaitingIn("Idle 2", true)?.FirstEvent);
     }
 
     [Fact]

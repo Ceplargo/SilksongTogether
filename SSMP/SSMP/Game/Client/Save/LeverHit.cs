@@ -96,6 +96,19 @@ internal static class LeverHit {
 
     public static bool IsActivated(Lever lever) => (bool) PlainActivated.GetValue(lever);
 
+    private static readonly FieldInfo PlainPersistent = AccessTools.Field(typeof(Lever), "persistent");
+
+    /// <summary>
+    /// (0.7 sounds A, E7) The child Lever of item's object that saves its value in item, or null: Greymoor_06's
+    /// drop_plat/lever saves the platform's PersistentBoolItem.
+    /// </summary>
+    public static Lever? ChildSaving(PersistentBoolItem item) {
+        foreach (var lever in item.GetComponentsInChildren<Lever>(true)) {
+            if (lever.gameObject != item.gameObject && ReferenceEquals(PlainPersistent.GetValue(lever), item)) return lever;
+        }
+        return null;
+    }
+
     /// <summary>
     /// Lever.Hit as the game plays it, without the hitter's own part (its recoil): its OnHit, the lever goes on and
     /// blocks hits, its Hit animation, its Execute (after its delay its platforms' and gates' opening), its hit effect,

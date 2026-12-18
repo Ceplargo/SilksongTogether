@@ -261,12 +261,46 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// <param name="entityId">The ID of the entity.</param>
     /// <param name="animationId">The new animation ID of the entity.</param>
     /// <param name="animationWrapMode">The wrap mode of the animation of the entity.</param>
-    public void UpdateEntityAnimation(ushort entityId, byte animationId, byte animationWrapMode) {
+    public void UpdateEntityAnimation(ushort entityId, byte animationId, byte animationWrapMode, uint epoch,
+        ushort order) {
         lock (Lock) {
-            var entityUpdate = FindOrCreateEntityUpdate<EntityUpdate>(entityId, ServerUpdatePacketId.EntityUpdate);
-            entityUpdate.UpdateTypes.Add(EntityUpdateType.Animation);
-            entityUpdate.AnimationId = animationId;
-            entityUpdate.AnimationWrapMode = animationWrapMode;
+            _animationRepeats.Note(new AnimationRepeats.Clip(entityId, animationId, animationWrapMode, epoch, order));
+        }
+    }
+
+    /// <summary>(coop, 0.7) Each body's clip in this send and its next ones, with its number (AnimationRepeats).</summary>
+    private readonly AnimationRepeats _animationRepeats = new();
+
+    /// <summary>(coop, 0.7 looks, C10) Each sphere at this game's caught hero in this send and its next ones (SphereRepeats).</summary>
+    private readonly SphereRepeats _sphereRepeats = new();
+
+    /// <summary>(coop, 0.7 looks, C10) A sphere at this game's own caught hero (its numbered effect info,
+    /// CatchSpheres.Info), as a CatchSphere clip in this send and the next ones.</summary>
+    public void UpdatePlayerSphere(byte[] info) {
+        lock (Lock) {
+            _sphereRepeats.Note(info);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void BeforeSend() {
+        foreach (var info in _sphereRepeats.Due()) {
+            var playerUpdate = FindOrCreatePlayerUpdate();
+            playerUpdate.UpdateTypes.Add(PlayerUpdateType.Animation);
+            playerUpdate.AnimationInfos.Add(new AnimationInfo {
+                ClipId = (ushort) AnimationClip.CatchSphere,
+                Frame = 0,
+                EffectInfo = info
+            });
+        }
+
+        foreach (var clip in _animationRepeats.Due()) {
+            var entityUpdate = FindOrCreateEntityUpdate<EntityUpdate>(clip.Id, ServerUpdatePacketId.EntityUpdate);
+            entityUpdate!.UpdateTypes.Add(EntityUpdateType.Animation);
+            entityUpdate.AnimationId = clip.AnimationId;
+            entityUpdate.AnimationWrapMode = clip.WrapMode;
+            entityUpdate.AnimationEpoch = clip.Epoch;
+            entityUpdate.AnimationOrder = clip.Order;
         }
     }
 
@@ -275,12 +309,15 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// </summary>
     /// <param name="entityId">The ID of the entity.</param>
     /// <param name="isActive">Whether the entity is active or not.</param>
-    public void UpdateEntityIsActive(ushort entityId, bool isActive) {
+    /// <param name="stamp">(coop, 0.7 looks) Its scene host epoch and number (TurnOrder).</param>
+    public void UpdateEntityIsActive(ushort entityId, bool isActive, (uint Epoch, ushort Number) stamp) {
         lock (Lock) {
             var entityUpdate =
                 FindOrCreateEntityUpdate<ReliableEntityUpdate>(entityId, ServerUpdatePacketId.ReliableEntityUpdate);
             entityUpdate.UpdateTypes.Add(EntityUpdateType.Active);
             entityUpdate.IsActive = isActive;
+            entityUpdate.ActiveEpoch = stamp.Epoch;
+            entityUpdate.ActiveNumber = stamp.Number;
         }
     }
 
@@ -350,6 +387,8 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         };
 
         lock (Lock) {
+            _animationRepeats.Clear();
+            _sphereRepeats.Clear();
             CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerEnterScene, enterSceneData);
         }
     }
@@ -362,6 +401,8 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         var leaveSceneData = new ServerPlayerLeaveScene { SceneName = sceneName };
 
         lock (Lock) {
+            _animationRepeats.Clear();
+            _sphereRepeats.Clear();
             CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerLeaveScene, leaveSceneData);
         }
     }

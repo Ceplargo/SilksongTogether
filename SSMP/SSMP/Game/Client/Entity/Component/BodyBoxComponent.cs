@@ -92,7 +92,14 @@ internal class BodyBoxComponent : EntityComponent {
         }
 
         var on = _given[0] > 0.5f;
-        if (_client.enabled != on) _client.enabled = on;
+        if (_client.enabled != on) {
+            // (coop, 0.7 sounds B) print only, NOTES 2734: the Bell Beast's box is in her room file since the game's
+            // Dec 14 patch, so ColliderComponent may switch it too; the last line of a frame names the one that won
+            if (on) TurnOnPrint.Line("BodyBox", _client.gameObject);
+            else TurnOnPrint.Off("BodyBox", _client.gameObject);
+            _client.enabled = on;
+        }
+
         _client.size = new Vector2(_given[1], _given[2]);
         _client.offset = new Vector2(_given[3], _given[4]);
         var turn = _client.transform.eulerAngles;

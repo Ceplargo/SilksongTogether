@@ -30,4 +30,12 @@ public class EntityParentingTests {
     [InlineData("MossBoneCocoon", false)]
     public void Only_independent_wasp_copies_stay_out_of_the_native_hive(string type, bool expected) =>
         Assert.Equal(expected, EntityParenting.KeepsWaspDetached(Enum.Parse<EntityType>(type)));
+
+    [Theory]
+    [InlineData("SilkFingerBlade", true)]
+    [InlineData("GrandMotherSilk", false)]
+    [InlineData("WoodWasp", false)]
+    [InlineData("FirstSinnerPin", false)]
+    public void Silk_finger_blade_copies_stay_out_of_the_native_hands(string type, bool expected) =>
+        Assert.Equal(expected, EntityParenting.KeepsBladeDetached(Enum.Parse<EntityType>(type)));
 }

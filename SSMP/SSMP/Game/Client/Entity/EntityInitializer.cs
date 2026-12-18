@@ -20,6 +20,11 @@ internal static class EntityInitializer {
     /// Array of state names that indicates that it is a initializing state.
     /// </summary>
     private static readonly string[] InitStateNames = [
+        // (coop, 0.7 Sounds A, known-differences row 64) a start state that fills the FSM's object variables with its
+        // children (the Second Sentinel's Get Ref: FindNamedChild for its Audio Loop Voice, Parry Flash, WindSlash
+        // Effect and 30 more, then Init); a copy made before it ran had them all empty, so its copied voice and effects
+        // acted on nothing and played on the room host's screen alone
+        "get ref",
         "init",
         "initiate",
         "initialise",
@@ -72,7 +77,7 @@ internal static class EntityInitializer {
             if (index == -1 && TakeoverStates.InitsLikeDeparents(stateName, fsm.FsmName,
                     TakeoverStates.BaseName(fsm.gameObject.name))) index = Array.IndexOf(InitStateNames, "deparents");
             // Check if it is a "init" state
-            if (index == -1) {
+            if (index == -1 || stateName == "get ref" && !InitsGetRef()) {
                 continue;
             }
 
@@ -119,6 +124,10 @@ internal static class EntityInitializer {
             }
         }
     }
+
+    /// <summary>(coop, 0.7) Whether a copy runs its FSM's Get Ref state. Not inlined: its twin skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool InitsGetRef() => true;
 
     /// <summary>
     /// (coop, 0.6 enemies A) Whether this SendEventByScale leaves its state on the copy, as it would in the game: the

@@ -32,6 +32,17 @@ public class PersistentApplyTests {
         Assert.Equal((LeverArrival) action, PersistentApply.ForLever(arriving, activated));
     }
 
+    // (0.7 sounds A, NOTES 1722) Shellwood_02's pressure plate: the other game's value loaded it, and its gate snapped
+    // open with none of its 2.4 s opening animation or sound (NOTES 531)
+    [Theory]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, false, true, false)]
+    public void A_plate_pressed_elsewhere_plays_its_own_press_here(bool arriving, bool activated, bool live, bool plays) {
+        Assert.Equal(plays, PersistentApply.PressesPlate(arriving, activated, live));
+    }
+
     // The Bellshrine: the other game's value loaded its sequence returning, which jumped it to its last state (its
     // lever's hit had set the complete bool), none of the sequence shown (probe_bell_sequence)
     [Theory]
@@ -52,6 +63,28 @@ public class PersistentApplyTests {
     [InlineData(false, false, false)]
     public void A_gate_its_own_lever_is_opening_is_left_to_it(bool arriving, bool leverOn, bool left) {
         Assert.Equal(left, PersistentApply.LeftToItsLever(arriving, leverOn));
+    }
+
+    // (0.7 sounds A, E7) Greymoor_06's drop platform is saved by its child lever: the arrived value's DROP dropped the
+    // other game's at once, about 1 s before the doer's, whose lever waits its delay first (probe_greymoor_plat)
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public void A_lever_that_saves_its_platform_plays_its_own_hit(bool ownLever, bool childLeverSaves, bool plays) {
+        Assert.Equal(plays, PersistentApply.PlaysItsLever(ownLever, childLeverSaves));
+    }
+
+    // (0.7 sounds A, E7, the project's ruling) only a live arrival waits the lever's delay: one with the join's
+    // snapshot is a load (the platform fell long ago)
+    [Theory]
+    [InlineData(true, false, false, (int) LeverArrival.Hit)]
+    [InlineData(true, false, true, (int) LeverArrival.Load)]
+    [InlineData(true, true, false, (int) LeverArrival.Nothing)]
+    [InlineData(false, false, false, (int) LeverArrival.Load)]
+    public void A_child_lever_value_with_the_join_is_loaded_without_its_delay(bool arriving, bool activated,
+        bool joining, int action) {
+        Assert.Equal((LeverArrival) action, PersistentApply.ForChildLever(arriving, activated, joining));
     }
 
     // Bone_18's arena: each game's win reached the other as its saved value, whose load completes an arena at once with
@@ -111,6 +144,22 @@ public class PersistentApplyTests {
     [InlineData(1, 0, false, false)]
     public void A_cache_hit_elsewhere_is_owed_its_hits_here(int arriving, int state, bool live, bool owed) {
         Assert.Equal(owed, PersistentApply.ForCache(arriving, state, live));
+    }
+
+    // 0.7 hits (NOTES 2685): Moorwing's sickles struck two strings, and the friend's game held their beads 0.5 s for a
+    // swing nobody made
+    [Fact]
+    public void A_cache_no_other_player_could_have_struck_plays_its_hits_at_once() {
+        Assert.False(PersistentApply.WaitsForSwing(PersistentApply.StrikeReach + 0.1f, false));
+        Assert.False(PersistentApply.WaitsForSwing(float.PositiveInfinity, false)); // no other player in this room
+    }
+
+    [Fact]
+    public void A_cache_another_player_may_have_struck_waits_for_their_swing() {
+        Assert.True(PersistentApply.WaitsForSwing(1f, false));
+        Assert.True(PersistentApply.WaitsForSwing(PersistentApply.StrikeReach, false));
+        Assert.True(PersistentApply.WaitsForSwing(60f, true)); // their thrown tool or Silk Spear is still out
+        Assert.True(PersistentApply.WaitsForSwing(float.NaN, false)); // in doubt
     }
 
     // Dock_02's Song Shard Barrel: the following game's own DF Lava Rock took it 2 to 1 in all three orders, and that game

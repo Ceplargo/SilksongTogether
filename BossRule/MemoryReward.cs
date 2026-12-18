@@ -32,4 +32,9 @@ internal sealed class MemoryReward {
         if (_entry == null || scene == null) return;
         if (!_scenes.Contains(scene) && !scene.StartsWith(MemoryPrefix, StringComparison.Ordinal)) _entry = null;
     }
+
+    /// <summary>(0.7 sounds B, NOTES 2149) What a paid follower adds: up to target, none at or above it, so a late
+    /// leader's write or a save sync landing mid-give ends at the same number (toValue off: one, the double's fault).
+    /// </summary>
+    public static int ToGive(int target, int value, bool toValue = true) => toValue ? Math.Max(0, target - value) : 1;
 }

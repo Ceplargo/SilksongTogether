@@ -19,6 +19,22 @@ public class StageEndsTests {
     public void One_at_rest_is_left() => Assert.Null(StageEnds.WakeState("Dormant", "Dormant", resetLeadsToRest: true));
 
     [Fact]
+    public void One_a_catch_put_away_stays_off_past_the_catchs_clip() {
+        // the Last Judge's censer (2026-12-17_130818-pair4): away from 10.0 with her Catch clip, which ends at 10.17; the
+        // host's word that it is gone, its first datagram lost, comes at 10.28
+        var endedAt = StageEnds.None;
+        Assert.False(StageEnds.LeavesOff(hostOut: false, wasOn: false, isOn: false, ref endedAt, 10.16f, Grace));
+        endedAt = StageEnds.AfterCatch(caught: true, endedAt, 10.16f);
+        Assert.True(StageEnds.LeavesOff(hostOut: true, wasOn: false, isOn: false, ref endedAt, 10.18f, Grace));
+        endedAt = StageEnds.AfterCatch(caught: false, endedAt, 10.18f);
+        Assert.True(StageEnds.LeavesOff(hostOut: true, wasOn: false, isOn: false, ref endedAt, 10.27f, Grace));
+        // past the grace the host's word holds again, and her next throw's copied switch-on ends the wait at once
+        Assert.False(StageEnds.LeavesOff(hostOut: true, wasOn: false, isOn: false, ref endedAt, 10.5f, Grace));
+        Assert.False(StageEnds.LeavesOff(hostOut: true, wasOn: false, isOn: true, ref endedAt, 10.2f, Grace));
+        Assert.True(float.IsNaN(endedAt));
+    }
+
+    [Fact]
     public void One_that_ended_here_stays_off_while_the_hosts_word_catches_up() {
         var endedAt = StageEnds.None;
         // a Flare Glitter's End switched it off here; the host's word, a delay old, still has it out

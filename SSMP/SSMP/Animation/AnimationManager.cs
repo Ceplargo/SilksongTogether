@@ -708,6 +708,8 @@ internal class AnimationManager {
         { AnimationClip.ItemGetReaction, new ItemGetReactionEffect() },
         { AnimationClip.DustLand, new DustLand() },
         { AnimationClip.NailWallSpark, new NailWallSpark() },
+        { AnimationClip.CatchSphere, new CatchSphere() },
+        { AnimationClip.HeroHeld, new HeroHeld() },
 
         // Silk Skills
         { AnimationClip.AirSphereRefresh, new ThreadStorm() },
@@ -875,6 +877,9 @@ internal class AnimationManager {
         EventHooks.HeartGetUpPlayed += OnHeartGetUpPlayed;
         EventHooks.ItemGetReacted += OnItemGetReacted;
         NailSlashTerrainThunk.AnyThunked += OnHeroNailThunked;
+        CatchSpheres.HeroSphere += OnHeroSphere;
+        HeldHero.Caught += OnHeroHeld;
+        MonoBehaviourUtil.Instance.OnUpdateEvent += SendsHeldAgain;
 
         // Register a callback so we know when the dash has finished
         // On.HeroController.CancelDash += HeroControllerOnCancelDash;
@@ -907,6 +912,9 @@ internal class AnimationManager {
         EventHooks.HeartGetUpPlayed -= OnHeartGetUpPlayed;
         EventHooks.ItemGetReacted -= OnItemGetReacted;
         NailSlashTerrainThunk.AnyThunked -= OnHeroNailThunked;
+        CatchSpheres.HeroSphere -= OnHeroSphere;
+        HeldHero.Caught -= OnHeroHeld;
+        MonoBehaviourUtil.Instance.OnUpdateEvent -= SendsHeldAgain;
         FsmStateActionInjector.UninjectAll();
 
         MagnetiteDice.Unhook();
@@ -1678,6 +1686,40 @@ internal class AnimationManager {
                 AnimationClip.NailWallSpark, effectInfo: ThunkSpark.Info(at.x, at.y, spark.transform.eulerAngles.z)
             );
             return;
+        }
+    }
+
+    /// <summary>(coop, 0.7) This game spawned a thread sphere at its caught hero: it spawns at her copies too.</summary>
+    /// <summary>(coop, 0.7 looks, C10) The number of this game's last sphere at its own hero.</summary>
+    private ushort _sphereNumber;
+
+    private void OnHeroSphere(byte kind) {
+        if (!_netClient.IsConnected || !CatchSpheres.SendsToCopies()) {
+            return;
+        }
+
+        _netClient.UpdateManager.UpdatePlayerSphere(CatchSpheres.Info(kind, ++_sphereNumber));
+    }
+
+    /// <summary>(coop, 0.7) This game's hero is held inside a boss's attack: her copies show it held there too.</summary>
+    private void OnHeroHeld(string name) {
+        if (!_netClient.IsConnected || !HeldHero.SendsToCopies() || HeldHero.Info(name) is not { Length: > 0 } info) {
+            return;
+        }
+
+        _netClient.UpdateManager.UpdatePlayerAnimation(AnimationClip.HeroHeld, effectInfo: info);
+        _heldAgain.Sent(name, Time.unscaledTime);
+    }
+
+    /// <summary>(coop, 0.7 looks, NOTES 2206) The catches this game sent, each sent once more (HeldHero.AgainS).</summary>
+    private readonly HeldHero.Repeats _heldAgain = new();
+
+    /// <summary>Each frame: a catch due again goes out once more, in a later datagram than its first.</summary>
+    private void SendsHeldAgain() {
+        foreach (var name in _heldAgain.Due(Time.unscaledTime)) {
+            if (_netClient.IsConnected && HeldHero.Info(name) is { Length: > 0 } info) {
+                _netClient.UpdateManager.UpdatePlayerAnimation(AnimationClip.HeroHeld, effectInfo: info);
+            }
         }
     }
 

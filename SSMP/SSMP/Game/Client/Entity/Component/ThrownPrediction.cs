@@ -93,4 +93,21 @@ internal static class ThrownPrediction {
     /// shots, whose fire then ended about half a second early on the friend's screen (the boss sweep's forced
     /// attacks).</summary>
     public static bool RaysHeld(bool landed, bool flew) => landed && flew;
+
+    /// <summary>(coop, 0.7 hits) The gravity scale the scene host sends with a thrown object: its body's, if dynamic;
+    /// otherwise none (NaN).</summary>
+    public static float SentGravity(bool dynamic, float gravityScale) => dynamic ? gravityScale : float.NaN;
+
+    /// <summary>(coop, 0.7 hits) The gravity scale a copy with a dynamic body flies and is predicted by: the scene
+    /// host's, when sent, else its own. Each copy's came from its own FSM, and some of the Widow's bell copies kept 0
+    /// where hers had turned to 1.1 (a pooled bell's earlier shot): through a 1 s freeze of the host's game such a copy
+    /// flew straight up on its last speed for the whole prediction and held about 2 units above where hers had turned
+    /// down (throw_freeze; predlog runs 2026-12-07_134518-pair4, _134555-pair3).</summary>
+    public static float CopyGravity(float sent, float own) =>
+        float.IsFinite(sent) && TakesHostGravity() ? sent : own;
+
+    /// <summary>The check throw_freeze's gravity twin skips it with a patch (a skipped one returns false): a copy keeps
+    /// the gravity scale its own FSM gave it.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool TakesHostGravity() => true;
 }

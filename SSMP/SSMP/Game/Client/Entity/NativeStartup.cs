@@ -61,6 +61,21 @@ internal static class NativeStartup {
     internal static bool LateWavesKnowHost() => true;
 
     /// <summary>
+    /// (coop, 0.7 update) The health epoch a late-loaded copy in a scene client's game starts at: the room's scene-host
+    /// epoch, as its normally loaded copies get it (InitializeSceneClient). Given none (0), the scene host's game, its
+    /// original at the room's epoch, dropped each of this game's health changes as older until the scene host's game
+    /// sent one of its own: in Hang_04, its Battle Scene loading with Hang_04_boss after the role was known, every
+    /// friend hit on Song Administrator and Pilgrim 03 Song was lost (scene epoch 8, "health dropped, older epoch:
+    /// Song Administrator 60 to 54, epoch 0 against 2": run 2026-12-11_205000-enemies). Unity-free, so it is tested
+    /// without the game.
+    /// </summary>
+    internal static uint LateClientEpoch(uint sceneHostEpoch) => LateCopiesKnowEpoch() ? sceneHostEpoch : 0;
+
+    /// <summary>Not inlined: the twin skips it, which gives false (a late copy started at 0, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool LateCopiesKnowEpoch() => true;
+
+    /// <summary>
     /// (coop, 0.5 enemies B) Whether a copy's initialization that hung it from one of its own children is undone: in an
     /// arena's wave, the game's Init leaves before it (a wave Song Handmaiden's Init sends BATTLE at its default clip
     /// "Battle", before its SetParents that hang it from its Rest Pivot), but SSMP runs every supported action of an Init

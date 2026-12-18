@@ -20,7 +20,12 @@ internal enum BossPacketId {
     DropTaken,
     TollCoins,
     Greeting,
-    Fight
+    Fight,
+    Echo,
+    RewardAsk,
+    RewardGrant,
+    RewardGiven,
+    RepairHearts
 }
 
 internal abstract class BossPacket : IPacketData {
@@ -49,6 +54,9 @@ internal abstract class BossPacket : IPacketData {
         // (0.3.22) a collection: her greeting enters several states in one frame (Do Camlock?, Shout Burst, Hero Anim)
         BossPacketId.Greeting => new PacketDataCollection<GreetingState>(),
         BossPacketId.Fight => new PacketDataCollection<FightFrame>(),
+        BossPacketId.Echo => new PacketDataCollection<EchoState>(),
+        BossPacketId.RewardAsk or BossPacketId.RewardGrant or BossPacketId.RewardGiven or BossPacketId.RepairHearts =>
+            new RewardRun(),
         _ => new Outcome()
     };
 
@@ -210,11 +218,15 @@ internal class CutsceneState : BossPacket {
     public string State = "";
     public ushort Seq;
 
+    /// <summary>(0.7 sounds B, NOTES 2147) The sender's id, stamped by the server (a run's leader: its first, seq 1, opens the run for HeartGrants).</summary>
+    public ushort From;
+
     public override void WriteData(IPacket packet) {
         packet.Write(Scene);
         packet.Write(Name);
         packet.Write(State);
         packet.Write(Seq);
+        packet.Write(From);
     }
 
     public override void ReadData(IPacket packet) {
@@ -222,6 +234,24 @@ internal class CutsceneState : BossPacket {
         Name = packet.ReadString();
         State = packet.ReadString();
         Seq = packet.ReadUShort();
+        From = packet.ReadUShort();
+    }
+}
+
+/// <summary>(0.7 sounds B, NOTES 2154) A Silk Heart run's reward (HeartGrants): a game's ask at its own add and its
+/// "given" after it (to the server), the grant (to the asker). Leader is HeartGrants.Me when the asker leads.</summary>
+internal class RewardRun : BossPacket {
+    public string Name = "";
+    public ushort Leader;
+
+    public override void WriteData(IPacket packet) {
+        packet.Write(Name);
+        packet.Write(Leader);
+    }
+
+    public override void ReadData(IPacket packet) {
+        Name = packet.ReadString();
+        Leader = packet.ReadUShort();
     }
 }
 
@@ -316,6 +346,42 @@ internal class GreetingState : BossPacket {
         Scene = packet.ReadString();
         Fsm = packet.ReadString();
         State = packet.ReadString();
+    }
+}
+
+/// <summary>(0.7 sounds B) An echoed state a room FSM entered in the sender's game: its scene, its object's path, the
+/// FSM, the state, and the object's x scale and place there (its facing; a Lead echo's sound plays at X, Y), and how many
+/// of the state's actions ran there (a Lead echo plays only those) (StateEcho).</summary>
+internal class EchoState : BossPacket {
+    public string Scene = "";
+    public string Path = "";
+    public string Fsm = "";
+    public string State = "";
+    public float ScaleX;
+    public float X;
+    public float Y;
+    public byte Ran;
+
+    public override void WriteData(IPacket packet) {
+        packet.Write(Scene);
+        packet.Write(Path);
+        packet.Write(Fsm);
+        packet.Write(State);
+        packet.Write(ScaleX);
+        packet.Write(X);
+        packet.Write(Y);
+        packet.Write(Ran);
+    }
+
+    public override void ReadData(IPacket packet) {
+        Scene = packet.ReadString();
+        Path = packet.ReadString();
+        Fsm = packet.ReadString();
+        State = packet.ReadString();
+        ScaleX = packet.ReadFloat();
+        X = packet.ReadFloat();
+        Y = packet.ReadFloat();
+        Ran = packet.ReadByte();
     }
 }
 

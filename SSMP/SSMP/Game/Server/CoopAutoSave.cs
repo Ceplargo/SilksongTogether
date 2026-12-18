@@ -23,4 +23,17 @@ internal static class CoopAutoSave {
     /// watching a fight, in a cutscene, between rooms or paused.</param>
     public static bool Due(double now, double lastSave, int friends, bool friendLeft, bool inControl) =>
         inControl && (friendLeft || friends > 0 && now - lastSave >= IntervalSeconds);
+
+    /// <summary>
+    /// (coop, 0.7) Whether the host's Quit to Menu writes the friends' save data before its server stops. SSMP stops
+    /// the server at the start of the quit, before the game's quit save, and the save hook writes nothing with no server,
+    /// so the friends' changes since the last save were lost (NOTES 2720). Not when the game's quit will not save (its
+    /// own test in UIManager.ReturnToMainMenu): the friends' data would then run ahead of the world.
+    /// </summary>
+    /// <param name="started">Whether the host's server runs.</param>
+    /// <param name="fullSync">Whether the server keeps save data (full synchronisation).</param>
+    /// <param name="disablePause">PlayerData.disablePause.</param>
+    /// <param name="disableSaveQuit">PlayerData.disableSaveQuit.</param>
+    public static bool WritesAtQuit(bool started, bool fullSync, bool disablePause, bool disableSaveQuit) =>
+        started && fullSync && !disablePause && !disableSaveQuit;
 }

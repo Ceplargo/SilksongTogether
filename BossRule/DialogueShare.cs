@@ -95,6 +95,20 @@ internal static class DialogueShare {
     public static Where Route(DialoguePage page, string myScene, View myView, bool busy) =>
         !busy && page.Scene == myScene && myView.Contains(page.NpcX, page.NpcY) ? Where.Screen : Where.Chat;
 
+    /// <summary>
+    /// (0.7 sounds B) Whether a received line plays the hero's talk voice here: the talker's own line (the game alone
+    /// plays it through HeroTalkAnimation) in a talk in this player's room, on the screen or as a chat line. Lace's
+    /// LACE_MEET_3, the host's Hornet's reply, played talk7 in the host's game and nothing in the friend's
+    /// (hits-retake 2026-12-10_013653-sweep-pair5). shortcut: the game alone skips a second player line in a row, which
+    /// is not sent; one voice per received player line until a talk has two in a row.
+    /// </summary>
+    public static bool HeroVoice(DialoguePage page, bool isPlayer, string myScene) => isPlayer && page.Scene == myScene && PlaysHeroVoice();
+
+
+    /// <summary>The switch the talk voice twin skips: a received player line plays no voice, as before.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool PlaysHeroVoice() => true;
+
     /// <summary>"Speaker: words" (just the words when the speaker has no name), text tags and line breaks out.</summary>
     public static string ChatLine(string speaker, string words) {
         var plain = Plain(words);

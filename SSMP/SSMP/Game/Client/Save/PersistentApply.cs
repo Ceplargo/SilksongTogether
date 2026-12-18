@@ -44,6 +44,26 @@ internal static class PersistentApply {
     public static bool LeftToItsLever(bool arriving, bool leverOn) => arriving && leverOn;
 
     /// <summary>
+    /// Whether an arriving value plays a plain Lever's own hit (LeverHit.Play): the item's own Lever, or (0.7 sounds A,
+    /// E7) a child Lever that saves its value in the item. Greymoor_06's drop platform is saved by its child lever, and
+    /// the arrived value's DROP dropped it at once, about 1 s before the doer's own, whose lever waits its delay first.
+    /// </summary>
+    public static bool PlaysItsLever(bool ownLever, bool childLeverSaves) => ownLever || childLeverSaves && ChildLevers();
+
+    /// <summary>
+    /// What an arriving value does to a child lever that saves its parent's item (0.7 sounds A, E7; the project's
+    /// ruling): a live arrival plays its hit as ForLever, its delay first; one that came with the join's snapshot is
+    /// the game's own load, with no wait (the platform fell long ago). A room's entry loads its values from SceneData,
+    /// which never comes here.
+    /// </summary>
+    public static LeverArrival ForChildLever(bool arriving, bool activated, bool joining) =>
+        joining ? LeverArrival.Load : ForLever(arriving, activated);
+
+    /// <summary>The switch the twin skips (a skipped bool method returns false): a child lever's value drops at once.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool ChildLevers() => true;
+
+    /// <summary>
     /// Whether an arriving win for a wave arena is left to the arena here: one that started (its own count or the
     /// room's follow ends it) or already ending (its own end opens its gates after its pause). Loading it completes it
     /// at once with a quick gate open: Bone_18's gates opened 4 s early in the host's game, which the game alone never
@@ -78,6 +98,29 @@ internal static class PersistentApply {
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool ForCache(int arriving, int state, bool live) => live && arriving > state;
+
+    /// <summary>
+    /// (0.7 hits) Whether another player's copy could still strike a RosaryCache here, so its owed hits wait for that swing:
+    /// nearest, the closest other player's copy in this room (infinity with none), is within <see cref="StrikeReach"/>, or
+    /// an attack of theirs is still out (attackOut: a swing under way, a thrown tool, a Silk Spear, a Rune Rage blast).
+    /// Otherwise nobody's swing is coming: a world object struck it in the game that runs the room. Moorwing's sickles
+    /// struck two strings in Greymoor_05, and this game's beads fell 0.5 s late for a swing nobody made (NOTES 2685). An
+    /// unknown distance waits.
+    /// </summary>
+    public static bool WaitsForSwing(float nearest, bool attackOut) =>
+        attackOut || !(nearest > StrikeReach) || !SkipsWait();
+
+    /// <summary>The switch struck_world_hit+wait skips: every owed hit waits, as before.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool SkipsWait() => true;
+
+    /// <summary>
+    /// How near another player's copy must be for a swing not begun here yet to reach a thing. The farthest of every crest's
+    /// swings, down strikes and charged strikes is the Beast crest's charged one, 8.4 units from the copy
+    /// (probe_strike_reach, NOTES 2686); the copy is 0.1 s behind its player at lag 50, 3 units at 30 units a second, and
+    /// the rest is room. What reaches farther (Silk Spear, 16 units) is out before it lands, so it counts as attackOut.
+    /// </summary>
+    public const float StrikeReach = 13f;
 
     /// <summary>
     /// (0.3.23) Whether this game skips a hit on a struck thing (a BreakableHolder or a RosaryCache: each saves its hit
@@ -151,4 +194,17 @@ internal static class PersistentApply {
     /// <summary>Not inlined: the twin skips it, which gives false (the write stays in its own game, as before).</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool SendsFsmWrites() => true;
+
+    /// <summary>
+    /// (0.7 sounds A, NOTES 1722) Whether an arriving value for a PersistentPressurePlate plays its own press here (its
+    /// plate down, then Activate: each gate's Gate.Open with its 2.4 s animation and sound, its FSM gates' OPEN): a live
+    /// one not down yet. The load (StartActivated: Gate.Opened) snapped Shellwood_02's large gate open at once in the
+    /// other game (NOTES 531). One not live loads it; one down already (its own hero's press) does nothing more.
+    /// </summary>
+    public static bool PressesPlate(bool arriving, bool activated, bool live) =>
+        arriving && !activated && live && PressesPlates();
+
+    /// <summary>Not inlined: a twin skips it, which gives false (the plate's value loads: its gate snaps open).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool PressesPlates() => true;
 }

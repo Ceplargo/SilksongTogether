@@ -667,6 +667,8 @@ internal abstract class ServerManager : IServerManager {
 
                     entityUpdate.AnimationId = entityData.AnimationId.Value;
                     entityUpdate.AnimationWrapMode = entityData.AnimationWrapMode;
+                    entityUpdate.AnimationEpoch = entityData.AnimationEpoch;
+                    entityUpdate.AnimationOrder = entityData.AnimationOrder;
                 }
 
                 var reliableEntityUpdate = new ReliableEntityUpdate {
@@ -676,6 +678,8 @@ internal abstract class ServerManager : IServerManager {
                 if (entityData.IsActive.HasValue) {
                     reliableEntityUpdate.UpdateTypes.Add(EntityUpdateType.Active);
                     reliableEntityUpdate.IsActive = entityData.IsActive.Value;
+                    reliableEntityUpdate.ActiveEpoch = entityData.ActiveEpoch;
+                    reliableEntityUpdate.ActiveNumber = entityData.ActiveNumber;
                 }
 
                 if (entityData.GenericData.Count > 0) {
@@ -1025,13 +1029,17 @@ internal abstract class ServerManager : IServerManager {
                     _netServer.GetUpdateManagerForClient(otherId)?.UpdateEntityAnimation(
                         entityUpdate.Id,
                         entityUpdate.AnimationId,
-                        entityUpdate.AnimationWrapMode
+                        entityUpdate.AnimationWrapMode,
+                        entityUpdate.AnimationEpoch,
+                        entityUpdate.AnimationOrder
                     );
                 }
             );
 
             entityData.AnimationId = entityUpdate.AnimationId;
             entityData.AnimationWrapMode = entityUpdate.AnimationWrapMode;
+            entityData.AnimationEpoch = entityUpdate.AnimationEpoch;
+            entityData.AnimationOrder = entityUpdate.AnimationOrder;
         }
     }
 
@@ -1070,12 +1078,20 @@ internal abstract class ServerManager : IServerManager {
                 otherId => {
                     _netServer.GetUpdateManagerForClient(otherId)?.UpdateEntityIsActive(
                         entityUpdate.Id,
-                        entityUpdate.IsActive
+                        entityUpdate.IsActive,
+                        entityUpdate.ActiveEpoch,
+                        entityUpdate.ActiveNumber
                     );
                 }
             );
 
-            entityData.IsActive = entityUpdate.IsActive;
+            // (coop, 0.7 looks) a resent older state does not become the snapshot a new arrival receives (TurnOrder)
+            if (entityData.IsActive == null || TurnOrder.Applies(entityUpdate.ActiveEpoch, entityUpdate.ActiveNumber,
+                    entityData.ActiveEpoch, entityData.ActiveNumber)) {
+                entityData.IsActive = entityUpdate.IsActive;
+                entityData.ActiveEpoch = entityUpdate.ActiveEpoch;
+                entityData.ActiveNumber = entityUpdate.ActiveNumber;
+            }
         }
 
         if (entityUpdate.UpdateTypes.Contains(EntityUpdateType.Data)) {
@@ -1130,6 +1146,19 @@ internal abstract class ServerManager : IServerManager {
                         var incoming = new Packet(updateData.Packet.ToArray());
                         var previous = new Packet(existingData.Packet.ToArray());
                         if (ChildActivation.IsOld(incoming.ReadUInt(), incoming.ReadUShort(),
+                                previous.ReadUInt(), previous.ReadUShort())) return;
+                    }
+                    // (coop, 0.7 hits) nor a stamped turn, collider or child places older than the kept one (TurnOrder):
+                    // by its epoch, so an old scene host's resend after the new host's state is not kept either
+                    if (updateData.Type is EntityComponentType.Rotation or EntityComponentType.Collider
+                            or EntityComponentType.ChildPlaces &&
+                        TurnStamp.Older(new Packet(updateData.Packet.ToArray()),
+                            new Packet(existingData.Packet.ToArray()))) return;
+                    // (coop, 0.7 hits) nor a box snapshot (a resent "on" after the newer "off")
+                    if (updateData.Type == EntityComponentType.DamageHero) {
+                        var incoming = new Packet(updateData.Packet.ToArray());
+                        var previous = new Packet(existingData.Packet.ToArray());
+                        if (DamageOrder.IsOld(incoming.ReadUInt(), incoming.ReadUShort(),
                                 previous.ReadUInt(), previous.ReadUShort())) return;
                     }
                     existingData.Packet = new Packet(updateData.Packet.ToArray());
@@ -1220,6 +1249,8 @@ internal abstract class ServerManager : IServerManager {
         }
 
         sceneName ??= playerData.CurrentScene;
+        // (coop, 0.7) the left room's clips still to be repeated to this player would go to its new room's bodies
+        _netServer.GetUpdateManagerForClient(id)?.ClearAnimationRepeats();
 
         if (!disconnected && sceneName.Length == 0) {
             Logger.Warn($"Handling player leave scene for ID {id}, but there was no last scene registered");

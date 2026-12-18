@@ -24,6 +24,23 @@ public class SaveSyncRulesTests {
         Assert.True(SaveSyncRules.LooksIntoRooms(joining: false, roomLoaded: true));
     }
 
+    // (0.7, known-differences rows 91 and 107) Aqueduct_07's map inspect: no PlayerData bool, no saved item, its item the
+    // Aqueduct Map. After the friend read it, the host's game got HasAqueductMap but kept the inspect until the room loaded
+    // Not the pickup this player is taking (NOTES 2344): from 0.75 s into its routine the item can't be got again, and
+    // putting it away there would end the routine before the hero got control back; nor one this player took here
+    [Theory]
+    [InlineData("", false, true, false, false, true)]
+    [InlineData(null, false, true, false, false, true)]
+    [InlineData("", false, true, true, false, false)]
+    [InlineData("", false, false, false, false, false)]
+    [InlineData("", true, true, false, false, false)]
+    [InlineData("broodMotherEyeCollected", false, true, false, false, false)]
+    [InlineData("", false, true, false, true, false)]
+    public void A_pickup_whose_item_cant_be_got_again_goes_away(string? playerDataBool, bool persistent, bool item,
+        bool canGetMore, bool taking, bool goes) {
+        Assert.Equal(goes, SaveSyncRules.PutsAwayByItem(playerDataBool, persistent, item, canGetMore, taking));
+    }
+
     [Fact]
     public void No_kind_falls_back_to_legacy() => Assert.True(SaveSyncRules.IsShared(null, true, false));
 
