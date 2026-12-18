@@ -1,0 +1,77 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BossRule;
+
+/// <summary>What a following game does with one of its wave arenas for the scene host's (ArenaWaves).</summary>
+internal enum WaveStep { None, Start, Wave }
+
+/// <summary>
+/// (coop) The step an ordinary wave arena takes in a game that does not run its room, for the wave the scene host's
+/// arena reached. Unity-free, so it is tested without the game.
+/// </summary>
+internal static class ArenaWave {
+    /// <summary>
+    /// Start (the arena's own start: its gates shut) once the scene host's started and this one has not; then Wave (the
+    /// next wave) while the waves this game started are behind the host's. Nothing once it ended here, or with no host
+    /// wave yet (-1). kicked: the last wave this game started, or its own current wave, whichever is later.
+    /// </summary>
+    public static WaveStep For(bool started, bool completed, int kicked, int hostWave) =>
+        completed || hostWave < 0 ? WaveStep.None
+        : !started ? kicked < 0 ? WaveStep.Start : WaveStep.None
+        : kicked < hostWave ? WaveStep.Wave : WaveStep.None;
+
+    /// <summary>
+    /// (0.7 looks, the Slab Key) The waves a following arena starts as the scene host's win ends it here: each the
+    /// host's reached and this game has not started yet. A last wave that ends at once comes in the same frame as its
+    /// win: Slab_16's reward wave (Battle Cloaked Scene's Wave 5 - Item, 9 ms before the win), whose start flings
+    /// Slab Key B, never ran in the following game, so the key showed in one game only. None while this arena's own
+    /// battle never started (it only opens).
+    /// </summary>
+    public static int[] AtEnd(bool started, int kicked, int hostWave) =>
+        started && hostWave > kicked ? Enumerable.Range(kicked + 1, hostWave - kicked).ToArray() : [];
+
+    /// <summary>
+    /// (0.5 enemies A, 5c A) Whether ArenaWaves follows a room's arenas: every ordinary room's, and a room the boss
+    /// catalog lists too while followsCatalog (the twin's switch). The Swamp Shaman's Shadow_18 is a catalog room: the
+    /// friend's arena counted its own enemies and stopped at its third wave of six, so its Wave 5 trap swings and the
+    /// boss's own wave never started there (probe_swing_trap).
+    /// </summary>
+    public static bool Followed(bool catalog, bool followsCatalog) => !catalog || followsCatalog;
+
+    /// <summary>
+    /// In a catalog room a following game takes only Wave steps: its arena's start stays BossRule's StartGate's (the
+    /// fight's hold until everyone is in) and its end EndFollowed's (the scene host's win).
+    /// </summary>
+    public static WaveStep InRoom(bool catalog, WaveStep step) => catalog && step == WaveStep.Start ? WaveStep.None : step;
+
+    /// <summary>A wave message's text: the arena's path and the wave.</summary>
+    public static string Message(string path, int wave) => $"{path}|{wave}";
+
+    /// <summary>A wave message's arena path and wave, or null if it is not one.</summary>
+    public static (string Path, int Wave)? Parse(string text) {
+        var bar = text.LastIndexOf('|');
+        return bar > 0 && int.TryParse(text.Substring(bar + 1), out var wave) ? (text.Substring(0, bar), wave) : null;
+    }
+
+    /// <summary>
+    /// (Ant_05b's lead rejoin) Whether a wave's child is an enemy the room's runner killed: SSMP sets the original's hp
+    /// to its copy's, 0 at the copy's death, but the original stays a child of its wave, which the arena counts. hp: its
+    /// HealthManager's, null with none.
+    /// </summary>
+    public static bool Gone(int? hp) => hp <= 0;
+
+    /// <summary>Whether this game has just taken over the room's arenas: it followed them, and it runs the room now.</summary>
+    public static bool TakesOver(bool followed, bool sceneHostNow) => followed && sceneHostNow;
+
+    /// <summary>The event a wave sends its children's FSMs as it starts (BattleWave.WaveStarted).</summary>
+    public const string BattleStart = "BATTLE START";
+
+    /// <summary>
+    /// (Dock_08's lead rejoin, 0.4) Whether a wave child's FSM gets its wave's BATTLE START again as this game takes the room
+    /// over: the wave started in this game while it followed (its start sent to SSMP's switched-off original, which lost
+    /// it), and the FSM's state still waits for it (one of its transitions is on it). events: its state's transitions'.
+    /// </summary>
+    public static bool WakesAgain(bool startedWhileFollowing, IEnumerable<string> events) =>
+        startedWhileFollowing && events.Contains(BattleStart);
+}
