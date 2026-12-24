@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using GlobalEnums;
+using SSMP.Util;
+using HutongGames.PlayMaker.Actions;
+using UnityEngine;
+using Logger = SSMP.Logging.Logger;
+
+namespace SSMP.Game.Client.Save;
+
+/// <summary>
+/// Class that handles incoming save changes that have an immediate effect in the current scene for the local player.
+/// E.g. breakable walls that also break in another scene, tollgates that are being paid, stag station being bought.
+/// </summary>
+internal class SaveChanges {
+    /// <summary>
+    /// The game's own refresh for PlayerData values whose change needs more than the new value: derived values and
+    /// the HUD. Abilities need none: the game reads them when they are used (HeroController.CanDash reads hasDash).
+    /// </summary>
+    private static readonly Dictionary<string, Action<HeroController, bool>> Refreshes = new() {
+        // CharmUpdate sets maxHealth from maxHealthBase, MAX HP UP makes the HUD's inactive masks appear (the masks
+        // listen through EventRegister, not PlayMaker broadcasts), and MaxHealth heals to the new maximum like a mask
+        // found in the world
+        ["maxHealthBase"] = (hero, _) => {
+            hero.CharmUpdate();
+            EventRegister.SendEvent("MAX HP UP");
+            hero.MaxHealth();
+        },
+        // The silk spool HUD redraws on SPOOL MAX UP; RefreshSilk drops silk above a lower maximum. (0.3.23 K8) A join's
+        // arrival is a load: the HUD redrawn as at a load (DrawSpool), no SPOOL MAX UP, which mends a broken spool
+        ["silkMax"] = (hero, load) => {
+            hero.RefreshSilk();
+            if (load) {
+                SilkSpool.Instance?.DrawSpool();
+            } else {
+                EventRegister.SendEvent("SPOOL MAX UP");
+            }
+        }
+    };
+
+    /// <summary>
+    /// Whether an arrival of this PlayerData name is followed by a refresh (its value before the arrival is read).
+    /// </summary>
+    public static bool Refreshed(string name) => Refreshes.ContainsKey(name);
+
+    /// <summary>
+    /// Values from other players that wait for the refresh until the hero is in control.
+    /// </summary>
+    private readonly ArrivalQueue _arrivals = new();
+
+    /// <summary>
+    /// Apply a change in player data from a save update for the given name immediately. This checks whether
+    /// the local player is in a scene where the changes in player data have an effect on the environment.
+    /// For example, a breakable wall that also opens up in another scene or a stag station being bought.
+    /// </summary>
+    /// <param name="name">The name of the PlayerData entry.</param>
+    /// <param name="own">This game's value before the arrival (read only for the names a refresh follows).</param>
+    /// <param name="arrived">The arrived value.</param>
+    /// <param name="joining">Whether it came with the join's snapshot (SaveManager.SetSaveWithData).</param>
+    public void ApplyPlayerDataSaveChange(string? name, object? own, object? arrived, bool joining = false) {
+        Logger.Debug($"ApplyPlayerData for name: {name}");
+
+        if (name != null && Refreshes.ContainsKey(name)) {
+            // (coop, 0.3.23 world Task 10, print only) K8: which side's silkMax is off at the friend's join
+            var pd = PlayerData.instance;
+            Logger.Info($"(coop) Arrived {name}: own {own}, arrived {arrived}; silkMax {pd?.silkMax}, silkSpoolParts {pd?.silkSpoolParts}, IsSilkSpoolBroken {pd?.IsSilkSpoolBroken}");
+            _arrivals.Add(name, own, arrived, joining);
+        }
+
+        // (coop, 0.5 world B) a pickup another player took, kept by a PlayerData bool (Slab_16b's Broodmother Eye,
+        // broodMotherEyeCollected), goes here at once, by the game's own check as its room loads; it stayed out in this
+        // game until then, for its player to take again (the story sweep, WORLDB-1 group C, all four orders)
+        if (name != null && arrived is true && SaveSyncRules.PutsAwayPickups(joining, SaveManager.RoomLoaded())) HidePickupsKeptBy(name);
+        
+        var currentScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+    }
+
+    // Null after a game update that renames it: then pickups wait for their room's next load, as before
+    private static readonly FieldInfo? PickupBool =
+        typeof(CollectableItemPickup).GetField("playerDataBool", BindingFlags.NonPublic | BindingFlags.Instance);
+
+    // (0.7) The pickup's saved item, its held item and its start check (CheckActivation); null after a game update
+    // that renames one: then such pickups wait for their room's next load, as before
+    private static readonly FieldInfo? PickupPersistent =
+        typeof(CollectableItemPickup).GetField("persistent", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly FieldInfo? PickupItem =
+        typeof(CollectableItemPickup).GetField("item", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly MethodInfo? PickupCheck =
+        typeof(CollectableItemPickup).GetMethod("CheckActivation", BindingFlags.NonPublic | BindingFlags.Instance);
+    // (NOTES 2344) this player's own take: its routine running, or its own save of the take set
+    private static readonly FieldInfo? PickupRoutine =
+        typeof(CollectableItemPickup).GetField("pickupRoutine", BindingFlags.NonPublic | BindingFlags.Instance);
+    private static readonly FieldInfo? PickupSaved =
+        typeof(CollectableItemPickup).GetField("activatedSave", BindingFlags.NonPublic | BindingFlags.Instance);
+
+    /// <summary>The loaded pickups kept by the PlayerData bool name: each runs SetPlayerDataBool, which puts it away
+    /// (and runs its picked-up events) now that the bool is true.</summary>
+    private static void HidePickupsKeptBy(string name) {
+        if (PickupBool == null) return;
+        try {
+            foreach (var pickup in UnityEngine.Object.FindObjectsByType<CollectableItemPickup>(FindObjectsSortMode.None)) {
+                var kept = (string?) PickupBool.GetValue(pickup);
+                if (kept == name) {
+                    Logger.Info($"(coop) A pickup another player took goes here too: {pickup.name} ({name})");
+                    pickup.SetPlayerDataBool(name);
+                } else if (PutsAwayByItem(pickup, kept)) {
+                    // (0.7, known-differences rows 91 and 107) the map inspects: their map, shared, can't be got again
+                    Logger.Info($"(coop) A pickup whose item can't be got again goes here too: {pickup.name} ({name})");
+                    PickupCheck!.Invoke(pickup, null);
+                }
+            }
+        } catch (Exception e) {
+            Logger.Warn($"Could not put away the pickups of {name}: {e.GetBaseException().Message}");
+        }
+    }
+
+    /// <summary>A loaded, active pickup kept by no bool and no saved item whose item can't be got again now.</summary>
+    private static bool PutsAwayByItem(CollectableItemPickup pickup, string? kept) {
+        if (PickupPersistent == null || PickupItem == null || PickupCheck == null || PickupRoutine == null ||
+            PickupSaved == null || !pickup.isActiveAndEnabled) return false;
+        var item = PickupItem.GetValue(pickup) as SavedItem;
+        var persistent = PickupPersistent.GetValue(pickup) is UnityEngine.Object p && p;
+        var taking = PickupRoutine.GetValue(pickup) != null || PickupSaved.GetValue(pickup) is true;
+        return SaveSyncRules.PutsAwayByItem(kept, persistent, item != null, item != null && item.CanGetMore(), taking);
+    }
+
+    /// <summary>
+    /// Run the refresh for values that arrived, once the hero is back in play: playing (not paused or loading), not
+    /// dead and not between scenes. Sitting at a bench counts as in play. Called every frame.
+    /// </summary>
+    public void OnUpdate() {
+        var hero = HeroController.SilentInstance;
+        var gm = global::GameManager.SilentInstance;
+        var inControl = hero != null && gm != null && gm.GameState == GameState.PLAYING && !hero.cState.dead &&
+                        !hero.cState.transitioning;
+
+        foreach (var (name, load) in _arrivals.DrainEach(inControl)) {
+            Logger.Info($"Refreshing arrived value: {name}{(load ? " (the join's, as a load)" : "")}");
+            Refreshes[name](hero!, load);
+        }
+    }
+
+    /// <summary>
+    /// Apply a change in persistent values from a save update for the given name immediately. This checks whether
+    /// the local player is in a scene where the changes in player data have an effect on the environment.
+    /// For example, a breakable wall that also opens up in another scene or a stag station being bought.
+    /// </summary>
+    /// <param name="itemKey">The persistent item key containing the ID and scene name of the changed object.</param>
+    public void ApplyPersistentValueSaveChange(PersistentItemKey itemKey) {
+        Logger.Debug($"ApplyPersistent for item data: {itemKey}");
+
+        var currentScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+    }
+
+    /// <summary>
+    /// Whether the local player is currently in a toll machine dialogue prompt that has claimed control of the
+    /// character.
+    /// </summary>
+    /// <param name="currentStateName">The name of the current state of the dialogue FSM.</param>
+    /// <returns>true if the player is in dialogue, false otherwise.</returns>
+    private bool IsInTollMachineDialogue(string currentStateName) {
+        string[] outOfDialogueStateNames = [
+            "Out Of Range", "In Range", "Can Inspect?", "Cancel Frame", "Pause", "Activated?", "Paid?", "Get Price", "Init", 
+            "Regain Control"
+        ];
+
+        return !outOfDialogueStateNames.Contains(currentStateName);
+    }
+
+    /// <summary>
+    /// Hide the currently active dialogue box by setting the state of the 'Dialogue Page Control' FSM of the 'Text YN'
+    /// game object. Needs to be amended if this method should also hide dialogue boxes of other dialogue types.
+    /// </summary>
+    // private void HideDialogueBox() {
+    //     var gc = GameCameras.instance;
+    //     if (gc == null) {
+    //         Logger.Warn("Could not find GameCameras instance");
+    //         return;
+    //     }
+    //
+    //     var hudCamera = gc.hudCamera;
+    //     if (hudCamera == null) {
+    //         Logger.Warn("Could not find hudCamera");
+    //         return;
+    //     }
+    //
+    //     var dialogManager = hudCamera.gameObject.FindGameObjectInChildren("DialogueManager");
+    //     if (dialogManager == null) {
+    //         Logger.Warn("Could not find dialogueManager");
+    //         return;
+    //     }
+    //
+    //     void HideDialogueObject(string objectName, string heroDmgState) {
+    //         var obj = dialogManager.FindGameObjectInChildren(objectName);
+    //         if (obj != null) {
+    //             var dialogueBox = obj.GetComponent<DialogueBox>();
+    //             if (dialogueBox == null) {
+    //                 Logger.Warn($"Could not find {objectName} DialogueBox");
+    //                 return;
+    //             }
+    //
+    //             var hidden = ReflectionHelper.GetField<DialogueBox, bool>(dialogueBox, "hidden");
+    //             if (hidden) {
+    //                 return;
+    //             }
+    //         
+    //             var pageControlFsm = obj.LocateMyFSM("Dialogue Page Control");
+    //             if (pageControlFsm == null) {
+    //                 Logger.Warn($"Could not find {objectName} DialoguePageControl FSM");
+    //                 return;
+    //             }
+    //             pageControlFsm.SetState(heroDmgState);
+    //         }
+    //     }
+    //     
+    //     HideDialogueObject("Text YN", "Hero Damaged");
+    //     HideDialogueObject("Text", "Pause");
+    // }
+}
