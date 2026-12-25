@@ -66,6 +66,20 @@ internal static partial class Loadout {
         ToolItemManager.RefreshEquippedState();
     }
 
+    /// <summary>
+    /// (0.7.2, NOTES 3247) A worn crest the host upgraded while this friend was away gives way to its newest version, as
+    /// the game's own upgrade moves who wears it (ToolCrest.Unlock): the old one is no longer in the crest list.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // slots_kept's upgrade twin skips it
+    public static void WearsNewest() {
+        var worn = PlayerData.instance.CurrentCrestID;
+        while (ToolItemManager.GetAllCrests().FirstOrDefault(c => c.IsUnlocked && PreviousVersion(c)?.name == worn) is { } next) {
+            worn = next.name;
+        }
+
+        if (worn != PlayerData.instance.CurrentCrestID) ToolItemManager.SetEquippedCrest(worn);
+    }
+
     private static ToolItem? Owned(string tool) {
         var item = tool.Length == 0 ? null : ToolItemManager.GetToolByName(tool);
         return item != null && item.IsUnlockedNotHidden ? item : null;

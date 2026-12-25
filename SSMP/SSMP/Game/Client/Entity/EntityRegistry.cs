@@ -164,6 +164,7 @@ internal static class EntityRegistry {
 
         // (coop) the Rock Rollers wish's scent piles are no enemy, though their names and FSMs match its entry
         if (ScentPiles.Excludes() && ScentPiles.IsPile(gameObject.name)) return false;
+        if (FarCalls.Excludes() && FarCalls.IsCaller(gameObject.name)) return false;
         var longestBaseName = 0;
 
         // GetComponents<T>() allocates a new array each call. We defer it until we encounter
@@ -218,6 +219,7 @@ internal static class EntityRegistry {
         var name = gameObject.name;
         // (coop) the Rock Rollers wish's scent piles are no enemy, though their names and FSMs match its entry
         if (ScentPiles.Excludes() && ScentPiles.IsPile(name)) return false;
+        if (FarCalls.Excludes() && FarCalls.IsCaller(name)) return false; // nor are the Muckmen's calls in the distance
 
         PlayMakerFSM[]? fsms = null;
         string? parentName = null;

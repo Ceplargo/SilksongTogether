@@ -1,17 +1,14 @@
 using System;
 using System.Collections;
-using System.Net;
-using System.Net.Sockets;
 using SSMP.Game;
+using SSMP.Game.Command.Client;
 using SSMP.Game.Server;
 using SSMP.Game.Settings;
+using SSMP.Networking;
 using SSMP.Networking.Client;
-using SSMP.Networking.Matchmaking;
-using SSMP.Networking.Matchmaking.Protocol;
 using SSMP.Ui.Component;
 using Steamworks;
 using SSMP.Networking.Transport.Common;
-using SSMP.Networking.Transport.HolePunch;
 using SSMP.Ui.Util;
 using SSMP.Util;
 using UnityEngine;
@@ -22,7 +19,7 @@ using Logger = SSMP.Logging.Logger;
 namespace SSMP.Ui;
 
 /// <summary>
-/// Manages the multiplayer connection interface with tabbed navigation for Matchmaking, Steam, and Direct IP connections.
+/// Manages the multiplayer connection interface with tabbed navigation for invite code, Steam, and Direct IP connections.
 /// </summary>
 internal class ConnectInterface {
     #region Layout Constants
@@ -161,7 +158,7 @@ internal class ConnectInterface {
     private const float FeedbackTextOffset = 310f;
 
     /// <summary>
-    /// Height of the bottom feedback area so longer matchmaking messages can wrap cleanly.
+    /// Height of the bottom feedback area so longer messages can wrap cleanly.
     /// </summary>
     private const float FeedbackTextHeight = 72f;
 
@@ -192,9 +189,9 @@ internal class ConnectInterface {
     // Tab names
 
     /// <summary>
-    /// Label for the Matchmaking tab.
+    /// Label for the Invite code tab.
     /// </summary>
-    private const string MatchmakingTabText = "Matchmaking";
+    private const string CodeTabText = "Invite code";
 
     /// <summary>
     /// Label for the Steam tab.
@@ -206,37 +203,27 @@ internal class ConnectInterface {
     /// </summary>
     private const string DirectIpTabText = "Direct IP";
 
-    // Matchmaking tab
+    // Invite code tab
 
     /// <summary>
-    /// Header text for the Matchmaking tab.
+    /// Header text for the Invite code tab.
     /// </summary>
-    private const string JoinSessionText = "JOIN SESSION";
+    private const string CodeHeaderText = "PLAY WITH AN INVITE CODE";
 
     /// <summary>
-    /// Description/instructions for the Matchmaking tab.
+    /// Description/instructions for the Invite code tab.
     /// </summary>
-    private const string JoinSessionDescText = "Enter the unique Lobby ID\nto join an existing session.";
+    private const string CodeDescText = "Type or paste the host's code to join,\nor host a game and get a code to give away.";
 
     /// <summary>
-    /// Label for the Lobby ID input field.
+    /// Label for the code input field.
     /// </summary>
-    private const string LobbyIdLabelText = "Lobby ID";
+    private const string CodeLabelText = "Invite code";
 
     /// <summary>
-    /// Placeholder text for the Lobby ID input.
+    /// Placeholder text for the code input.
     /// </summary>
-    private const string LobbyIdPlaceholder = "e.g. 8x92-AC44";
-
-    /// <summary>
-    /// Text for the Connect button in the Matchmaking tab.
-    /// </summary>
-    private const string LobbyConnectButtonText = "CONNECT";
-
-    /// <summary>
-    /// Text for the Host Lobby button in the Matchmaking tab.
-    /// </summary>
-    private const string HostLobbyButtonText = "HOST LOBBY";
+    private const string CodePlaceholder = "XXXX-XXXX-XXXXX";
 
     // Steam tab
 
@@ -249,11 +236,6 @@ internal class ConnectInterface {
     /// Text for the Create Lobby button.
     /// </summary>
     private const string CreateLobbyButtonText = "+ CREATE LOBBY";
-
-    /// <summary>
-    /// Text for the Browse Lobbies button.
-    /// </summary>
-    private const string BrowseLobbyButtonText = "☰ BROWSE PUBLIC LOBBIES";
 
     /// <summary>
     /// Text for the Join Friend button.
@@ -337,27 +319,20 @@ internal class ConnectInterface {
     private const string ErrorUnknown = "Failed to connect:\nUnknown reason";
 
     /// <summary>
-    /// Warning shown when matchmaking HTTP traffic and UDP discovery use different network paths.
+    /// Error message for a code that can't be one.
     /// </summary>
-    private const string ErrorSplitTunnelDetected =
-        "Failed to connect:\nMatchmaking detected split-tunneling or interfering network software. " +
-        "Ensure MMS and gameplay traffic use the same network path.";
+    private const string ErrorWrongCode = "That isn't a code. Check it, or copy and paste it.";
 
     /// <summary>
-    /// Large blocking message shown when the client must update before using matchmaking.
+    /// Error message when Steam refuses the lobby of a code or an invite, or doesn't answer.
     /// </summary>
-    private const string MatchmakingUpdateRequiredText =
-        "Please update to the latest version in order to use matchmaking!";
+    private const string ErrorSteamRefused =
+        "Steam didn't let you in. Add the host as a Steam friend and ask for a Steam invite.";
 
     /// <summary>
-    /// Temporary message shown while the client verifies matchmaking compatibility.
+    /// How long Steam has to answer a code, in seconds.
     /// </summary>
-    private const string MatchmakingCheckingText = "Checking matchmaking compatibility...";
-
-    /// <summary>
-    /// Blocking message shown when MMS cannot be reached, so matchmaking stays unavailable.
-    /// </summary>
-    private const string MatchmakingUnavailableText = "Unable to contact matchmaking server right now.";
+    private const float SteamAnswerSeconds = 20f;
 
     #endregion
 
@@ -396,9 +371,9 @@ internal class ConnectInterface {
 
     // Tab system
     /// <summary>
-    /// Tab button for the Matchmaking section.
+    /// Tab button for the Invite code section.
     /// </summary>
-    private readonly TabButtonComponent _matchmakingTab;
+    private readonly TabButtonComponent _codeTab;
 
     /// <summary>
     /// Tab button for the Steam section (nullable if Steam is not active).
@@ -412,9 +387,9 @@ internal class ConnectInterface {
 
     // Tab content groups
     /// <summary>
-    /// Component group holding Matchmaking tab content.
+    /// Component group holding Invite code tab content.
     /// </summary>
-    private readonly ComponentGroup _matchmakingGroup;
+    private readonly ComponentGroup _codeGroup;
 
     /// <summary>
     /// Component group holding Steam tab content.
@@ -426,27 +401,16 @@ internal class ConnectInterface {
     /// </summary>
     private readonly ComponentGroup _directIpGroup;
 
-    // Matchmaking tab components
+    // Invite code tab components
     /// <summary>
-    /// Input field for entering a Lobby ID.
+    /// Input field for entering an invite code.
     /// </summary>
-    // ReSharper disable once NotAccessedField.Local
-    private readonly IInputComponent _lobbyIdInput;
+    private readonly IInputComponent _codeInput;
 
     /// <summary>
-    /// Button to connect to a lobby via ID.
+    /// Button to connect with a code.
     /// </summary>
-    private readonly IButtonComponent _lobbyConnectButton;
-
-    /// <summary>
-    /// Scrollable panel for browsing public lobbies.
-    /// </summary>
-    private readonly LobbyBrowserPanel _lobbyBrowserPanel;
-
-    /// <summary>
-    /// Configuration panel for hosting a matchmaking lobby.
-    /// </summary>
-    private readonly LobbyConfigPanel _lobbyConfigPanel;
+    private readonly IButtonComponent _codeConnectButton;
 
     // Steam tab components
     /// <summary>
@@ -454,17 +418,6 @@ internal class ConnectInterface {
     /// </summary>
     // ReSharper disable once NotAccessedField.Local
     private IButtonComponent? _createLobbyButton;
-
-    /// <summary>
-    /// Button to open the lobby browser.
-    /// </summary>
-    // ReSharper disable once NotAccessedField.Local
-    private IButtonComponent? _browseLobbyButton;
-
-    /// <summary>
-    /// Scrollable panel for browsing public lobbies on Steam tab.
-    /// </summary>
-    private readonly LobbyBrowserPanel? _steamLobbyBrowserPanel;
 
     /// <summary>
     /// Configuration panel for hosting a Steam lobby.
@@ -478,14 +431,24 @@ internal class ConnectInterface {
     private IButtonComponent? _joinFriendButton;
 
     /// <summary>
-    /// Steam lobby ID for a newly created hosted Steam lobby that still needs post-start finalization.
+    /// Whether a lobby made for hosting still has to be opened for joins, once the host is in its own game.
     /// </summary>
-    private string? _pendingHostedSteamLobbyId;
+    private bool _hostedLobbyPending;
 
     /// <summary>
-    /// Whether the pending hosted Steam lobby should be registered with MMS after the host is ready.
+    /// Whether the lobby Steam is making is for a game with an invite code.
     /// </summary>
-    private bool _pendingHostedSteamLobbyIsPublic;
+    private bool _hostWithCode;
+
+    /// <summary>
+    /// The lobby and secret of the last code connected with; the lobby of an invite is another one.
+    /// </summary>
+    private (ulong Lobby, string Secret)? _joinedCode;
+
+    /// <summary>
+    /// Waits for Steam's answer to a code.
+    /// </summary>
+    private Coroutine? _steamAnswerCoroutine;
 
     // Direct IP tab components
     /// <summary>
@@ -513,60 +476,19 @@ internal class ConnectInterface {
     /// </summary>
     private Coroutine? _feedbackHideCoroutine;
 
-    /// <summary>
-    /// Whether the current bottom feedback message is being driven by matchmaking status UI.
-    /// </summary>
-    private bool _isMatchmakingFeedbackActive;
-
-    /// <summary>
-    /// Whether MMS has reported that this client is too old for matchmaking.
-    /// </summary>
-    private bool _isMatchmakingVersionBlocked;
-
-    /// <summary>
-    /// Whether the UI is currently verifying matchmaking compatibility with MMS.
-    /// </summary>
-    private bool _isCheckingMatchmakingVersion;
-
-    /// <summary>
-    /// Whether MMS has been reached successfully and the matchmaking version check passed.
-    /// </summary>
-    private bool _isMatchmakingReady;
-
-    /// <summary>
-    /// Tracks the currently selected tab so async UI refreshes preserve the active view.
-    /// </summary>
-    private Tab _activeTab = Tab.Matchmaking;
-
-    /// <summary>
-    /// If non-null, indicates the Lobby ID we should retry connecting to once if a hole punch times out.
-    /// </summary>
-    private string? _pendingHolePunchRetryLobbyId;
-
-    /// <summary>
-    /// Whether a matchmaking lobby join is already in progress.
-    /// </summary>
-    private bool _isLobbyJoinInProgress;
-
-    /// <summary>
-    /// Public accessor for the MMS client.
-    /// Used by server manager to pass to HolePunch transport for lobby cleanup.
-    /// </summary>
-    public MmsClient MmsClient { get; }
-
     #endregion
 
     #region Events
 
     /// <summary>
     /// Fired when the user attempts to connect to a server.
-    /// Parameters: address, port, username, transportType, fallbackAddress
+    /// Parameters: address, port, username, transportType, the invite code's secret or null
     /// </summary>
     public event Action<string, int, string, TransportType, string?>? ConnectButtonPressed;
 
     /// <summary>
     /// Fired when the user attempts to start hosting a server.
-    /// Parameters: address, port, username, transportType, fallbackAddress
+    /// Parameters: address, port, username, transportType, the invite code's secret or null
     /// </summary>
     public event Action<string, int, string, TransportType, string?>? StartHostButtonPressed;
 
@@ -578,7 +500,7 @@ internal class ConnectInterface {
     /// Available tabs in the connection interface.
     /// </summary>
     private enum Tab {
-        Matchmaking,
+        Code,
         Steam,
         DirectIp
     }
@@ -594,7 +516,6 @@ internal class ConnectInterface {
     /// <param name="connectGroup">Parent component group for the interface.</param>
     public ConnectInterface(ModSettings modSettings, ComponentGroup connectGroup) {
         _modSettings = modSettings;
-        MmsClient = new MmsClient(modSettings.MmsSettings.MmsUrl, modSettings.MmsSettings.UdpDiscoveryPort);
 
         SubscribeToSteamEvents();
 
@@ -609,82 +530,36 @@ internal class ConnectInterface {
 
         _usernameInput = CreateUsernameSection(ref currentY);
         var tabElements = CreateTabButtons(ref currentY);
-        _matchmakingTab = tabElements.matchmaking;
+        _codeTab = tabElements.code;
         _steamTab = tabElements.steam;
         _directIpTab = tabElements.directIp;
 
         // Create tab-specific content
-        var matchmakingComponents = CreateMatchmakingTab(currentY);
-        _matchmakingGroup = matchmakingComponents.group;
-        _lobbyIdInput = matchmakingComponents.lobbyIdInput;
-        _lobbyConnectButton = matchmakingComponents.connectButton;
-
-        // Create lobby browser panel
-        _lobbyBrowserPanel = new LobbyBrowserPanel(
-            _backgroundGroup,
-            new Vector2(InitialX, currentY),
-            new Vector2(ContentWidth, 280f)
-        );
-        _lobbyBrowserPanel.SetOnLobbySelected(lobby => {
-                _lobbyIdInput.SetInput(lobby.LobbyCode);
-                _lobbyBrowserPanel.Hide();
-                _matchmakingGroup.SetActive(true);
-                ShowFeedback(Color.green, $"Selected lobby: {lobby.LobbyCode}");
-            }
-        );
-        _lobbyBrowserPanel.SetOnBack(() => {
-                _lobbyBrowserPanel.Hide();
-                _matchmakingGroup.SetActive(true);
-            }
-        );
-        _lobbyBrowserPanel.SetOnRefresh(() => { MonoBehaviourUtil.Instance.StartCoroutine(FetchLobbiesCoroutine()); });
+        var codeComponents = CreateCodeTab(currentY);
+        _codeGroup = codeComponents.group;
+        _codeInput = codeComponents.codeInput;
+        _codeConnectButton = codeComponents.connectButton;
 
         var steamComponents = CreateSteamTab(currentY);
         _steamGroup = steamComponents.group;
         _createLobbyButton = steamComponents.createButton;
-        _browseLobbyButton = steamComponents.browseButton;
         _joinFriendButton = steamComponents.joinButton;
 
-        // Create Steam lobby browser panel (same layout as matchmaking)
+        // Create Steam lobby config panel
         if (_steamGroup != null) {
-            _steamLobbyBrowserPanel = new LobbyBrowserPanel(
+            _steamLobbyConfigPanel = new LobbyConfigPanel(
                 _backgroundGroup,
                 new Vector2(InitialX, currentY),
                 new Vector2(ContentWidth, 280f)
             );
-            _steamLobbyBrowserPanel.SetOnLobbySelected(lobby => {
-                    _steamLobbyBrowserPanel.Hide();
-                    _steamGroup.SetActive(true);
-
-                    // Steam lobbies join via Steam ID (ConnectionData)
-                    if (lobby.LobbyType == PublicLobbyType.Steam) {
-                        JoinSteamLobbyFromBrowser(lobby.ConnectionData);
-                    } else {
-                        ShowFeedback(Color.red, "Invalid Steam lobby");
-                    }
-                }
-            );
-            _steamLobbyBrowserPanel.SetOnBack(() => {
-                    _steamLobbyBrowserPanel.Hide();
-                    _steamGroup.SetActive(true);
-                }
-            );
-            _steamLobbyBrowserPanel.SetOnRefresh(() => {
-                    MonoBehaviourUtil.Instance.StartCoroutine(FetchSteamLobbiesCoroutine());
-                }
-            );
-
-            // Create Steam lobby config panel
-            _steamLobbyConfigPanel = new LobbyConfigPanel(
-                _backgroundGroup,
-                new Vector2(InitialX, currentY),
-                new Vector2(ContentWidth, 280f),
-                PublicLobbyType.Steam
-            );
             _steamLobbyConfigPanel.SetOnCreate(visibility => {
                     _steamLobbyConfigPanel.Hide();
                     _steamGroup?.SetActive(true);
-                    CreateSteamLobbyWithConfig(visibility);
+                    HostSteamLobby(
+                        visibility == LobbyVisibility.Private
+                            ? ELobbyType.k_ELobbyTypePrivate
+                            : ELobbyType.k_ELobbyTypeFriendsOnly
+                    );
                 }
             );
             _steamLobbyConfigPanel.SetOnCancel(() => {
@@ -693,24 +568,6 @@ internal class ConnectInterface {
                 }
             );
         }
-
-        // Create matchmaking lobby config panel
-        _lobbyConfigPanel = new LobbyConfigPanel(
-            _backgroundGroup,
-            new Vector2(InitialX, currentY),
-            new Vector2(ContentWidth, 280f)
-        );
-        _lobbyConfigPanel.SetOnCreate(visibility => {
-                _lobbyConfigPanel.Hide();
-                _matchmakingGroup.SetActive(true);
-                CreateMatchmakingLobbyWithConfig(visibility);
-            }
-        );
-        _lobbyConfigPanel.SetOnCancel(() => {
-                _lobbyConfigPanel.Hide();
-                _matchmakingGroup.SetActive(true);
-            }
-        );
 
         var directIpComponents = CreateDirectIpTab(currentY);
         _directIpGroup = directIpComponents.group;
@@ -725,16 +582,17 @@ internal class ConnectInterface {
 
         FinalizeLayout();
 
-        BeginMatchmakingVersionCheck();
-        SwitchTab(Tab.Matchmaking);
+        SwitchTab(Tab.Code);
     }
 
     /// <summary>
-    /// Subscribes to Steam lobby-related events if Steam is available.
+    /// Subscribes to Steam lobby-related events if Steam is available. Steam's answers come on a timer's thread.
     /// </summary>
     private void SubscribeToSteamEvents() {
-        SteamManager.LobbyListReceivedEvent += OnLobbyListReceived;
-        SteamManager.LobbyJoinedEvent += OnLobbyJoined;
+        SteamManager.LobbyCreatedEvent += (lobbyId, username) =>
+            ThreadUtil.RunActionOnMainThread(() => OnLobbyCreated(lobbyId, username));
+        SteamManager.LobbyJoinedEvent += lobbyId => ThreadUtil.RunActionOnMainThread(() => OnLobbyJoined(lobbyId));
+        SteamManager.LobbyFailedEvent += hosting => ThreadUtil.RunActionOnMainThread(() => OnLobbyFailed(hosting));
     }
 
     /// <summary>
@@ -804,17 +662,17 @@ internal class ConnectInterface {
     }
 
     /// <summary>
-    /// Creates the tab navigation buttons (Matchmaking, Steam, Direct IP).
+    /// Creates the tab navigation buttons (Invite code, Steam, Direct IP).
     /// </summary>
-    private (TabButtonComponent matchmaking, TabButtonComponent? steam, TabButtonComponent directIp)
+    private (TabButtonComponent code, TabButtonComponent? steam, TabButtonComponent directIp)
         CreateTabButtons(ref float currentY) {
-        var matchmaking = ConnectInterfaceHelpers.CreateTabButton(
+        var code = ConnectInterfaceHelpers.CreateTabButton(
             _backgroundGroup,
             InitialX - TabButtonWidth,
             currentY,
             TabButtonWidth,
-            MatchmakingTabText,
-            () => SwitchTab(Tab.Matchmaking)
+            CodeTabText,
+            () => SwitchTab(Tab.Code)
         );
 
         TabButtonComponent? steam = null;
@@ -842,7 +700,7 @@ internal class ConnectInterface {
 
         currentY -= TabSpacing / UiManager.ScreenHeightRatio;
 
-        return (matchmaking, steam, directIp);
+        return (code, steam, directIp);
     }
 
     #endregion
@@ -850,11 +708,10 @@ internal class ConnectInterface {
     #region Tab Content Creation
 
     /// <summary>
-    /// Creates the Matchmaking tab content with lobby ID input and connect/host buttons.
+    /// Creates the Invite code tab content with the code input and connect/host buttons.
     /// </summary>
-    private (ComponentGroup group, IInputComponent lobbyIdInput, IButtonComponent connectButton, IButtonComponent
-        hostButton)
-        CreateMatchmakingTab(float startY) {
+    private (ComponentGroup group, IInputComponent codeInput, IButtonComponent connectButton)
+        CreateCodeTab(float startY) {
         var group = new ComponentGroup(parent: _backgroundGroup);
         var y = startY;
 
@@ -863,7 +720,7 @@ internal class ConnectInterface {
             group,
             new Vector2(InitialX, y),
             new Vector2(ContentWidth, LabelHeight),
-            JoinSessionText,
+            CodeHeaderText,
             fontSize: 18,
             alignment: TextAnchor.MiddleCenter
         );
@@ -874,31 +731,31 @@ internal class ConnectInterface {
             group,
             new Vector2(InitialX, y),
             new Vector2(ContentWidth, DescriptionHeight),
-            JoinSessionDescText,
+            CodeDescText,
             UiManager.SubTextFontSize,
             alignment: TextAnchor.MiddleCenter
         );
         y -= JoinDescSpacing / UiManager.ScreenHeightRatio;
 
-        // Lobby ID label
+        // Code label
         new TextComponent(
             group,
             new Vector2(InitialX + TextIndentWidth, y),
             new Vector2(ContentWidth, LabelHeight),
-            LobbyIdLabelText,
+            CodeLabelText,
             UiManager.NormalFontSize,
             alignment: TextAnchor.MiddleLeft
         );
         y -= LobbyIdLabelSpacing / UiManager.ScreenHeightRatio;
 
-        // Lobby ID input
-        var lobbyIdInput = new InputComponent(
+        // Code input: room for a paste with spaces around it
+        var codeInput = new InputComponent(
             group,
             new Vector2(InitialX, y),
             new Vector2(ContentWidth, UniformHeight),
             "",
-            LobbyIdPlaceholder,
-            characterLimit: 12
+            CodePlaceholder,
+            characterLimit: 40
         );
         y -= (UniformHeight + 20f) / UiManager.ScreenHeightRatio;
 
@@ -913,49 +770,35 @@ internal class ConnectInterface {
             group,
             new Vector2(InitialX - buttonOffset, y),
             new Vector2(buttonWidth, UniformHeight),
-            LobbyConnectButtonText,
+            DirectConnectButtonText,
             Resources.TextureManager.ButtonBg,
             Resources.FontManager.UIFontRegular,
             UiManager.NormalFontSize
         );
-        connectButton.SetOnPress(OnLobbyConnectButtonPressed);
+        connectButton.SetOnPress(OnCodeConnectButtonPressed);
 
-        // Host Lobby button (right)
+        // Host button (right)
         var hostButton = new ButtonComponent(
             group,
             new Vector2(InitialX + buttonOffset, y),
             new Vector2(buttonWidth, UniformHeight),
-            HostLobbyButtonText,
+            HostButtonText,
             Resources.TextureManager.ButtonBg,
             Resources.FontManager.UIFontRegular,
             UiManager.NormalFontSize
         );
-        hostButton.SetOnPress(OnHostLobbyButtonPressed);
+        hostButton.SetOnPress(OnCodeHostButtonPressed);
 
-        y -= (UniformHeight + 15f) / UiManager.ScreenHeightRatio;
-
-        // Browse Lobbies button (full width)
-        var browseButton = new ButtonComponent(
-            group,
-            new Vector2(InitialX, y),
-            new Vector2(ContentWidth, UniformHeight),
-            "☰ BROWSE PUBLIC LOBBIES",
-            Resources.TextureManager.ButtonBg,
-            Resources.FontManager.UIFontRegular,
-            UiManager.NormalFontSize
-        );
-        browseButton.SetOnPress(OnBrowseMatchmakingLobbiesPressed);
-
-        return (group, lobbyIdInput, connectButton, hostButton);
+        return (group, codeInput, connectButton);
     }
 
     /// <summary>
     /// Creates the Steam tab content with lobby management buttons.
     /// </summary>
-    private (ComponentGroup? group, IButtonComponent? createButton, IButtonComponent? browseButton,
-        IButtonComponent? joinButton) CreateSteamTab(float startY) {
+    private (ComponentGroup? group, IButtonComponent? createButton, IButtonComponent? joinButton)
+        CreateSteamTab(float startY) {
         if (!SteamManager.IsInitialized) {
-            return (null, null, null, null);
+            return (null, null, null);
         }
 
         var group = new ComponentGroup(activeSelf: false, parent: _backgroundGroup);
@@ -985,19 +828,6 @@ internal class ConnectInterface {
         createButton.SetOnPress(OnCreateLobbyButtonPressed);
         y -= (UniformHeight + SteamButtonSpacing) / UiManager.ScreenHeightRatio;
 
-        // Browse lobbies button
-        var browseButton = new ButtonComponent(
-            group,
-            new Vector2(InitialX, y),
-            new Vector2(ContentWidth, UniformHeight),
-            BrowseLobbyButtonText,
-            Resources.TextureManager.ButtonBg,
-            Resources.FontManager.UIFontRegular,
-            UiManager.NormalFontSize
-        );
-        browseButton.SetOnPress(OnBrowseLobbyButtonPressed);
-        y -= (UniformHeight + SteamButtonSpacing) / UiManager.ScreenHeightRatio;
-
         // Join friend button
         var joinButton = new ButtonComponent(
             group,
@@ -1010,7 +840,7 @@ internal class ConnectInterface {
         );
         joinButton.SetOnPress(OnJoinFriendButtonPressed);
 
-        return (group, createButton, browseButton, joinButton);
+        return (group, createButton, joinButton);
     }
 
     /// <summary>
@@ -1123,7 +953,7 @@ internal class ConnectInterface {
         ConnectInterfaceHelpers.ReparentComponentGroup(_backgroundGroup, _backgroundPanel);
         ConnectInterfaceHelpers.PositionTabButtonsFixed(
             _backgroundPanel,
-            _matchmakingTab,
+            _codeTab,
             _steamTab,
             _directIpTab
         );
@@ -1158,28 +988,17 @@ internal class ConnectInterface {
     /// </summary>
     /// <param name="tab">The tab to activate.</param>
     private void SwitchTab(Tab tab) {
-        _activeTab = tab;
-
-        // Hide lobby browsers and config panels if visible
-        _lobbyBrowserPanel.Hide();
-        _steamLobbyBrowserPanel?.Hide();
-        _lobbyConfigPanel.Hide();
+        // Hide the config panel if visible
         _steamLobbyConfigPanel?.Hide();
         // Update tab button visual states
-        _matchmakingTab.SetTabActive(tab == Tab.Matchmaking);
+        _codeTab.SetTabActive(tab == Tab.Code);
         _steamTab?.SetTabActive(tab == Tab.Steam);
         _directIpTab.SetTabActive(tab == Tab.DirectIp);
 
         // Show only the active tab's content
-        _matchmakingGroup.SetActive(
-            tab == Tab.Matchmaking &&
-            _isMatchmakingReady &&
-            !_isMatchmakingVersionBlocked &&
-            !_isCheckingMatchmakingVersion
-        );
+        _codeGroup.SetActive(tab == Tab.Code);
         _steamGroup?.SetActive(tab == Tab.Steam);
         _directIpGroup.SetActive(tab == Tab.DirectIp);
-        RefreshMatchmakingStatusFeedback();
     }
 
     /// <summary>
@@ -1189,369 +1008,52 @@ internal class ConnectInterface {
     public void SetMenuActive(bool active) {
         _backgroundPanel.SetActive(active);
         _glowingNotch.SetActive(active);
-
-        if (active && !_isMatchmakingVersionBlocked && !_isCheckingMatchmakingVersion) {
-            BeginMatchmakingVersionCheck();
-        }
     }
 
     #endregion
 
-    #region Button Callbacks - Matchmaking Tab
+    #region Button Callbacks - Invite Code Tab
 
     /// <summary>
-    /// Handles the Matchmaking tab's "Connect to Lobby" button press.
-    /// Looks up lobby via MMS and connects to the host.
+    /// Handles the Invite code tab's "Connect" button press: enters the code's lobby, and through it its host's game.
     /// </summary>
-    private void OnLobbyConnectButtonPressed() {
-        if (_isMatchmakingVersionBlocked) {
+    private void OnCodeConnectButtonPressed() {
+        if (!InviteCode.TryRead(_codeInput.GetInput(), out var lobby, out var secret)) {
+            ShowFeedback(Color.red, ErrorWrongCode);
             return;
         }
 
-        if (_isLobbyJoinInProgress) {
-            ShowFeedback(Color.yellow, "Already connecting...");
+        if (!CheckSteam() || !ValidateUsername(out _)) {
             return;
         }
 
-        if (!ValidateUsername(out var username)) {
-            return;
-        }
+        _joinedCode = (lobby, secret);
+        _codeConnectButton.SetText(ConnectingText);
+        _codeConnectButton.SetInteractable(false);
+        ShowFeedback(Color.yellow, "Asking Steam for the host's lobby...");
 
-        var lobbyId = _lobbyIdInput.GetInput();
-        if (string.IsNullOrWhiteSpace(lobbyId)) {
-            ShowFeedback(Color.red, "Enter a lobby ID");
-            return;
-        }
-
-        // Arm the one-time retry for a hole-punch failure
-        _pendingHolePunchRetryLobbyId = lobbyId;
-
-        SetLobbyJoinInProgress();
-        ShowFeedback(Color.yellow, "Connecting...");
-        MonoBehaviourUtil.Instance.StartCoroutine(JoinLobbyCoroutine(lobbyId, username));
+        _steamAnswerCoroutine = MonoBehaviourUtil.Instance.StartCoroutine(GiveUpOnSteam());
+        SteamManager.JoinLobby(new CSteamID(lobby));
     }
 
     /// <summary>
-    /// Coroutine to join a lobby, handling both Matchmaking and Steam types.
+    /// Tells the player that Steam gave no answer. One that still comes later connects all the same.
     /// </summary>
-    private IEnumerator JoinLobbyCoroutine(string lobbyId, string username) {
-        ShowFeedback(Color.yellow, "Joining lobby...");
-
-        // Create hole-punch socket for non-Steam lobbies
-        var holePunchSocket = CreateHolePunchSocket(_modSettings.MmsSettings.LocalBindIp);
-        var clientPort = GetSocketPort(holePunchSocket);
-
-        // Join lobby and get connection info
-        var task = MmsClient.JoinLobbyAsync(lobbyId, clientPort);
-        yield return new WaitUntil(() => task.IsCompleted);
-
-        if (!task.IsCompletedSuccessfully) {
-            CleanupHolePunchSocket(holePunchSocket);
-            ResetConnectionButtons();
-            Logger.Error(
-                $"ConnectInterface: JoinLobbyAsync failed: {task.Exception?.GetBaseException().Message ?? "cancelled"}"
-            );
-            ShowFeedback(Color.red, "Lobby not found, offline, or join failed");
-            yield break;
-        }
-
-        var lobbyInfo = task.Result;
-        if (lobbyInfo == null) {
-            CleanupHolePunchSocket(holePunchSocket);
-            ResetConnectionButtons();
-
-            if (MmsClient.LastMatchmakingError == MatchmakingError.UpdateRequired) {
-                ActivateMatchmakingVersionBlock();
-                yield break;
-            }
-
-            ShowFeedback(Color.red, "Lobby not found, offline, or join failed");
-            yield break;
-        }
-
-        var connectionData = lobbyInfo.ConnectionData;
-        var lobbyType = lobbyInfo.LobbyType;
-        var lanConnectionData = lobbyInfo.LanConnectionData;
-        var joinId = lobbyInfo.JoinId;
-
-        // Handle connection based on lobby type
-        if (lobbyType == PublicLobbyType.Steam) {
-            CleanupHolePunchSocket(holePunchSocket);
-            ConnectToSteamLobby(connectionData);
-        } else {
-            if (string.IsNullOrEmpty(joinId)) {
-                CleanupHolePunchSocket(holePunchSocket);
-                ResetConnectionButtons();
-                ShowFeedback(Color.red, "Lobby not found, offline, or join failed");
-                yield break;
-            }
-
-            var joinTask = MmsClient.CoordinateMatchmakingJoinAsync(
-                joinId,
-                (data, endpoint) => { holePunchSocket.SendTo(data, endpoint); }
-            );
-
-            yield return new WaitUntil(() => joinTask.IsCompleted);
-
-            if (!joinTask.IsCompletedSuccessfully) {
-                CleanupHolePunchSocket(holePunchSocket);
-                ResetConnectionButtons();
-                Logger.Error(
-                    $"ConnectInterface: CoordinateMatchmakingJoinAsync failed: {joinTask.Exception?.GetBaseException().Message ?? "cancelled"}"
-                );
-                ShowFeedback(Color.red, "Lobby not found, offline, or join failed");
-                yield break;
-            }
-
-            var joinStart = joinTask.Result;
-            if (joinStart == null) {
-                CleanupHolePunchSocket(holePunchSocket);
-                ResetConnectionButtons();
-
-                if (MmsClient.LastMatchmakingError == MatchmakingError.UpdateRequired) {
-                    ActivateMatchmakingVersionBlock();
-                    yield break;
-                }
-
-                if (MmsClient.LastJoinFailureReason == "client_path_mismatch") {
-                    ShowFeedback(Color.red, ErrorSplitTunnelDetected);
-                    yield break;
-                }
-
-                ShowFeedback(Color.red, "Lobby not found, offline, or join failed");
-                yield break;
-            }
-
-            ConnectToMatchmakingLobby(
-                $"{joinStart.HostIp}:{joinStart.HostPort}",
-                lanConnectionData,
-                _modSettings.MmsSettings.PreferLanFastPath,
-                username,
-                holePunchSocket
-            );
-        }
+    private IEnumerator GiveUpOnSteam() {
+        yield return new WaitForSecondsRealtime(SteamAnswerSeconds);
+        Logger.Warn($"ConnectInterface: no answer from Steam in {SteamAnswerSeconds} s");
+        OnLobbyFailed(false);
     }
 
     /// <summary>
-    /// Handles the Matchmaking tab's "Host Lobby" button press.
-    /// Shows the lobby configuration panel.
+    /// Handles the Invite code tab's "Host" button press. The lobby is Invisible: Steam's page has a search return it,
+    /// with no word of a condition, where Private needs an invite and Friends only a friend or an invite. Whether
+    /// someone who is no friend gets in by its number is not proven.
     /// </summary>
-    private void OnHostLobbyButtonPressed() {
-        if (_isMatchmakingVersionBlocked) {
-            return;
+    private void OnCodeHostButtonPressed() {
+        if (CheckSteam()) {
+            HostSteamLobby(ELobbyType.k_ELobbyTypeInvisible);
         }
-
-        if (!ValidateUsername(out _)) {
-            return;
-        }
-
-        // Show config panel with default name
-        _matchmakingGroup.SetActive(false);
-        _lobbyConfigPanel.Show();
-    }
-
-    /// <summary>
-    /// Creates a matchmaking lobby with the specified configuration.
-    /// Called from the config panel's Create callback.
-    /// </summary>
-    private void CreateMatchmakingLobbyWithConfig(LobbyVisibility visibility) {
-        if (!ValidateUsername(out var username)) {
-            return;
-        }
-
-        ShowFeedback(Color.yellow, "Creating lobby...");
-        Logger.Info($"Host lobby requested: ({visibility}) - HolePunch transport");
-
-        MonoBehaviourUtil.Instance.StartCoroutine(
-            CreateLobbyWithConfigCoroutine(visibility, PublicLobbyType.Matchmaking, username)
-        );
-    }
-
-    /// <summary>
-    /// Creates a Steam lobby with the specified configuration.
-    /// Called from the Steam config panel's Create callback.
-    /// </summary>
-    private void CreateSteamLobbyWithConfig(LobbyVisibility visibility) {
-        if (!ValidateUsername(out var username)) {
-            return;
-        }
-
-        ShowFeedback(Color.yellow, "Creating Steam lobby...");
-        Logger.Info($"Steam lobby requested: ({visibility})");
-
-        // Convert visibility to Steam lobby type
-        var steamLobbyType = visibility switch {
-            LobbyVisibility.Public => ELobbyType.k_ELobbyTypePublic,
-            LobbyVisibility.FriendsOnly => ELobbyType.k_ELobbyTypeFriendsOnly,
-            LobbyVisibility.Private => ELobbyType.k_ELobbyTypePrivate,
-            _ => ELobbyType.k_ELobbyTypeFriendsOnly
-        };
-
-        // Capture visibility for callback closure
-        var isPublic = visibility == LobbyVisibility.Public;
-
-        SteamManager.LobbyCreatedEvent += OnLobbyCreatedCallback;
-
-        // Create native Steam lobby (uses Steam's default max = 250)
-        SteamManager.CreateLobby(username, lobbyType: steamLobbyType);
-        return;
-
-        // Subscribe to lobby created event (one-time)
-        void OnLobbyCreatedCallback(CSteamID steamLobbyId, string _) {
-            // Unsubscribe immediately
-            SteamManager.LobbyCreatedEvent -= OnLobbyCreatedCallback;
-
-            _pendingHostedSteamLobbyId = steamLobbyId.m_SteamID.ToString();
-            _pendingHostedSteamLobbyIsPublic = isPublic;
-
-            ShowFeedback(Color.yellow, "Steam lobby created. Starting host...");
-            StartHostButtonPressed?.Invoke("0.0.0.0", 0, username, TransportType.Steam, null);
-        }
-    }
-
-    /// <summary>
-    /// Finalizes a hosted Steam lobby after the local host has fully connected.
-    /// Public lobbies are registered with MMS only after the Steam P2P server is actually live.
-    /// </summary>
-    private IEnumerator FinalizeHostedSteamLobbyCoroutine(string steamLobbyId, bool isPublic) {
-        if (isPublic) {
-            var task = MmsClient.RegisterSteamLobbyAsync(
-                steamLobbyId,
-                isPublic: true,
-                gameVersion: Application.version
-            );
-
-            yield return new WaitUntil(() => task.IsCompleted);
-
-            if (!task.IsCompletedSuccessfully || task.Result == null) {
-                ShowFeedback(Color.yellow, "Steam lobby created (browser listing failed)");
-            } else {
-                ShowFeedback(Color.green, "Steam lobby created!");
-            }
-        } else {
-            ShowFeedback(Color.green, "Steam lobby created!");
-        }
-
-        SteamManager.SetLobbyReady(true);
-    }
-
-
-    /// <summary>
-    /// Coroutine for async lobby creation with config.
-    /// </summary>
-    private IEnumerator CreateLobbyWithConfigCoroutine(
-        LobbyVisibility visibility,
-        PublicLobbyType lobbyType,
-        string username
-    ) {
-        var isPublic = visibility == LobbyVisibility.Public;
-
-        // Create socket first to get actual port
-        var holePunchSocket = CreateHolePunchSocket(_modSettings.MmsSettings.LocalBindIp);
-        var actualPort = GetSocketPort(holePunchSocket);
-
-        var task = MmsClient.CreateLobbyAsync(
-            hostPort: actualPort,
-            isPublic: isPublic,
-            gameVersion: Application.version,
-            lobbyType: lobbyType,
-            hostIpOverride: _modSettings.MmsSettings.HostIpOverride,
-            hostLanIpOverride: _modSettings.MmsSettings.HostLanIpOverride
-        );
-
-        yield return new WaitUntil(() => task.IsCompleted);
-
-        if (!task.IsCompletedSuccessfully) {
-            CleanupHolePunchSocket(holePunchSocket);
-            Logger.Error(
-                $"ConnectInterface: CreateLobbyAsync failed: {task.Exception?.GetBaseException().Message ?? "cancelled"}"
-            );
-            ShowFeedback(Color.red, "Failed to create lobby. Is MMS running?");
-            yield break;
-        }
-
-        var (lobbyId, lobbyName, _) = task.Result;
-        if (lobbyId == null || lobbyName == null) {
-            if (MmsClient.LastMatchmakingError == MatchmakingError.UpdateRequired) {
-                CleanupHolePunchSocket(holePunchSocket);
-                ActivateMatchmakingVersionBlock();
-                yield break;
-            }
-
-            ShowFeedback(Color.red, "Failed to create lobby. Is MMS running?");
-            CleanupHolePunchSocket(holePunchSocket);
-            yield break;
-        }
-
-        // For private lobbies, show invite code in ChatBox so it's easily shareable
-        if (visibility == LobbyVisibility.Private) {
-            UiManager.InternalChatBox.AddMessage(
-                $"<color=yellow>[Private Lobby]</color> Invite code: <color=lime>{lobbyId}</color>"
-            );
-            ShowFeedback(Color.green, "Private lobby created!");
-        } else {
-            UiManager.InternalChatBox.AddMessage(
-                $"<color=yellow>[Public Lobby]</color> Lobby name: <color=lime>{lobbyName}</color>, invite code: <color=lime>{lobbyId}</color>"
-            );
-            ShowFeedback(Color.green, $"Lobby: {lobbyId}");
-        }
-
-        // Pass the pre-bound socket to the transport layer before hosting
-        HolePunchEncryptedTransportServer.PreBoundSocket = holePunchSocket;
-
-        StartHostButtonPressed?.Invoke("0.0.0.0", actualPort, username, TransportType.HolePunch, null);
-    }
-
-    /// <summary>
-    /// Handles the Matchmaking tab's "Browse Lobbies" button press.
-    /// Fetches and displays public lobbies from the MMS.
-    /// </summary>
-    private void OnBrowseMatchmakingLobbiesPressed() {
-        if (_isMatchmakingVersionBlocked) {
-            return;
-        }
-
-        // Hide matchmaking content and show lobby browser
-        _matchmakingGroup.SetActive(false);
-        _lobbyBrowserPanel.Show();
-
-        ShowFeedback(Color.yellow, "Fetching lobbies...");
-        MonoBehaviourUtil.Instance.StartCoroutine(FetchLobbiesCoroutine());
-    }
-
-    /// <summary>
-    /// Coroutine for async lobby fetching (Matchmaking tab).
-    /// </summary>
-    private IEnumerator FetchLobbiesCoroutine() {
-        var task = MmsClient.GetPublicLobbiesAsync(PublicLobbyType.Matchmaking);
-
-        // Wait for async operation without blocking main thread
-        yield return new WaitUntil(() => task.IsCompleted);
-
-        var lobbies = task.Result;
-        if (lobbies == null) {
-            if (MmsClient.LastMatchmakingError == MatchmakingError.UpdateRequired) {
-                _lobbyBrowserPanel.Hide();
-                ActivateMatchmakingVersionBlock();
-                yield break;
-            }
-
-            ShowFeedback(Color.red, "Failed to fetch lobbies. Is MMS running?");
-            yield break;
-        }
-
-        // Update panel with lobbies and show
-        _lobbyBrowserPanel.SetLobbies(lobbies);
-        _lobbyBrowserPanel.Show();
-
-        if (lobbies.Count == 0) {
-            ShowFeedback(Color.yellow, "No public lobbies found.");
-        } else {
-            var word = lobbies.Count == 1 ? "Lobby" : "Lobbies";
-            ShowFeedback(Color.green, $"Found {lobbies.Count} {word}");
-        }
-
-        Logger.Info($"ConnectInterface: Displaying {lobbies.Count} public lobbies");
     }
 
     #endregion
@@ -1563,13 +1065,7 @@ internal class ConnectInterface {
     /// Shows the Steam lobby configuration panel.
     /// </summary>
     private void OnCreateLobbyButtonPressed() {
-        if (!SteamManager.IsInitialized) {
-            ShowFeedback(Color.red, "Steam is not available. Please ensure Steam is running.");
-            Logger.Warn("Cannot create Steam lobby: Steam is not initialized");
-            return;
-        }
-
-        if (!ValidateUsername(out _)) {
+        if (!CheckSteam() || !ValidateUsername(out _)) {
             return;
         }
 
@@ -1581,69 +1077,32 @@ internal class ConnectInterface {
     }
 
     /// <summary>
-    /// Handles the Steam tab's "Browse Public Lobbies" button press.
-    /// Requests a list of available public Steam lobbies from MMS.
+    /// Has Steam make a lobby to host in; <see cref="OnLobbyCreated"/> goes on from there.
     /// </summary>
-    private void OnBrowseLobbyButtonPressed() {
-        if (!SteamManager.IsInitialized) {
-            ShowFeedback(Color.red, "Steam is not available.");
+    private void HostSteamLobby(ELobbyType lobbyType) {
+        if (!ValidateUsername(out var username)) {
             return;
         }
 
-        if (_steamLobbyBrowserPanel == null || _steamGroup == null) return;
+        ShowFeedback(Color.yellow, "Creating Steam lobby...");
+        Logger.Info($"Steam lobby requested: ({lobbyType})");
 
-        // Hide Steam content and show lobby browser
-        _steamGroup.SetActive(false);
-        _steamLobbyBrowserPanel.Show();
+        _hostWithCode = lobbyType == ELobbyType.k_ELobbyTypeInvisible;
 
-        ShowFeedback(Color.yellow, "Fetching lobbies...");
-        MonoBehaviourUtil.Instance.StartCoroutine(FetchSteamLobbiesCoroutine());
+        // Create native Steam lobby (uses Steam's default max = 250)
+        SteamManager.CreateLobby(username, lobbyType: lobbyType);
     }
 
     /// <summary>
-    /// Coroutine for async Steam lobby fetching from MMS.
+    /// Whether Steam is there; says so on the screen if not.
     /// </summary>
-    private IEnumerator FetchSteamLobbiesCoroutine() {
-        var task = MmsClient.GetPublicLobbiesAsync(PublicLobbyType.Steam); // Filter by steam type
-
-        yield return new WaitUntil(() => task.IsCompleted);
-
-        var lobbies = task.Result;
-        if (lobbies == null) {
-            ShowFeedback(Color.red, "Failed to fetch lobbies. Is MMS running?");
-            yield break;
+    private bool CheckSteam() {
+        if (SteamManager.IsInitialized) {
+            return true;
         }
 
-        _steamLobbyBrowserPanel?.SetLobbies(lobbies);
-
-        ShowFeedback(
-            lobbies.Count == 0 ? Color.yellow : Color.green,
-            lobbies.Count == 0
-                ? "No public lobbies found."
-                : $"Found {lobbies.Count} {(lobbies.Count == 1 ? "Lobby" : "Lobbies")}"
-        );
-
-        Logger.Info($"ConnectInterface: Displaying {lobbies.Count} public lobbies (Steam tab)");
-    }
-
-    /// <summary>
-    /// Joins a Steam lobby from the browser using the Steam lobby ID.
-    /// Uses Steam's native join flow, not MMS invite codes.
-    /// </summary>
-    /// <param name="steamLobbyIdString">The Steam lobby ID as a string.</param>
-    private void JoinSteamLobbyFromBrowser(string steamLobbyIdString) {
-        if (!SteamManager.IsInitialized) {
-            ShowFeedback(Color.red, "Steam is not available.");
-            return;
-        }
-
-        if (!ulong.TryParse(steamLobbyIdString, out var steamLobbyId)) {
-            ShowFeedback(Color.red, "Invalid Steam lobby ID.");
-            return;
-        }
-
-        ShowFeedback(Color.yellow, "Joining Steam lobby...");
-        SteamManager.JoinLobby(new CSteamID(steamLobbyId));
+        ShowFeedback(Color.red, "Steam is not available. Please ensure Steam is running.");
+        return false;
     }
 
     /// <summary>
@@ -1709,6 +1168,12 @@ internal class ConnectInterface {
 
         SaveConnectionSettings(null, port, username);
 
+        // (coop) a lobby made before, whose save selection was left, isn't this game's
+        _hostedLobbyPending = false;
+        if (SteamManager.IsHostingLobby) {
+            SteamManager.LeaveLobby();
+        }
+
         StartHostButtonPressed?.Invoke("", port, username, TransportType.Udp, null);
     }
 
@@ -1717,20 +1182,42 @@ internal class ConnectInterface {
     #region Steam Event Callbacks
 
     /// <summary>
-    /// Called when the list of available Steam lobbies is received.
-    /// Auto-joins the first lobby if any are found.
+    /// Called when Steam made the lobby to host in: picks the hosting's secret, and starts the host.
     /// </summary>
-    /// <param name="lobbyIds">Array of Steam lobby IDs found in the search.</param>
-    private void OnLobbyListReceived(CSteamID[] lobbyIds) {
-        if (lobbyIds.Length == 0) {
-            ShowFeedback(Color.yellow, "No lobbies found.");
-            return;
+    private void OnLobbyCreated(CSteamID lobbyId, string username) {
+        string? secret = null;
+        if (_hostWithCode) {
+            secret = InviteCode.NewSecret();
+            SteamManager.HostedCode = InviteCode.Make(lobbyId.m_SteamID, secret);
+            if (SteamManager.HostedCode == null) {
+                // the secret stays: a stranger who finds the lobby is refused, Steam friends can still be invited
+                Logger.Error($"No invite code for a lobby of the number {lobbyId}");
+            }
         }
 
-        Logger.Info($"Found {lobbyIds.Length} lobbies. Auto-joining first one.");
-        ShowFeedback(Color.yellow, $"Found {lobbyIds.Length} lobbies. Joining first...");
+        _hostedLobbyPending = true;
+        ShowFeedback(Color.yellow, "Steam lobby created. Starting host...");
+        StartHostButtonPressed?.Invoke("0.0.0.0", 0, username, TransportType.Steam, secret);
+    }
 
-        SteamManager.JoinLobby(lobbyIds[0]);
+    /// <summary>
+    /// Called when Steam made no lobby, or didn't let us into one, or didn't answer.
+    /// </summary>
+    /// <param name="hosting">Whether the lobby was one to host in.</param>
+    private void OnLobbyFailed(bool hosting) {
+        StopWaitingForSteam();
+        ResetConnectionButtons();
+        ShowFeedback(Color.red, hosting ? "Steam didn't make a lobby. Try again." : ErrorSteamRefused);
+    }
+
+    /// <summary>
+    /// Ends the wait for Steam's answer to a code.
+    /// </summary>
+    private void StopWaitingForSteam() {
+        if (_steamAnswerCoroutine != null) {
+            MonoBehaviourUtil.Instance.StopCoroutine(_steamAnswerCoroutine);
+            _steamAnswerCoroutine = null;
+        }
     }
 
     /// <summary>
@@ -1739,6 +1226,7 @@ internal class ConnectInterface {
     /// </summary>
     /// <param name="lobbyId">The Steam ID of the joined lobby.</param>
     private void OnLobbyJoined(CSteamID lobbyId) {
+        StopWaitingForSteam();
         Logger.Info($"Joined lobby: {lobbyId}");
         ShowFeedback(Color.green, "Joined lobby! Connecting to host...");
 
@@ -1749,26 +1237,8 @@ internal class ConnectInterface {
         }
 
         // Connect using Steam ID as address with Steam transport
-        ConnectButtonPressed?.Invoke(hostId.ToString(), 0, username, TransportType.Steam, null);
-    }
-
-    /// <summary>
-    /// Handles connection to a Steam lobby.
-    /// </summary>
-    private void ConnectToSteamLobby(string connectionData) {
-        if (!SteamManager.IsInitialized) {
-            ShowFeedback(Color.red, "Steam is not initialized");
-            return;
-        }
-
-        if (!ulong.TryParse(connectionData, out var steamLobbyId)) {
-            ShowFeedback(Color.red, "Invalid Steam lobby ID.");
-            Logger.Warn($"ConnectInterface: MMS returned invalid Steam lobby ID '{connectionData}'");
-            return;
-        }
-
-        ShowFeedback(Color.yellow, "Joining Steam lobby...");
-        SteamManager.JoinLobby(new CSteamID(steamLobbyId));
+        var secret = _joinedCode is var (lobby, codeSecret) && lobby == lobbyId.m_SteamID ? codeSecret : null;
+        ConnectButtonPressed?.Invoke(hostId.ToString(), 0, username, TransportType.Steam, secret);
     }
 
     #endregion
@@ -1780,14 +1250,12 @@ internal class ConnectInterface {
     /// Resets UI state and displays success message.
     /// </summary>
     public void OnSuccessfulConnect() {
-        if (SteamManager.IsHostingLobby && _pendingHostedSteamLobbyId != null) {
-            var steamLobbyId = _pendingHostedSteamLobbyId;
-            var isPublic = _pendingHostedSteamLobbyIsPublic;
-
-            _pendingHostedSteamLobbyId = null;
-            _pendingHostedSteamLobbyIsPublic = false;
-
-            MonoBehaviourUtil.Instance.StartCoroutine(FinalizeHostedSteamLobbyCoroutine(steamLobbyId, isPublic));
+        if (SteamManager.IsHostingLobby && _hostedLobbyPending) {
+            _hostedLobbyPending = false;
+            SteamManager.SetLobbyReady(true);
+            if (_hostWithCode) {
+                CodeCommand.Show();
+            }
         }
 
         ShowFeedback(Color.green, MsgConnected);
@@ -1807,38 +1275,8 @@ internal class ConnectInterface {
     /// Displays an appropriate error message based on the failure reason.
     /// </summary>
     /// <param name="result">Details about why the connection failed.</param>
-    /// <param name="fallbackAddress">Optional fallback address (IP:Port) to attempt on failure.</param>
-    public void OnFailedConnect(ConnectionFailedResult result, string? fallbackAddress = null) {
-        // If we have a fallback connection to try, we do so now
-        if (!string.IsNullOrEmpty(fallbackAddress) &&
-            TryParseConnectionData(fallbackAddress, out var address, out var port)) {
-            ShowFeedback(Color.yellow, "LAN failed, retrying Public...");
-            Logger.Info($"ConnectInterface: LAN connection failed, retrying Public at {address}:{port}");
-
-            // Trigger the fallback connection using the current username input
-            var username = _usernameInput.GetInput();
-            ConnectButtonPressed?.Invoke(address, port, username, TransportType.HolePunch, null);
-            return;
-        }
-
-        // If this was a timeout and we have a pending retry, consume it and re-run the full connect flow.
-        if (_pendingHolePunchRetryLobbyId != null && result.Reason == ConnectionFailedReason.TimedOut) {
-            var lobbyIdToRetry = _pendingHolePunchRetryLobbyId;
-            _pendingHolePunchRetryLobbyId = null;
-
-            if (ValidateUsername(out var username)) {
-                Logger.Info(
-                    $"ConnectInterface: Connection timed out. Retrying full join flow for lobby {lobbyIdToRetry} once."
-                );
-                SetLobbyJoinInProgress();
-                ShowFeedback(Color.yellow, "Connection timed out. Retrying...");
-                MonoBehaviourUtil.Instance.StartCoroutine(JoinLobbyCoroutine(lobbyIdToRetry, username));
-                return;
-            }
-        }
-
+    public void OnFailedConnect(ConnectionFailedResult result) {
         ResetConnectionButtons();
-        _pendingHolePunchRetryLobbyId = null;
 
         var message = GetFailureMessage(result);
         ShowFeedback(Color.red, message);
@@ -1855,7 +1293,7 @@ internal class ConnectInterface {
     /// <returns>True if username is valid, false otherwise.</returns>
     private bool ValidateUsername(out string username) {
         // co-op: an empty box takes the Steam name, so a friend who accepts an invite before typing a name still
-        // connects; the box shows it, and the LAN fallback, which rereads the box, uses it too
+        // connects; the box shows it
         if (_usernameInput.GetInput().Length == 0 && SteamManager.IsInitialized) {
             _usernameInput.SetInput(UsernameRules.Choose("", SteamFriends.GetPersonaName()));
         }
@@ -1904,7 +1342,6 @@ internal class ConnectInterface {
     /// <param name="color">The color of the feedback text.</param>
     /// <param name="message">The message to display.</param>
     private void ShowFeedback(Color color, string message) {
-        _isMatchmakingFeedbackActive = false;
         _feedbackHideCoroutine = ConnectInterfaceHelpers.SetFeedbackText(
             _feedbackText,
             color,
@@ -1914,112 +1351,10 @@ internal class ConnectInterface {
     }
 
     /// <summary>
-    /// Activates the persistent matchmaking version block UI.
-    /// </summary>
-    private void ActivateMatchmakingVersionBlock() {
-        _isCheckingMatchmakingVersion = false;
-        _isMatchmakingReady = false;
-        _isMatchmakingVersionBlocked = true;
-        _lobbyBrowserPanel.Hide();
-        _lobbyConfigPanel.Hide();
-        SwitchTab(Tab.Matchmaking);
-    }
-
-    /// <summary>
-    /// Starts an immediate matchmaking compatibility probe so the UI can block before showing actions.
-    /// </summary>
-    private void BeginMatchmakingVersionCheck() {
-        if (_isCheckingMatchmakingVersion || _isMatchmakingVersionBlocked) {
-            return;
-        }
-
-        _isMatchmakingReady = false;
-        _isCheckingMatchmakingVersion = true;
-        SwitchTab(_activeTab);
-        MonoBehaviourUtil.Instance.StartCoroutine(CheckMatchmakingVersionCoroutine());
-    }
-
-    /// <summary>
-    /// Contacts MMS first and only enables matchmaking when the server is both reachable and compatible.
-    /// </summary>
-    private IEnumerator CheckMatchmakingVersionCoroutine() {
-        var task = MmsClient.ProbeMatchmakingCompatibilityAsync();
-        yield return new WaitUntil(() => task.IsCompleted);
-
-        if (MmsClient.LastMatchmakingError == MatchmakingError.UpdateRequired) {
-            ActivateMatchmakingVersionBlock();
-            yield break;
-        }
-
-        _isCheckingMatchmakingVersion = false;
-        _isMatchmakingReady = task.Result == true;
-        SwitchTab(_activeTab);
-    }
-
-    /// <summary>
-    /// Keeps matchmaking status messages aligned with the standard bottom feedback area.
-    /// </summary>
-    private void RefreshMatchmakingStatusFeedback() {
-        if (_activeTab != Tab.Matchmaking) {
-            if (_isMatchmakingFeedbackActive) {
-                _feedbackText.SetActive(false);
-                _isMatchmakingFeedbackActive = false;
-            }
-
-            return;
-        }
-
-        if (_isCheckingMatchmakingVersion) {
-            SetMatchmakingStatusFeedback(MatchmakingCheckingText, Color.yellow);
-            return;
-        }
-
-        if (_isMatchmakingVersionBlocked) {
-            SetMatchmakingStatusFeedback(MatchmakingUpdateRequiredText, Color.red);
-            return;
-        }
-
-        if (!_isMatchmakingReady) {
-            SetMatchmakingStatusFeedback(MatchmakingUnavailableText, Color.red);
-            return;
-        }
-
-        if (_isMatchmakingFeedbackActive) {
-            _feedbackText.SetActive(false);
-            _isMatchmakingFeedbackActive = false;
-        }
-    }
-
-    /// <summary>
-    /// Displays matchmaking-owned status feedback without clobbering feedback from other tabs.
-    /// </summary>
-    private void SetMatchmakingStatusFeedback(string message, Color color) {
-        if (_feedbackHideCoroutine != null) {
-            MonoBehaviourUtil.Instance.StopCoroutine(_feedbackHideCoroutine);
-            _feedbackHideCoroutine = null;
-        }
-
-        _isMatchmakingFeedbackActive = true;
-        _feedbackText.SetText(message);
-        _feedbackText.SetColor(color);
-        _feedbackText.SetActive(true);
-    }
-
-    /// <summary>
     /// Resets the connection buttons to their default state after a connection attempt.
     /// </summary>
     private void ResetConnectionButtons() {
-        _isLobbyJoinInProgress = false;
-        ConnectInterfaceHelpers.ResetConnectButtons(_directConnectButton, _lobbyConnectButton);
-    }
-
-    /// <summary>
-    /// Marks the matchmaking lobby join path as busy and disables duplicate join presses.
-    /// </summary>
-    private void SetLobbyJoinInProgress() {
-        _isLobbyJoinInProgress = true;
-        _lobbyConnectButton.SetText(ConnectingText);
-        _lobbyConnectButton.SetInteractable(false);
+        ConnectInterfaceHelpers.ResetConnectButtons(_directConnectButton, _codeConnectButton);
     }
 
     /// <summary>
@@ -2038,121 +1373,5 @@ internal class ConnectInterface {
             _ => ErrorUnknown
         };
     }
-
-    /// <summary>
-    /// Creates and configures a UDP socket for hole-punching.
-    /// </summary>
-    private static Socket CreateHolePunchSocket(string? bindIpAddress) {
-        var socket = new Socket(
-            AddressFamily.InterNetwork,
-            SocketType.Dgram,
-            ProtocolType.Udp
-        );
-
-        var bindAddress = NetworkingUtil.ResolveBindAddress(bindIpAddress);
-
-        try {
-            socket.Bind(new IPEndPoint(bindAddress, 26960));
-        } catch (SocketException) {
-            socket.Bind(new IPEndPoint(bindAddress, 0));
-        }
-
-        return socket;
-    }
-
-    /// <summary>
-    /// Gets the local port from a bound socket.
-    /// </summary>
-    private static int GetSocketPort(Socket socket) {
-        return ((IPEndPoint) socket.LocalEndPoint!).Port;
-    }
-
-    /// <summary>
-    /// Handles connection to a matchmaking lobby with LAN/public fallback.
-    /// </summary>
-    private void ConnectToMatchmakingLobby(
-        string connectionData,
-        string? lanConnectionData,
-        bool preferLanFastPath,
-        string username,
-        Socket? holePunchSocket
-    ) {
-        var connectionInfo = DetermineConnectionInfo(connectionData, lanConnectionData, preferLanFastPath);
-
-        if (connectionInfo == null) {
-            ShowFeedback(Color.red, "Invalid connection data");
-            CleanupHolePunchSocket(holePunchSocket);
-            return;
-        }
-
-        ShowFeedback(Color.green, connectionInfo.Value.FeedbackMessage);
-
-        // Pass the pre-bound socket to the transport layer before connecting
-        HolePunchEncryptedTransport.HolePunchSocket = holePunchSocket;
-
-        ConnectButtonPressed?.Invoke(
-            connectionInfo.Value.PrimaryIp,
-            connectionInfo.Value.PrimaryPort,
-            username,
-            TransportType.HolePunch,
-            connectionInfo.Value.FallbackAddress
-        );
-    }
-
-    /// <summary>
-    /// Determines the optimal connection strategy (LAN first, then public).
-    /// </summary>
-    private static ConnectionInfo? DetermineConnectionInfo(
-        string publicConnectionData,
-        string? lanConnectionData,
-        bool preferLanFastPath
-    ) {
-        // Public connection is required in all cases
-        if (!TryParseConnectionData(publicConnectionData, out var publicIp, out var publicPort))
-            return null;
-
-        // Prefer LAN if available, using public as the fallback relay
-        if (!preferLanFastPath || string.IsNullOrEmpty(lanConnectionData) ||
-            !TryParseConnectionData(lanConnectionData, out var lanIp, out var lanPort)) {
-            return new ConnectionInfo(publicIp, publicPort, null, $"Connecting to {publicIp}:{publicPort}...");
-        }
-
-        // If the LAN endpoint resolves to one of this machine's own IPv4 addresses,
-        // the client and host are running on the same device. In that case, prefer
-        // loopback instead of connecting back through the LAN adapter, since some
-        // network setups handle that path inconsistently.
-        // The public endpoint is still kept as the fallback if the local attempt fails.
-        return NetworkingUtil.IsLocalInterfaceIpv4(lanIp)
-            ? new ConnectionInfo("127.0.0.1", lanPort, $"{publicIp}:{publicPort}", $"Connecting locally on 127.0.0.1:{lanPort}...")
-            : new ConnectionInfo(lanIp, lanPort, $"{publicIp}:{publicPort}", $"Connecting to LAN {lanIp}:{lanPort}...");
-    }
-
-    /// <summary>
-    /// Parses connection data in format "IP:Port".
-    /// </summary>
-    private static bool TryParseConnectionData(string connectionData, out string ip, out int port) {
-        ip = string.Empty;
-        port = 0;
-
-        var parts = connectionData.Split(':');
-        if (parts.Length != 2)
-            return false;
-
-        ip = parts[0];
-        return int.TryParse(parts[1], out port);
-    }
-
-    /// <summary>
-    /// Safely disposes the hole-punch socket.
-    /// </summary>
-    private static void CleanupHolePunchSocket(Socket? socket) {
-        if (socket == null) {
-            return;
-        }
-
-        socket.Dispose();
-        HolePunchEncryptedTransport.HolePunchSocket = null;
-    }
-
     #endregion
 }

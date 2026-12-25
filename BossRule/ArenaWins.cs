@@ -43,6 +43,10 @@ internal static class ArenaWins {
     /// while it runs the room (a game whose arena ended by the follow keeps telling once it takes the room over).</summary>
     private static readonly HashSet<string> WonHere = new();
     private static string? _room;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _room = null;
+
     private static float _nextLook, _nextSend;
     private static readonly RoomCatalog Rooms = new();
 

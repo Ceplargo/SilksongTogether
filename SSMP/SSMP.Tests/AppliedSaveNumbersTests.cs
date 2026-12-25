@@ -124,6 +124,22 @@ public class AppliedSaveNumbersTests {
         Assert.Equal(4, Has()["Locket"]);
     }
 
+    // 0.7.2: the same with item sharing on, where a quest's accepted and completed flags are the lists' only values sent whole
+    [Fact]
+    public void An_older_shared_flag_is_left_out_and_the_rest_of_its_update_stays() {
+        var spec = ComplexFieldSpecs.All["QuestCompletionData"];
+        var server = new AppliedSaveNumbers();
+        List<EntryChange> Arrives(ulong number, params EntryChange[] changes) => ProjectionOps.Decode(ProjectionOps.WithoutOlder(
+            ProjectionOps.Encode(false, changes), spec, c => server.TakesWhole(5, number, $"{c.Entry}/{c.Member}")
+        )).Changes;
+        EntryChange[] done = [new("Q", "IsAccepted", 0), new("Q", "IsCompleted", 1)];
+
+        Assert.Equal(done, Arrives(102, done));
+        EntryChange count = new("Q", "CompletedCount", 1), ever = new("Q", "WasEverCompleted", 1), other = new("R", "IsAccepted", 1);
+        Assert.Equal([count, ever, other], Arrives(101, new("Q", "IsAccepted", 1), count, ever, other));
+        Assert.Empty(Arrives(100, new EntryChange("Q", "IsAccepted", 1)));
+    }
+
     // the same find, the line drop: which updates are all held for the rejoin, and which only the last of
     [Theory]
     [InlineData("Collectables", false, 2)] // item sharing off: new totals of what changed

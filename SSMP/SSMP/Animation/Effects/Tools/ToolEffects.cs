@@ -111,6 +111,12 @@ internal class ToolEffects : BaseAttackTool {
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool SendsEnd() => true;
 
+    /// <summary>
+    /// The twin's switch (needle_element+place): false leaves another player's flames following this game's own hero.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool CoatsTheCopy() => true;
+
     private static NailElements _imbued;
     private static HeroNailImbuement? _imbuement;
 
@@ -144,6 +150,7 @@ internal class ToolEffects : BaseAttackTool {
     /// shows on this player's copy in their game too (the coating's own message went before they were here).
     /// </summary>
     public static void PlayerEntered() {
+        ThrownTool.PlayerEntered();
         if (_imbued != NailElements.None && SendsOnEntry()) SendImbued();
     }
 
@@ -214,6 +221,8 @@ internal class ToolEffects : BaseAttackTool {
         }
         if (config.HeroParticles) {
             coating.Particles = Object.Instantiate(config.HeroParticles, playerObject.transform);
+            // they follow this game's own hero, so another player's fire burned on this one
+            if (CoatsTheCopy()) Object.DestroyImmediate(coating.Particles.GetComponent<FollowTransform>());
             coating.Particles.transform.localPosition = Vector3.zero;
             coating.Particles.PlayParticleSystems();
         }

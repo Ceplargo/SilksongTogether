@@ -4,18 +4,22 @@ using Xunit;
 
 namespace BossRule.Tests;
 
-/// <summary>(0.7.1 world, NOTES 3231) Which of the game's barrels throw their lava rock, by BreakDraws' fixed roll: about half, as
-/// the game's own 50%, and never none in a room with three or more. By the path alone 90 of the 118 never did, since most
-/// rooms use the same barrel names.</summary>
+/// <summary>(0.7.1 world, NOTES 3231; 0.7.2, NOTES 3440) Which of the game's barrels throw their lava rock, by BreakDraws' roll:
+/// each one on about half of the visits, as the game's own 50%, and a room's barrels apart from each other.</summary>
 public class PieceSeedTests {
     [Fact]
-    public void About_half_the_rocks_fly_and_some_in_every_larger_room() {
+    public void Each_rock_flies_on_about_half_of_the_visits_whatever_the_rooms_others_do() {
         var rooms = Rocks.Split('\n').Select(l => l.Trim().Split(": ", 2)).ToDictionary(p => p[0], p => p[1].Split(" | "));
         Assert.Equal((29, 118), (rooms.Count, rooms.Sum(r => r.Value.Length)));
-        var fly = rooms.ToDictionary(r => r.Key, r => r.Value.Count(path => Roll(SmashRule.PieceSeed(r.Key, path) + 1) > 50));
-        Assert.InRange(fly.Values.Sum(), 118 * 0.4, 118 * 0.6);
-        Assert.Empty(rooms.Where(r => r.Value.Length >= 3 && fly[r.Key] == 0).Select(r => r.Key));
-        Assert.InRange(fly.Count(f => f.Value == 0), 0, 4);
+        var numbers = new System.Random(1);
+        var visits = Enumerable.Range(0, 2000).Select(_ => numbers.Next()).ToArray();
+        foreach (var (room, paths) in rooms) {
+            var flew = paths.Select(p => visits.Select(n => Roll(DrawNumber.RockSeed(room, p, n) + 1) > 50).ToArray()).ToArray();
+            for (var i = 0; i < flew.Length; i++) {
+                Assert.InRange(flew[i].Count(f => f), 900, 1100);
+                for (var j = 0; j < i; j++) Assert.InRange(flew[i].Zip(flew[j], (a, b) => a == b).Count(same => same), 850, 1150);
+            }
+        }
     }
 
     [Fact]

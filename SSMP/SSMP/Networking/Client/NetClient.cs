@@ -96,6 +96,7 @@ internal class NetClient : INetClient {
     /// <param name="packetManager">The packet manager instance.</param>
     public NetClient(PacketManager packetManager) {
         _packetManager = packetManager;
+        ClientPacketHandlerRegistryDispatcher.Instance.Connected = () => IsConnected;
 
         // Create initial update manager with default settings (will be recreated if needed in Connect)
         UpdateManager = new ClientUpdateManager();
@@ -280,8 +281,7 @@ internal class NetClient : INetClient {
     /// <param name="length">The number of bytes in the <paramref name="buffer"/>.</param>
     private void OnReceiveData(byte[] buffer, int length) {
         if (ConnectionStatus == ClientConnectionStatus.NotConnected) {
-            Logger.Error("Client is not connected to a server, but received data, ignoring");
-            return;
+            return; // (coop, 0.7.2) what was on its way as this player left: no fault, so no log line
         }
 
         var packets = PacketManager.HandleReceivedData(buffer, length, _pieces);
@@ -329,12 +329,8 @@ internal class NetClient : INetClient {
             UpdateManager.TimeoutEvent -= OnConnectTimedOut;
             UpdateManager.TimeoutEvent += OnUpdateTimedOut;
 
-            lock (_connectionLock) {
-                ConnectionStatus = ClientConnectionStatus.Connected;
-            }
-
-            EnterPostAuthChunkMode();
-
+            // (coop, 0.7.2) queued before packets are let in: theirs wait behind it for the handlers it registers
+            // (EarlyMessages). This runs on the main thread, so the event itself comes a frame later, connected.
             ThreadUtil.RunActionOnMainThread(() => {
                     try {
                         ConnectEvent?.Invoke(serverInfo);
@@ -343,6 +339,12 @@ internal class NetClient : INetClient {
                     }
                 }
             );
+
+            lock (_connectionLock) {
+                ConnectionStatus = ClientConnectionStatus.Connected;
+            }
+
+            EnterPostAuthChunkMode();
             return;
         }
 

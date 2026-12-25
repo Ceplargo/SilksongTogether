@@ -52,11 +52,6 @@ internal abstract class ServerManager : IServerManager {
     public const int MaxUsernameLength = UsernameRules.MaxLength;
 
     /// <summary>
-    /// co-op: the add-on whose version is the co-op zip's (BossRule, ours).
-    /// </summary>
-    private const string CoopAddonName = "BossRule";
-
-    /// <summary>
     /// The net server instance.
     /// </summary>
     private readonly NetServer _netServer;
@@ -1559,26 +1554,66 @@ internal abstract class ServerManager : IServerManager {
     }
 
     /// <summary>
-    /// co-op: refuse a client whose co-op add-on (BossRule, whose version is the co-op zip's) has another version than
-    /// the server's, with a message naming both. Synced values travel as positions in a list built into the mod, so a
-    /// friend on another zip would write into the wrong flags of the shared save. A client or server without BossRule
-    /// is left to the add-on check.
+    /// co-op: refuse a client whose co-op add-on (BossRule, whose version is the co-op zip's) or game has another
+    /// version than the server's, and say so on both sides (<see cref="JoinVersions"/>). Synced values travel as
+    /// positions in a list built into the mod, so a friend on another zip would write into the wrong flags of the
+    /// shared save. A client or server without BossRule is left to the add-on check.
     /// </summary>
-    /// <param name="addonData">The client's networked addons.</param>
+    /// <param name="clientInfo">The client's info, its networked addons and its game's version among them.</param>
     /// <param name="serverInfo">The server info to set the rejection on.</param>
     /// <returns>True if the client was refused.</returns>
-    private bool RefuseOtherCoopVersion(List<AddonData> addonData, ServerInfo serverInfo) {
-        var host = AddonManager.GetNetworkedAddonData().Find(addon => addon.Identifier == CoopAddonName);
-        var friend = addonData.Find(addon => addon.Identifier == CoopAddonName);
-        if (host == null || friend == null || friend.Version == host.Version) {
+    private bool RefuseOtherCoopVersion(ClientInfo clientInfo, ServerInfo serverInfo) {
+        var addons = AddonManager.GetNetworkedAddonData();
+        var refusal = JoinVersions.Refusal(
+            entry => (
+                entry == JoinVersions.Game ? OwnGameVersion : addons.Find(addon => addon.Identifier == entry)?.Version,
+                clientInfo.AddonData!.Find(addon => addon.Identifier == entry)?.Version
+            ),
+            clientInfo.Username
+        );
+        if (refusal is not (var toFriend, var toPlayers)) {
             return false;
         }
 
-        Logger.Info($"  Client has co-op {friend.Version}, the server {host.Version}, rejected connection");
+        Logger.Info($"  {toPlayers} Rejected connection");
 
         serverInfo.ConnectionResult = ServerConnectionResult.RejectedOther;
-        serverInfo.ConnectionRejectedMessage =
-            $"you have co-op {friend.Version}, the host has {host.Version}. You both need the same zip.";
+        serverInfo.ConnectionRejectedMessage = toFriend;
+        BroadcastMessage(toPlayers);
+        return true;
+    }
+
+    /// <summary>(coop) The version of the game this server runs in; null for a server of its own.</summary>
+    protected virtual string? OwnGameVersion => null;
+
+    /// <summary>(coop) The secret of this hosting's invite code; null for one without a code.</summary>
+    protected string? InviteSecret { get; set; }
+
+    /// <summary>
+    /// (coop) Whether a joining player needs the invite code; the host's Steam friends, who can come by an invite, don't.
+    /// </summary>
+    /// <param name="uniqueIdentifier">The player's Steam ID, or IP address.</param>
+    protected virtual bool NeedsCode(string uniqueIdentifier) => true;
+
+    /// <summary>
+    /// (coop) Refuse a client without the secret of this hosting's invite code (<see cref="InviteCode"/>). A search can
+    /// find the lobby, so being in it isn't enough. The players in the game aren't told: a stranger could repeat it.
+    /// </summary>
+    /// <returns>True if the client was refused.</returns>
+    private bool RefuseWithoutCode(ClientInfo clientInfo, string uniqueIdentifier, ServerInfo serverInfo) {
+        var refusal = InviteCode.Refusal(
+            InviteSecret,
+            clientInfo.AddonData!.Find(addon => addon.Identifier == InviteCode.Entry)?.Version,
+            () => NeedsCode(uniqueIdentifier)
+        );
+        if (refusal == null) {
+            return false;
+        }
+
+        Logger.Info($"  Client doesn't have this game's invite code, rejected connection: {refusal}");
+
+        serverInfo.ConnectionResult = ServerConnectionResult.RejectedOther;
+        serverInfo.ConnectionRejectedMessage = refusal;
         return true;
     }
 
@@ -1673,9 +1708,13 @@ internal abstract class ServerManager : IServerManager {
             return;
         }
 
-        if (RefuseOtherCoopVersion(addonData, serverInfo)) {
+        if (RefuseWithoutCode(clientInfo, uniqueIdentifier, serverInfo) ||
+            RefuseOtherCoopVersion(clientInfo, serverInfo)) {
             return;
         }
+
+        // (coop) checked above, and no add-ons
+        addonData.RemoveAll(addon => addon.Identifier is JoinVersions.Game or InviteCode.Entry);
 
         // Construct a string that contains all addons and respective versions by mapping the items in the addon data
         var addonStringList = string.Join(", ", addonData.Select(addon => $"{addon.Identifier} v{addon.Version}"));
@@ -2277,6 +2316,13 @@ internal abstract class ServerManager : IServerManager {
                     playerSaveData[packet.SaveDataIndex] = packet.Value;
                 }
             } else {
+                // (0.7.2 joins) nor does a shared whole value, for everyone: a lost older one, sent again, took the
+                // newer one's place in every other game and in the save
+                if (!varProps.Additive && IsOlderShared(authKey, packet)) {
+                    Logger.Info($"  Shared save update {packet.Number} is older than the stored one, not stored");
+                    return 0;
+                }
+
                 if (varProps.Additive) {
                     if (pdVarName == null) {
                         Logger.Debug("  Cannot decode value, name for variable is null");
@@ -2380,6 +2426,16 @@ internal abstract class ServerManager : IServerManager {
     private static bool RefusesSecondClaims() => true;
 
     /// <summary>
+    /// (0.7.2 joins) Whether a shared value sent whole is older than the last one stored from the same player: part is
+    /// the entry and member of an item list. Call under the ServerSaveData lock.
+    /// </summary>
+    private bool IsOlderShared(string authKey, SaveUpdate packet, string part = "") =>
+        RefusesOlderShared() && !AppliedNumbers(authKey).TakesWhole(packet.SaveDataIndex, packet.Number, part);
+
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private static bool RefusesOlderShared() => true;
+
+    /// <summary>
     /// The stored per-player save data of the player with the given auth key, created when there is none yet.
     /// </summary>
     private Dictionary<ushort, byte[]> GetPlayerSaveData(string authKey) {
@@ -2425,6 +2481,14 @@ internal abstract class ServerManager : IServerManager {
                 ? EncodeUtil.DecodeSaveDataValue(name, value) as byte[]
                 : null;
             var update = (byte[]) EncodeUtil.DecodeSaveDataValue(name, packet.Value)!;
+            if (shared) {
+                var newer = ProjectionOps.WithoutOlder(update, spec, c => !IsOlderShared(authKey, packet, $"{c.Entry}/{c.Member}"));
+                if (newer != update) {
+                    update = newer;
+                    packet.Value = EncodeUtil.EncodeSaveDataValue(update, name);
+                }
+            }
+
             // (0.7.1 hits) a player's own list comes as new totals: an older one, sent again, never replaces a newer one
             var numbers = shared ? null : AppliedNumbers(authKey);
             var merged = ProjectionOps.MergeIntoSnapshot(

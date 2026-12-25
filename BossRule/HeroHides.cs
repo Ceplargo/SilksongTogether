@@ -13,7 +13,8 @@ namespace BossRule;
 /// (probe_widow_end, 2026-11-20). Each game tells the room when its own hero's renderer turns off or on (on a change only,
 /// never in a scene change, <see cref="HeroHide"/>); the others set that player's copy's renderer the same, and show it
 /// again when that player changes room or leaves, or the follow is off. A player who comes into the room gets a hidden
-/// hero's state.
+/// hero's state. (0.7.2) The Slab Jailer's spit hides a hero too, and draws it in that player's game alone: the room isn't
+/// told while it holds the hero, nor is a player who comes in, so the copy stays drawn (NOTES 3366, 3367).
 /// </summary>
 internal static class HeroHides {
     /// <summary>Sends a room state to the room's other players; set by the client add-on.</summary>
@@ -28,6 +29,10 @@ internal static class HeroHides {
     private static bool? _last;
     private static int _seq;
     private static string? _room;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _room = null;
+
     private static HeroController? _hero;
     private static MeshRenderer? _renderer;
     private static readonly HiddenCopies Copies = new();
@@ -49,12 +54,35 @@ internal static class HeroHides {
         }
 
         if (_renderer == null) return;
-        var shown = _renderer.enabled;
+        // asked each frame, not once: his catch can take a held hero over, hidden from one frame to the next
+        var shown = _renderer.enabled || InSpit();
         var transitioning = hero.cState.transitioning || GameManager.SilentInstance!.IsInSceneTransition;
         if (!HeroHide.Sends(shown, _last, transitioning)) return;
         _last = shown;
         Tell(scene, shown);
     }
+
+    private static PlayMakerFSM? _glob;
+
+    /// <summary>Whether a glob of the Slab Jailer's spit holds this game's hero. Asked only while the hero is hidden. Not
+    /// inlined: spit_held's twin skips it, which gives false (the copy hidden with the hero, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool InSpit() {
+        if (Holds(_glob)) return true;
+        _glob = null;
+        foreach (var fsm in PlayMakerFSM.FsmList) {
+            if (!Holds(fsm)) continue;
+            _glob = fsm;
+            return true;
+        }
+
+        return false;
+    }
+
+    // the name last: reading it allocates, and this looks at every active FSM each frame of a hide
+    private static bool Holds(PlayMakerFSM? fsm) =>
+        fsm != null && fsm.isActiveAndEnabled && HeroHide.SpitHolds(fsm.ActiveStateName) &&
+        fsm.name.StartsWith("Slab Fly Glob");
 
     /// <summary>A player came into this room: it gets this game's hero's state if hidden.</summary>
     public static void Joined() {

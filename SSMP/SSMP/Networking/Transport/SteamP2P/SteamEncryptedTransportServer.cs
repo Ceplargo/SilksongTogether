@@ -197,7 +197,7 @@ internal sealed class SteamEncryptedTransportServer : IEncryptedTransportServer 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void DisconnectClientInternal(SteamEncryptedTransportClient steamClient) {
         var steamId = new CSteamID(steamClient.SteamId);
-        if (!_clients.TryRemove(steamId, out _)) return;
+        if (!OwnSession.Remove(_clients, steamId, steamClient)) return; // (coop) a friend who joined again keeps the new one
 
         if (_steamInitialized && SteamManager.IsInitialized) {
             SteamNetworking.CloseP2PSessionWithUser(steamId);

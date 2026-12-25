@@ -29,6 +29,14 @@ public class PassedStatesTests {
     }
 
     [Fact]
+    public void A_chefs_blob_already_falling_is_not_launched_again() {
+        // (0.7.2, NOTES 3182) 20 of 203 copies went on to Fall themselves, then the host's Launch set them back
+        Assert.True(PassedStates.Passed("Chef Maggot Blob(Clone)", "Control", "Launch", "Fall"));
+        Assert.False(PassedStates.Passed("Chef Maggot Blob(Clone)", "Control", "Launch", "Launch Pause"));
+        Assert.False(PassedStates.Passed("Chef Maggot Blob(Clone)", "Control", "Fall", "Launch"));
+    }
+
+    [Fact]
     public void A_barb_already_broken_is_not_given_break_again() {
         // (0.7 sounds A) its own Break Antic went Break, Break End; the host's Break came 0.09 s later and broke it again:
         // its two break sounds twice (2026-12-09_132919-sweep's state log, Trapper Barb Trap (4))

@@ -21,7 +21,8 @@ You need the Steam version of the game, on Windows. Invites go through Steam.
 - **The host:** chooses Start Multiplayer, opens the Steam tab, chooses + CREATE LOBBY with Visibility on Friends, and picks a save slot. Then presses Y in the game, types `/invite` and picks friends.
 - **Everyone else:** chooses Start Multiplayer, then accepts the host's invite in Steam. Everyone plays in the host's world; your own saves aren't changed.
 - **Rejoin any time.** If you quit or your connection drops, choose Start Multiplayer again and ask the host for a new `/invite`.
-- **Play with people you trust.** Keep the lobby on Friends, never Public. Everyone in your game can change the shared save, so back it up first (`INSTALL.txt` says how).
+- **Not Steam friends?** The host can host from the Invite code tab instead and give away the code the chat shows. Codes are new and not yet tested between two people who aren't Steam friends; `INSTALL.txt` has the steps.
+- **Play with people you trust.** Give an invite code only to them. Everyone in your game can change the shared save, so back it up first (`INSTALL.txt` says how).
 
 ## What you get
 
@@ -33,11 +34,15 @@ You need the Steam version of the game, on Windows. Invites go through Steam.
 ### Boss fights
 - **A fight starts once everyone is in the arena.** Until then the chat says who it's waiting for, for example `Waiting for Sam (1 of 2 in the arena)`.
 - **Bosses get tougher with more players:** 150% health with two players, 200% with three, 250% with four. The host can change it in chat: `/set bosshp 50` (each extra player adds 50%), `/set bosshpfixed 150` (always 150%), `/set bosswait off` (start as soon as anyone walks in).
-- **Go down, then come back.** If you go down while a friend still fights, you watch them. When they win, you're back beside them with full health and your rosaries.
+- **Go down, then come back.** If you go down while a friend still fights, they can get you up as often as they can pay for it. If they win first, you're back with full health and your rosaries.
 - **All 15 Act 1 bosses fight the same on every screen:** Moss Mother, the Bell Beast, the Skull King, Lace, the Dock Foremen, the Fourth Chorus, the Savage Beastfly, the Ant Trapper, the guard in the Far Fields, Moorwing, the Crawfather, the Widow, Sister Splinter, the Phantom and the Last Judge.
 
+### Reviving and finding each other
+- **Get a friend up:** if you lose your last mask with a friend in the room, you go down instead of dying. The friend stands beside you and holds Up for 3 seconds; it costs them the silk of one Bind. Outside boss fights you have 30 seconds.
+- **An arrow to your friends:** when a friend isn't on your screen, an arrow shows where they are, or which exit leads to them and how many rooms away they are. F8 turns it off and on.
+
 ### Cutscenes and memories
-- **Act 1's cutscenes play for everyone in the room:** greetings, the fall into Greymoor, the crests, the shrines that teach new skills, and the memory scenes. In a memory scene, everyone in the room goes in together and comes back together.
+- **Act 1's cutscenes, and Act 2's big scenes, play for everyone in the room:** greetings, the fall into Greymoor, the crests, the shrines that teach new skills, and the memory scenes. In a memory scene, everyone in the room goes in together and comes back together.
 - **Rides are each player's own:** the Bellway and the caravan take only the player who rides them.
 
 ### Enemies, arenas and the world
@@ -55,7 +60,7 @@ You need the Steam version of the game, on Windows. Invites go through Steam.
 | 0.6 | Act 3 playable (out) |
 | 0.7 | Works with the game's Sea of Sorrow update; boss polish, part 1: the Act 1 bosses the same on every screen, sounds and effects included (out) |
 | 0.7.1 | Fixes for many of the small differences listed in 0.7's notes, and two Act 2 bosses, Trobbio and the Cogwork Dancers, the same on every screen (out) |
-| 0.7.2 | Fixes for known problems in 0.7.1's notes, the Sea of Sorrow crest first; reviving and finding each other; invite codes through Steam; then Act 2's cutscenes, memories and quests |
+| 0.7.2 | Fixes for known problems in 0.7.1's notes, the Sea of Sorrow crest first; reviving and finding each other; invite codes through Steam; then Act 2's cutscenes, memories and quests (out) |
 | 0.7.3 | Sea of Sorrow: the whole new area together |
 | 0.8 | Boss polish part 2 (Acts 2 and 3), then the small differences between screens, a group of areas at a time |
 | 0.9 | Groups of 3 and 4 tested |
@@ -70,7 +75,7 @@ Each [release](https://github.com/Ceplargo/SilksongTogether/releases) lists its 
 ## Report a problem
 
 1. **Right when it happens:** press Y, type `/bug` and a few words (for example `/bug the boss froze`), then press Enter. That moment is marked in every player's log. F9 also saves a screenshot in every player's game.
-2. Open an [issue](https://github.com/Ceplargo/SilksongTogether/issues). Say what happened and roughly when, and attach `BepInEx\LogOutput.log` from your game folder. `INSTALL.txt` has the details. The log and the F9 files show players' names: replace them first if you'd rather not share them.
+2. Open an [issue](https://github.com/Ceplargo/SilksongTogether/issues). Say what happened and roughly when, and attach `BepInEx\LogOutput.log` from your game folder. If you started the game again since, attach the newest zip in `BepInEx\OldLogs` instead. `INSTALL.txt` has the details. The log and the F9 files show players' names: replace them first if you'd rather not share them.
 
 Please send problems with this mod here, not to the authors of SSMP.
 

@@ -13,4 +13,7 @@ internal sealed class DropTakes {
 
     /// <summary>Whether this take of the drop <paramref name="id"/> in <paramref name="scene"/> is its first.</summary>
     public bool Take(string scene, string id) => _taken.Add(scene + "/" + id);
+
+    /// <summary>(0.7.2 story) The server stopped: the next hosted game may be another save, its takes start empty.</summary>
+    public void Clear() => _taken.Clear();
 }

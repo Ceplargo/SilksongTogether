@@ -44,6 +44,9 @@ internal sealed class CutsceneFollower {
     });
     private static readonly object SafeSource = new();
 
+    // (0.7.2) This game's hero kept held behind the film of a scene it follows
+    private FilmHold _film = new();
+
     private sealed class Watched {
         public CutsceneEntry Entry = null!;
         public PlayMakerFSM? Fsm;
@@ -65,9 +68,11 @@ internal sealed class CutsceneFollower {
     /// moment after it).
     /// </summary>
     public void Tick() {
+        OpenScreens.Tick();
         if (_endingDue != null) PlayDueEnding();
         if (_pay != null) GivePay();
         if (RepairDue) RepairHearts();
+        if (HoldsThroughFilms()) HoldThroughFilm();
         if (HeroController.SilentInstance is { } held) Safe.Frame(held.acceptingInput, held.cState.dead, Time.unscaledTime);
         var scene = GameManager.SilentInstance?.sceneName;
         if (scene != _scene) {
@@ -103,11 +108,10 @@ internal sealed class CutsceneFollower {
                     // (0.7 sounds B, NOTES 2154) this game leads a heart's run: its +1 is asked of the server too
                     if (w.Run.Sent == 1 && w.Run.Leads) HoldReward(w.Entry, HeartGrants.Me);
                 }
-                // a following game, or one that does not run the room's boss (whose own start would give it back)
                 // (a crest cancelled by a hit on its setter at the stab ends at Cancel, giving only the setter back)
                 var ends = state.Name == w.Entry.Release || state.Name == w.Entry.Cancel;
                 if (ends) Safe.End();
-                if (w.Run.Started && (!w.Run.Leads || !_runsBoss()) && ends) {
+                if (w.Run.Started && w.Run.GivesBack(_runsBoss()) && ends) {
                     if (w.Fsm != null) Unblock(w.Fsm.gameObject);
                     Release(w.Entry, state.Name);
                 }
@@ -121,12 +125,37 @@ internal sealed class CutsceneFollower {
         }
     }
 
+    /// <summary>(0.7.2) What a scene cut off (a talk's reward) gives the hero back behind the scene's film: taken again
+    /// before <see cref="Safe"/> sees it, so that player stays safe too (FilmHold).</summary>
+    private void HoldThroughFilm() {
+        if (HeroController.SilentInstance is not { cState: { dead: false, transitioning: false } } hero ||
+            GameManager.SilentInstance is not { } gm) return;
+        var film = gm.GameState == GlobalEnums.GameState.CUTSCENE &&
+                   _watched.Any(w => w.Run is { Started: true, Leads: false } && !w.Entry.KeepsHero);
+        switch (_film.Frame(film, gm.GameState == GlobalEnums.GameState.PLAYING, hero.acceptingInput)) {
+            case FilmHold.Act.Take:
+                hero.RelinquishControl();
+                Debug.Log("[BossRule] This game's hero got control behind another player's film: held till it ends");
+                break;
+            case FilmHold.Act.GiveBack:
+                hero.StartAnimationControl();
+                hero.RegainControl();
+                Debug.Log("[BossRule] The film is over in this room: this game's hero is given back");
+                break;
+        }
+    }
+
+    /// <summary>(0.7.2) Whether a hero given back behind a followed film is taken again.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // cutscene_follow+film switches it off with a patch (it then reads false)
+    public static bool HoldsThroughFilms() => true;
+
     /// <summary>The room changed or the connection ended: nothing is watched.</summary>
     public void Stop() {
         foreach (var w in _watched.Where(w => w.Fsm != null)) w.Fsm!.Fsm.StateChanged -= w.Handler;
         _watched.Clear();
         Held.Clear();
         Safe.End();
+        _film = new FilmHold();  // a room change gives its hero back itself
         _scene = null;
     }
 
@@ -188,6 +217,10 @@ internal sealed class CutsceneFollower {
         if (!run.Follows(seq, state, fsm.ActiveStateName, runsBoss)) {
             // a choice made here in the same moment as the scene host's, already past its start: it gave way, held now
             if (run.HoldsInput) Held.Add(fsm.Fsm);
+            if (entry?.FightStarts == true && run.StartedByFight(state, fsm.ActiveStateName)) {
+                TakeHero(entry);
+                run.HeroTaken = true;
+            }
             return;
         }
 
@@ -199,14 +232,27 @@ internal sealed class CutsceneFollower {
         }
 
         var starting = !run.Started;
+        if (starting && Down()) {
+            Debug.Log($"[BossRule] The cutscene {fsm.gameObject.name} ({fsm.FsmName}) finds this player down: " +
+                      $"{state} not followed");
+            return;
+        }
+
+        if (entry?.ByDoor == true) {
+            LeaveByDoor(fsm);
+            return;
+        }
+
         var keepsHero = entry?.KeepsHero == true;  // a ride is its rider's: this game's hero stays its player's
         _following = true;
         try {
             // the setter's own walk up to it (a shrine's interaction) took that hero's control before the start: this
             // game's hero stops with it; the cutscene's end gives both back (the shrine's Set Finished)
             if (starting && !keepsHero && HeroController.SilentInstance is { } hero) {
+                OpenScreens.Close(fsm.gameObject);
                 hero.RelinquishControl();
                 Safe.Hold(hero.acceptingInput, Time.unscaledTime);
+                if (entry?.Gather is { } region) GatherAt(fsm, region);
             }
             if (starting && entry != null) {
                 HoldReward(entry, leader);
@@ -219,6 +265,70 @@ internal sealed class CutsceneFollower {
         }
 
         Debug.Log($"[BossRule] The cutscene {fsm.gameObject.name} ({fsm.FsmName}) follows another game's to {state}");
+    }
+
+    /// <summary>
+    /// (0.7.2) Whether this game's player is dead, or down and waiting for a friend: no scene starts on them. Their wait
+    /// ends at their bench, a room change of its own: in the middle of the Citadel gate's film, whose next room the game
+    /// held half loaded, it never ended.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // cutscene_follow+down switches it off with a patch (it then reads false)
+    public static bool Down() => Spectate.Watching || HeroController.SilentInstance is { cState.dead: true };
+
+    /// <summary>(0.7.2) This game's hero held for a scene no press of its player started; the release gives it back.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    public static void TakeHero(CutsceneEntry entry) {
+        if (HeroController.SilentInstance is not { acceptingInput: true, cState: { dead: false, transitioning: false } } hero) return;
+        OpenScreens.CloseInventory();
+        hero.RelinquishControl();
+        Safe.Hold(hero.acceptingInput, Time.unscaledTime);
+        Debug.Log($"[BossRule] The cutscene {entry.Name}, set off by another player, takes this game's hero");
+    }
+
+    /// <summary>
+    /// (0.7.2) This game's player goes through the door whose room change plays the cutscene (the Citadel's arrival), as
+    /// if they had walked into it: the door starts this game's own FSM, and its end lets this game's room change finish.
+    /// </summary>
+    private static void LeaveByDoor(PlayMakerFSM fsm) {
+        var door = TransitionPoint.TransitionPoints.FirstOrDefault(p =>
+            p != null && p.cutsceneFsmHolder != null && p.cutsceneFsmHolder.ReferencedGameObject == fsm.gameObject);
+        if (door == null) {
+            Debug.LogWarning($"[BossRule] The cutscene {fsm.gameObject.name} ({fsm.FsmName}) has no door here: not followed");
+            return;
+        }
+
+        _following = true;
+        try {
+            CloseMessages();
+            OpenScreens.Close(fsm.gameObject);
+            door.activated = true;
+            door.DoFadeOut();
+            door.DoSceneTransition(doFade: true);
+        } finally {
+            _following = false;
+        }
+
+        Debug.Log($"[BossRule] The cutscene {fsm.gameObject.name} ({fsm.FsmName}) follows another game's through {door.name}");
+    }
+
+    /// <summary>
+    /// (0.7.2) This game's hero, elsewhere in the room, brought to where the cutscene plays: onto the ground under the
+    /// middle of the region its FSM itself looks for a hero in (<paramref name="region"/>: that variable's name).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    public static void GatherAt(PlayMakerFSM fsm, string region) {
+        if (HeroController.SilentInstance is not { } hero) return;
+        var at = fsm.FsmVariables.FindFsmGameObject(region)?.Value;
+        if (at == null || !at.TryGetComponent<Collider2D>(out var box)) {
+            Debug.LogWarning($"[BossRule] No region {region} in {fsm.gameObject.name}: this player stays where they are");
+            return;
+        }
+
+        var here = (Vector2) hero.transform.position;
+        if (at.TryGetComponent<TrackTriggerObjects>(out var inside) ? inside.IsInside : box.OverlapPoint(here)) return;
+        hero.transform.SetPosition2D(hero.FindGroundPoint(box.bounds.center, useExtended: true));
+        if (GameCameras.SilentInstance is { } cameras) cameras.cameraController.PositionToHeroInstant(forceDirect: false);
+        Debug.Log($"[BossRule] This player was brought from {here} to {(Vector2) hero.transform.position} for the cutscene");
     }
 
     /// <summary>

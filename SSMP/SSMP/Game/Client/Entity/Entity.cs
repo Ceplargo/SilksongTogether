@@ -295,7 +295,8 @@ internal class Entity {
         Type = type;
         _nativeFlock = type == EntityType.Brushflit && FlockCopies.TracksFlockCopies();
         _inBattleWave = hostObject.GetComponentInParent<BattleWave>(true) != null;
-        _uninterruptedStartup = _nativeFlock || NativeStartup.KeepsRunning(type, _inBattleWave);
+        _uninterruptedStartup = _nativeFlock || NativeStartup.KeepsRunning(type, _inBattleWave) ||
+                                type == EntityType.Gloomsac && EntitySpawnRules.RegistersRunning(type, ControlState(hostObject));
 
         _isControlled = true;
         _spawnPosition = hostObject.transform.position;
@@ -855,7 +856,7 @@ internal class Entity {
         // (coop, 0.6) and a listed fling (FlungThrows.Has): the Lightbearer only flings, with no pool spawn of its own;
         // (coop, 0.6 enemies B) a Black Thread enemy's too: its attack children's spawns (ThreadAttack.SpawnMarker)
         if (ThrownComponent.HasStage(DanceDives.StageOf(Object.Host.name, Object.Host.scene.name)) || FlungThrows.DropsFollowed(Object.Host.name) ||
-            FlungThrows.Has(Object.Host.name) || Object.Host.GetComponent<BlackThreadState>() != null ||
+            FlungThrows.Has(Object.Host.name) || FollowedCorpses.NeedsThrown(Object.Host.name) || ThreadAttack.ThrowsByChildren(Object.Host.GetComponent<BlackThreadState>() != null, Object.Host.name) ||
             _fsms.Host.Any(fsm => fsm.FsmStates.Any(state => state.Actions.Any(action => action is SpawnObjectFromGlobalPool)))) {
             _components[EntityComponentType.Thrown] =
                 ComponentFactory.InstantiateByType(EntityComponentType.Thrown, _netClient, Id, Object);
@@ -974,6 +975,28 @@ internal class Entity {
         return _hookedActions.TryGetValue(self, out hooked);
     }
 
+    /// <summary>(coop, 0.7.2) Whether a Gloom Beast let this Gloomfly out (EntitySpawnRules.LetsFlyOut).</summary>
+    internal bool LetOut { get; set; }
+
+    /// <summary>(coop, 0.7.2) The scene host's Gloom Beast is about to count its waiting flies (CountsFlies).</summary>
+    internal static event Action<Entity>? BeastCountsFlies;
+
+    internal static string ControlState(GameObject enemy) =>
+        FSMUtility.LocateMyFSM(enemy, "Control") is { } control && control != null ? control.ActiveStateName : "";
+
+    /// <summary>
+    /// (coop, 0.7.2) The fly this Hatch has just thrown up goes to the other games as a spawn. It is no respawner from here:
+    /// dead, it stays dead as a cocoon's does, and its Beast gets a new one (EntityManager.SettleBeastFlies).
+    /// </summary>
+    private static void LetFlyOut(SendEventByName word) {
+        var fly = word.Fsm.GetOwnerDefaultTarget(word.eventTarget.gameObject);
+        if (fly == null || ControlState(fly) != "Hatch Out") return;
+        FSMUtility.LocateMyFSM(fly, "Control").FsmVariables.FindFsmBool("Respawner").Value = false;
+        EntityFsmActions.CallEntitySpawnEvent(new EntitySpawnDetails {
+            Type = EntitySpawnType.FsmAction, Action = word, GameObject = fly
+        });
+    }
+
     private void OnActionEntered(FsmStateAction self) {
         if (!_hookedActions.TryGetValue(self, out var hookedEntityAction) && !Rehooked(self, out hookedEntityAction)) return;
         if (_isControlled) {
@@ -988,6 +1011,12 @@ internal class Entity {
             }
             return;
         }
+        // (coop, 0.7.2) a Gloom Beast's flies: one let out goes as a spawn, not as the copied word
+        if (self is SendEventByName word && EntitySpawnRules.LetsFlyOut(Type, self.State.Name, word.sendEvent.Value)) {
+            LetFlyOut(word);
+            return;
+        }
+        if (self is SetVelocity2d && EntitySpawnRules.CountsFlies(Type, self.State.Name)) BeastCountsFlies?.Invoke(this);
         if (self is ActivateGameObject activation &&
             _components.TryGetValue(EntityComponentType.DamageHero, out var component) &&
             component is DamageHeroComponent damage &&

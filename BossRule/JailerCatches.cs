@@ -29,6 +29,10 @@ internal static class JailerCatches {
     private const string Jailer = "Slab Fly Large Cage", CopyMark = "(Clone)";
 
     private static string? _room;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _room = null;
+
     private static float _nextLook;
     private static PlayMakerFSM? _original, _copy;
 

@@ -1,7 +1,7 @@
 <Project>
     <!--
     The game's 1.1 builds have no Silksong.GameLibs on NuGet yet, so SSMP and BossRule compile against the game's own
-    DLLs from your install, with their members made public (README.md, "For developers"). Pass their folder with
+    DLLs from your install, with their members made public (BUILD.md, or README.md's "For developers"). Pass their folder with
     -p:GameRefs=<folder>, or set it as the environment variable GameRefs.
     -->
     <PropertyGroup>
@@ -15,6 +15,6 @@
         <Reference Include="$(GameRefs)\*.dll" Private="false"/>
     </ItemGroup>
     <Target Name="GameRefsExist" BeforeTargets="ResolveAssemblyReferences" Condition="'$(UsesGameRefs)' == 'true' And !Exists('$(GameRefs)\Assembly-CSharp.dll')">
-        <Error Text="No game DLLs: pass their folder with -p:GameRefs=FOLDER (README.md, For developers)."/>
+        <Error Text="No game DLLs: pass their folder with -p:GameRefs=FOLDER (BUILD.md, or README.md's For developers)."/>
     </Target>
 </Project>

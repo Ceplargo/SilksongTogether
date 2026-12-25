@@ -49,10 +49,14 @@ public static class SteamManager {
     public static event Action<CSteamID, string>? LobbyCreatedEvent;
 
     /// <summary>
-    /// Event fired when a list of lobbies is received.
-    /// Parameters: Array of Lobby IDs
+    /// (coop) Event fired when Steam didn't make or let us into a lobby. Parameter: whether it was one to host.
     /// </summary>
-    public static event Action<CSteamID[]>? LobbyListReceivedEvent;
+    public static event Action<bool>? LobbyFailedEvent;
+
+    /// <summary>
+    /// (coop) The invite code of the lobby we host; null for one without a code.
+    /// </summary>
+    internal static string? HostedCode { get; set; }
 
     /// <summary>
     /// Event fired when a lobby is successfully joined.
@@ -100,7 +104,6 @@ public static class SteamManager {
     /// Reusable callback instances to avoid GC allocations.
     /// </summary>
     private static CallResult<LobbyCreated_t>? _lobbyCreatedCallback;
-    private static CallResult<LobbyMatchList_t>? _lobbyMatchListCallback;
     private static CallResult<LobbyEnter_t>? _lobbyEnterCallback;
 
     /// <summary>
@@ -143,7 +146,6 @@ public static class SteamManager {
 
             // Pre-allocate callback instances to reuse
             _lobbyCreatedCallback = CallResult<LobbyCreated_t>.Create(OnLobbyCreated);
-            _lobbyMatchListCallback = CallResult<LobbyMatchList_t>.Create(OnLobbyMatchList);
             _lobbyEnterCallback = CallResult<LobbyEnter_t>.Create(OnLobbyEnter);
 
             // Start a timer-based callback loop that runs independently of frame rate
@@ -189,25 +191,6 @@ public static class SteamManager {
     }
 
     /// <summary>
-    /// Requests a list of lobbies from Steam.
-    /// </summary>
-    public static void RequestLobbyList() {
-        if (!IsInitialized) return;
-
-        Logger.Info("Requesting Steam lobby list...");
-        
-        // Add filters to only show lobbies with matching game version
-        SteamMatchmaking.AddRequestLobbyListStringFilter(
-            LobbyKeyVersion, 
-            ModVersion, 
-            ELobbyComparison.k_ELobbyComparisonEqual
-        );
-        
-        var apiCall = SteamMatchmaking.RequestLobbyList();
-        _lobbyMatchListCallback?.Set(apiCall);
-    }
-
-    /// <summary>
     /// Joins a Steam lobby.
     /// </summary>
     /// <param name="lobbyId">The ID of the lobby to join.</param>
@@ -233,6 +216,7 @@ public static class SteamManager {
         var lobbyToLeave = CurrentLobbyId;
         CurrentLobbyId = NilLobbyId;
         IsHostingLobby = false;
+        HostedCode = null;
         _currentLobbyType = DefaultLobbyType;
 
         // Clear Rich Presence so friends no longer see "Join Game" option
@@ -377,6 +361,12 @@ public static class SteamManager {
     public static CSteamID GetLobbyOwner(CSteamID lobbyId) => SteamMatchmaking.GetLobbyOwner(lobbyId);
 
     /// <summary>
+    /// (coop) Whether this player is a Steam friend of ours.
+    /// </summary>
+    public static bool IsFriend(ulong steamId) =>
+        IsInitialized && SteamFriends.HasFriend(new CSteamID(steamId), EFriendFlags.k_EFriendFlagImmediate);
+
+    /// <summary>
     /// The Steam IDs of the current lobby's members, or null when not in a lobby.
     /// </summary>
     public static ulong[]? LobbyMembers() {
@@ -398,6 +388,7 @@ public static class SteamManager {
         if (ioFailure || callback.m_eResult != EResult.k_EResultOK) {
             Logger.Error($"Failed to create Steam lobby: {callback.m_eResult}");
             Volatile.Write(ref _pendingLobbyUsername, null);
+            LobbyFailedEvent?.Invoke(true);
             return;
         }
 
@@ -424,36 +415,18 @@ public static class SteamManager {
     }
 
     /// <summary>
-    /// Callback invoked when a list of lobbies is received.
-    /// </summary>
-    private static void OnLobbyMatchList(LobbyMatchList_t callback, bool ioFailure) {
-        if (ioFailure) {
-            Logger.Error("Failed to get lobby list: IO Failure");
-            return;
-        }
-
-        var count = (int) callback.m_nLobbiesMatching;
-        Logger.Info($"Received {count} lobbies");
-        
-        var lobbyIds = new CSteamID[count];
-        for (var i = 0; i < count; i++) {
-            lobbyIds[i] = SteamMatchmaking.GetLobbyByIndex(i);
-        }
-
-        LobbyListReceivedEvent?.Invoke(lobbyIds);
-    }
-
-    /// <summary>
     /// Callback invoked when a lobby is entered.
     /// </summary>
     private static void OnLobbyEnter(LobbyEnter_t callback, bool ioFailure) {
         if (ioFailure) {
             Logger.Error("Failed to join lobby: IO Failure");
+            LobbyFailedEvent?.Invoke(false);
             return;
         }
 
         if (callback.m_EChatRoomEnterResponse != (uint) EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess) {
             Logger.Error($"Failed to join lobby: {(EChatRoomEnterResponse) callback.m_EChatRoomEnterResponse}");
+            LobbyFailedEvent?.Invoke(false);
             return;
         }
 

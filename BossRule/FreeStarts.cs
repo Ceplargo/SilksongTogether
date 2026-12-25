@@ -35,6 +35,10 @@ internal static class FreeStarts {
     public static Action<string>? Send;
 
     private static string? _scene;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _scene = null;
+
     private static (string Scene, string Trap, string Fsm, string Freed, string Event)[] _traps = [];
     private static PlayMakerFSM?[] _fsms = [];
     private static string?[] _last = [];

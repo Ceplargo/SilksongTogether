@@ -13,14 +13,14 @@ namespace BossRule;
 /// everyone is down. Registers BossRule's SSMP client and server add-ons, which every player must have.
 /// </summary>
 [BepInPlugin("bossrule", "BossRule", BossRulePlugin.Version)]
-[BepInDependency("ssmp")]
+[BepInDependency(SSMP.SSMPPlugin.Id)]
 public class BossRulePlugin : BaseUnityPlugin {
     /// <summary>
     /// The co-op zip's version (make_release.py builds no other), sent as BossRule's add-on version at login: SSMP's
     /// server refuses a friend whose version differs, since synced values travel as positions in a list built into
     /// the mod.
     /// </summary>
-    internal const string Version = "0.7.1";
+    internal const string Version = "0.7.2";
 
     private BossRuleClientAddon? _client;
 
@@ -34,10 +34,14 @@ public class BossRulePlugin : BaseUnityPlugin {
         ClientAddon.RegisterAddon(_client);
         ServerAddon.RegisterAddon(new BossRuleServerAddon(cutscenes));
         Marks.Init(Config, Logger, folder);
+        FriendMarkers.Init(Config);
 
         var harmony = new Harmony("bossrule");
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
             prefix: new HarmonyMethod(typeof(StartGate), nameof(StartGate.ProcessEventPrefix)));
+        // (0.7.2) a boss room's gates wait, open, for this game's own hero (BossGates)
+        harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
+            prefix: new HarmonyMethod(typeof(BossGates), nameof(BossGates.ProcessEventPrefix)));
         // (0.7.1 hits) a boss scene's loader destroyed before its scene loaded no longer ends the next room load (DeadLoads)
         harmony.Patch(AccessTools.Method(typeof(SceneAdditiveLoadConditional), "Unload",
                 [typeof(UnityEngine.SceneManagement.Scene), typeof(System.Collections.Generic.List<UnityEngine.ResourceManagement
@@ -119,9 +123,23 @@ public class BossRulePlugin : BaseUnityPlugin {
         // (0.7 looks) a weaver heat lamp lit by a hero in one game lights in every game in its room (LampFollow)
         harmony.Patch(AccessTools.Method(typeof(WeaverHeatLamp), "OnAppearTriggerState"),
             prefix: new HarmonyMethod(typeof(LampFollow), nameof(LampFollow.ChangePrefix)));
+        // (0.7.2) the world's random rumbles and Coral_11's dust storms start together in every game in a room (RumbleFollow)
+        harmony.Patch(AccessTools.Method(typeof(WorldRumbleManager), "DoRumbles"),
+            postfix: new HarmonyMethod(typeof(RumbleFollow), nameof(RumbleFollow.LoopPostfix)));
+        harmony.Patch(AccessTools.Method(typeof(WorldRumbleManager), "DoNewRumble"),
+            prefix: new HarmonyMethod(typeof(RumbleFollow), nameof(RumbleFollow.DrawPrefix)),
+            postfix: new HarmonyMethod(typeof(RumbleFollow), nameof(RumbleFollow.DrawPostfix)));
+        // (0.7.2) Garmond after his spar or his help is startled in every game in the room (StartleFollow)
+        harmony.Patch(AccessTools.Method(typeof(NoiseResponder), "OnNoiseStarted"),
+            prefix: new HarmonyMethod(typeof(StartleFollow), nameof(StartleFollow.NoisePrefix)));
+        harmony.Patch(AccessTools.Method(typeof(NoiseResponder), "OnEnable"),
+            postfix: new HarmonyMethod(typeof(StartleFollow), nameof(StartleFollow.OutPostfix)));
         // (0.7.1) Lace's corpse's talk in one game brings her Silk Heart out in every game in its room (LaceHeart)
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.SendEventToRegister), "OnEnter"),
             prefix: new HarmonyMethod(typeof(LaceHeart), nameof(LaceHeart.AppearPrefix)));
+        // (0.7.2) the lift to Lace's tower waits for every player, then takes them all up (LaceLift)
+        harmony.Patch(AccessTools.Method(typeof(PlayMakerNPC), "SendEvent", [typeof(string)]),
+            prefix: new HarmonyMethod(typeof(LaceLift), nameof(LaceLift.PressPrefix)));
         // (0.7.1) a boss whose Silk Heart a player is taking is not loaded again for a player who comes in (HeartRooms)
         harmony.Patch(AccessTools.Method(typeof(SceneAdditiveLoadConditional), "TryTestLoad"),
             prefix: new HarmonyMethod(typeof(HeartRooms), nameof(HeartRooms.TestPrefix)));
@@ -203,6 +221,8 @@ public class BossRulePlugin : BaseUnityPlugin {
             postfix: new HarmonyMethod(typeof(DropShare), nameof(DropShare.SetItemPostfix)));
         harmony.Patch(AccessTools.Method(typeof(PersistentEnemyItemDrop), "DropItem"),
             postfix: new HarmonyMethod(typeof(DropShare), nameof(DropShare.DropItemPostfix)));
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.CollectableItemCollect), "DoAction"),
+            postfix: new HarmonyMethod(typeof(DropShare), nameof(DropShare.CollectPostfix)));
         harmony.Patch(AccessTools.Method(typeof(PlayAudioEventBase), nameof(PlayAudioEventBase.OnEnter)),
             postfix: new HarmonyMethod(typeof(TollFollow), nameof(TollFollow.AudioPostfix)));
         harmony.Patch(AccessTools.Method(typeof(FsmState), nameof(FsmState.OnEnter)),

@@ -10,7 +10,7 @@ public class CutsceneCatalogTests {
     [Fact]
     public void The_shipped_catalog_loads_every_cutscene_with_its_room_fsm_and_start() {
         var entries = CutsceneCatalog.Load(Shipped);
-        Assert.Equal(49, entries.Count);  // 28 cutscenes, the Bell Beast's heart's memory part and the Widow's (Memory_Needolin) (0.4 world Task 17; no Fourth Chorus heart: the game has no Memory_Silk_Heart_SongGolem); Act 2's 7 (0.5 world B Task 4); Under_20's Architect crest and Under_18's Clawline shrine (0.5 world B, UNDERSTORE); Act 2's two Silk Hearts and their memories (0.5 world B, 5d); Grand Mother Silk's ending (0.5.1 world B); the Flea Festival's opening, Abandoned_town's memento, the Ant Queen's and Coral_Tower_01's deep memories (0.6 world B); Lost Lace's ending (0.6 world B, 6b B)
+        Assert.Equal(51, entries.Count);  // the Shaman's two shrines (0.7.2); 28 cutscenes, the Bell Beast's heart's memory part and the Widow's (Memory_Needolin) (0.4 world Task 17; no Fourth Chorus heart: the game has no Memory_Silk_Heart_SongGolem); Act 2's 7 (0.5 world B Task 4); Under_20's Architect crest and Under_18's Clawline shrine (0.5 world B, UNDERSTORE); Act 2's two Silk Hearts and their memories (0.5 world B, 5d); Grand Mother Silk's ending (0.5.1 world B); the Flea Festival's opening, Abandoned_town's memento, the Ant Queen's and Coral_Tower_01's deep memories (0.6 world B); Lost Lace's ending (0.6 world B, 6b B)
         Assert.Equal(entries.Count, entries.Select(e => e.Name).Distinct().Count());
         Assert.All(entries, e => Assert.True(e.Scenes.Count > 0 && e.Object != "" && e.Fsm != "" && e.Start.Count > 0, e.Name));
     }
@@ -49,11 +49,11 @@ public class CutsceneCatalogTests {
     [Fact]
     public void The_followed_cutscenes_name_the_state_by_which_a_held_hero_is_given_back() {
         var entries = CutsceneCatalog.Load(Shipped);
-        Assert.Equal(new[] { "churchkeeper_intro", "greymoor_crash", "mr_mushroom", "widow_intro", "widow_win", "widow_win/memory", "silk_heart_bellbeast",
+        Assert.Equal(new[] { "churchkeeper_intro", "greymoor_crash", "judge_gate", "mr_mushroom", "widow_intro", "widow_win", "widow_win/memory", "silk_heart_bellbeast",
                 "silk_heart_bellbeast/memory", "shrine_silkspear",
                 "shrine_swift_step", "shrine_silk_charge", "shrine_thread_storm", "shrine_cling_grip", "crest_beast",
-                "crest_wanderer", "crest_reaper", "crest_toolmaster", "shrine_harpoon_dash", "drifters_cloak", "charge_slash", "needolin_deep_antqueen", "needolin_deep_coraltower", "needolin_deep_shellwood", "bellway_ride",
-                "caravan_ride", "first_sinner_intro", "silk_intro", "silk_heart_lacetower", "silk_heart_lacetower/memory", "silk_heart_wardboss", "silk_heart_wardboss/memory", "silk_ending", "flea_festival_intro",
+                "crest_wanderer", "crest_reaper", "crest_toolmaster", "crest_shaman_tut04", "crest_shaman_tut05", "shrine_harpoon_dash", "drifters_cloak", "charge_slash", "needolin_deep_antqueen", "needolin_deep_coraltower", "needolin_deep_shellwood", "bellway_ride",
+                "caravan_ride", "citadel_arrival", "first_sinner_intro", "double_jump", "silk_intro", "silk_heart_lacetower", "silk_heart_lacetower/memory", "silk_heart_wardboss", "silk_heart_wardboss/memory", "silk_ending", "flea_festival_intro",
                 "abandoned_town_memento", "lace_ending" },
             entries.Where(e => e.Follow).Select(e => e.Name));
         // (0.4 world Task 17) the Bell Beast's heart and its memory: each game's own Silk Heart Memory Return gives
@@ -63,9 +63,9 @@ public class CutsceneCatalogTests {
         // as Shellwood_11b's was
         // (0.7 sounds A, E1) Mr Mushroom's flight away (Cradle_Destroyed_Challenge_01): followed, each game keeping its
         // own hero; his last state gives no hero back
-        Assert.Equal(new[] { "End", null, null, "End", null, null, null, null, "Set Finished", "Set Finished", "Set Finished", "Set Finished",
-                "Set Finished", "End 2", "End 2", "End 2", "End 2", "Set Finished", "Talk End 3", "Down To Idle", null, null, null, null, null, null,
-                "Silk Enter", null, null, null, null, null, "Start Festival", null, null },
+        Assert.Equal(new[] { "End", null, null, null, "End", null, null, null, null, "Set Finished", "Set Finished", "Set Finished", "Set Finished",
+                "Set Finished", "End 2", "End 2", "End 2", "End 2", "End 2", "End 2", "Set Finished", "Talk End 3", "Down To Idle", null, null, null, null, null, null, null,
+                "Return Control", "Silk Enter", null, null, null, null, null, "Start Festival", null, null },
             entries.Where(e => e.Follow).Select(e => e.Release));
         // (0.5.1 world B) her ending is the one cutscene a player's choice starts: the first game to choose decides
         // (0.6 world B, 6b B) and Lost Lace's: the first game to interact with her decides
@@ -84,6 +84,35 @@ public class CutsceneCatalogTests {
         Assert.False(CutsceneEnter.Due(widow.Enter, "To Memory Scene", fsmOn: true));  // a game that runs her plays it itself
         Assert.False(CutsceneEnter.Due(widow.Enter, "Get Needolin", fsmOn: false));
         Assert.False(CutsceneEnter.Due(null, "To Memory Scene", fsmOn: false));
+    }
+
+    // (0.7.2) A video both see: a following game takes only its start from the leader's. Each player's own video then runs
+    // to its own end or its own skip: the leader's Cinematic Ended or Next Scene would leave the room under a video that
+    // still plays (its end alone puts the camera and the input back)
+    [Fact]
+    public void A_video_is_followed_from_its_start_only() {
+        var entries = CutsceneCatalog.Load(Shipped);
+        Assert.Equal(new[] { "Gate Cinematic", "Cinematic Started", "Cinematic Ended", "Next Scene" },
+            entries.Single(e => e.Name == "judge_gate").Skip);
+        Assert.Equal(new[] { "Gate Cinematic", "Cinematic Ended", "Next Scene" },
+            entries.Single(e => e.Name == "citadel_arrival").Skip);
+    }
+
+    // (0.7.2) The Citadel's arrival plays inside a door's room change, and its FSM alone goes nowhere: a following game's
+    // player leaves by the same door, so Act 2's opening (song_20_entry) plays for them on the other side as well
+    [Fact]
+    public void The_citadels_arrival_takes_the_other_player_through_its_door() {
+        Assert.Equal(new[] { "citadel_arrival" }, CutsceneCatalog.Load(Shipped).Where(e => e.ByDoor).Select(e => e.Name));
+    }
+
+    // (0.7.2) The double jump: the bird lands by the tuning fork and the scene moves its hero sideways alone, so a player
+    // elsewhere in the room is brought there; the talk at the fork starts it too, past the Needolin's own start
+    [Fact]
+    public void The_double_jump_brings_the_other_player_to_the_fork_by_either_start() {
+        var entries = CutsceneCatalog.Load(Shipped);
+        Assert.Equal(new[] { "double_jump" }, entries.Where(e => e.Gather != null).Select(e => e.Name));
+        Assert.Equal(new[] { "silk_intro" }, entries.Where(e => e.FightStarts).Select(e => e.Name));
+        Assert.Equal(new[] { "Needolin Lock", "Fade Atmos" }, entries.Single(e => e.Name == "double_jump").Start);
     }
 
     // (0.3.21) A ride is its rider's: the other game shows what the room shows (the Bell Beast coming; the caravan
@@ -118,7 +147,7 @@ public class CutsceneCatalogTests {
         Assert.Equal(act2, entries.Select(e => e.Name).Where(act2.Contains));
         // (0.7.1 World, S34) Lace's heart and the Ward boss's are followed since LaceHeart brings them out in every
         // game in the room
-        Assert.All(entries.Where(e => act2.Contains(e.Name) && e.Name is not ("silk_intro" or "silk_heart_lacetower" or "silk_heart_wardboss")),
+        Assert.All(entries.Where(e => act2.Contains(e.Name) && e.Name is not ("citadel_arrival" or "double_jump" or "silk_intro" or "silk_heart_lacetower" or "silk_heart_wardboss")),
             e => Assert.False(e.Follow, e.Name));
         Assert.True(entries.Single(e => e.Name == "silk_heart_lacetower").OneReward);
         Assert.True(entries.Single(e => e.Name == "silk_heart_wardboss").OneReward);

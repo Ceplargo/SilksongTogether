@@ -41,6 +41,10 @@ internal static class GroundBells {
 
     private static List<(PlayMakerFSM Fsm, string Path)> _holders = [];
     private static string? _room;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _room = null;
+
     private static float _nextLook;
 
     /// <summary>Once per frame in her room: the scene host's game tells the others each of its holders that rose.</summary>
@@ -57,7 +61,7 @@ internal static class GroundBells {
         // the room's objects load a moment after its name changes
         if (scene == Scene && _holders.Count == 0 && Time.unscaledTime >= _nextLook) {
             _nextLook = Time.unscaledTime + 0.5f;
-            _holders = Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+            _holders = RoomScan.All<PlayMakerFSM>(true)
                 .Where(f => f.FsmName == "FSM" && f.transform.parent is { name: "Ground Bells" })
                 .Select(f => (f, PathOf(f.transform))).ToList();
         }

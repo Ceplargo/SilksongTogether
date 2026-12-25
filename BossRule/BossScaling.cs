@@ -25,4 +25,25 @@ internal static class BossScaling {
         Math.Max(1, (int) Math.Round(baseHp * multiplier, MidpointRounding.AwayFromZero));
 
     public static float ScaleThreshold(float value, float multiplier) => value * multiplier;
+
+    /// <summary>
+    /// (0.7.2) What the game multiplied a void-taken body's health by as it loaded (an Act 3 save's
+    /// <c>BlackThreadState.SetupThreaded</c>): 2, or the body's own number (Garmond's 1); 1 for a body not void-taken.
+    /// </summary>
+    public static float ThreadedMultiplier(bool threaded, bool useCustom, float custom) =>
+        !threaded ? 1f : useCustom ? custom : 2f;
+
+    /// <summary>
+    /// A body's health for the fight: its base times the game's own void-taken multiplier (floored, as the game does),
+    /// times the players'.
+    /// </summary>
+    public static int BodyHp(int baseHp, float multiplier, float threaded) =>
+        ScaleHp((int) Math.Floor(baseHp * threaded), multiplier);
+
+    /// <summary>
+    /// A switch point for the fight: its base value times the players' multiplier, and the game's own void-taken one
+    /// where the boss's FSM reads it from the health the game has multiplied (bosses.json's "threaded").
+    /// </summary>
+    public static float ScaleThreshold(float value, float multiplier, float threaded, bool followsThreaded) =>
+        ScaleThreshold(value, followsThreaded ? multiplier * threaded : multiplier);
 }

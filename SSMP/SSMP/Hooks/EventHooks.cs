@@ -668,9 +668,14 @@ public static class EventHooks {
         HeroController.DeathTypes deathType
     ) {
         // (coop, 0.7 update) the game's 1.1 build passes a death type (Normal, Frost, Salt) where it passed frostDeath
-        HeroControllerDie?.Invoke(nonLethal, deathType == HeroController.DeathTypes.Frost);
+        var death = orig(self, nonLethal, deathType);
+        // (coop, 0.7.2) an add-on may hold a death back (a downed player waits for a friend) and hands back a routine of
+        // its own: nobody died. The game's own runs from its first step on, after this
+        if (death.GetType().DeclaringType == typeof(HeroController)) {
+            HeroControllerDie?.Invoke(nonLethal, deathType == HeroController.DeathTypes.Frost);
+        }
 
-        return orig(self, nonLethal, deathType);
+        return death;
     }
 
     private static void OnUseLavaBell(Action<HeroController> orig, HeroController self) {
@@ -785,6 +790,7 @@ public static class EventHooks {
         float volume, Action onRecycled
     ) {
         var played = orig(table, prefab, position, forcePlay, volume, onRecycled);
+        if (played != null && HeroController.SilentInstance is { } own && table == own.woundAudioTable) _woundPlayed = true;
         if (_hitDepth > 0 && played != null && table != null && HeroController.SilentInstance is { } hero) {
             if (table == hero.woundAudioTable) _hitKinds |= Game.Client.HitBurst.Kinds.Wound;
             else if (table == hero.woundHeavyAudioTable) _hitKinds |= Game.Client.HitBurst.Kinds.WoundHeavy;
@@ -794,6 +800,9 @@ public static class EventHooks {
 
         return played;
     }
+
+    /// <summary>Whether the hero's wound sound played since the last PlayRandomAudioClipTable began.</summary>
+    private static bool _woundPlayed;
 
     private static void OnItemGetReaction(
         Action<CollectableItemHeroReaction, UnityEngine.Vector2?, bool> orig, CollectableItemHeroReaction self, UnityEngine.Vector2? effectOffset,
@@ -808,7 +817,16 @@ public static class EventHooks {
         Action<HutongGames.PlayMaker.Actions.PlayRandomAudioClipTable> orig,
         HutongGames.PlayMaker.Actions.PlayRandomAudioClipTable self
     ) {
+        _woundPlayed = false;
         orig(self);
+        // (coop, 0.7.2, NOTES 3186) the hero's cry of a hit no TakeDamage plays: a multi-hit's, by the hero's own state
+        // machine, or a grab's (the Swamp Barnacle's first bite), by one an enemy's runs inside its own (RunFSM), whose
+        // actions no entity sends. An enemy's own action is not one: it is sent as the enemy's (EntityFsmActions).
+        if (_woundPlayed && _hitDepth == 0 && self.Fsm is { } fsm && Game.Client.HitBurst.Sends() &&
+            (fsm.IsSubFsm || fsm.GameObject == HeroController.SilentInstance.gameObject)) {
+            HeroHitBurst?.Invoke(Game.Client.HitBurst.Info(Game.Client.HitBurst.Kinds.Wound)!);
+        }
+
         if (HeartGetUpPlayed == null || self.Fsm == null || self.State == null) return;
         if (!Game.Client.HeartGetUp.Sends(self.Fsm.GameObject != null ? self.Fsm.GameObject.name : null, self.Fsm.Name)) {
             return;

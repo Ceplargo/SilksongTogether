@@ -25,6 +25,14 @@ public class ThreadAttackTests {
         Assert.Equal(want, ThreadAttack.Facing(hostX, copyX));
     }
 
+    [Theory]
+    [InlineData(true, "Pilgrim 01", true)]
+    [InlineData(false, "Abyss Mass", true)] // the Summoned Saviour's room has him in it, and one from the pool
+    [InlineData(false, "Abyss Mass(Clone)", true)]
+    [InlineData(false, "Pilgrim 01", false)]
+    public void The_Summoned_Saviour_throws_by_attack_children_too(bool blackThread, string enemy, bool want) =>
+        Assert.Equal(want, ThreadAttack.ThrowsByChildren(blackThread, enemy));
+
     [Fact]
     public void A_copy_not_yet_shown_turns_visibly_threaded_as_the_game_does_or_at_once_when_late() {
         // (Task 9) the scene host's enemy turned visibly threaded: the copy's own wait never ends (NOTES 1095)

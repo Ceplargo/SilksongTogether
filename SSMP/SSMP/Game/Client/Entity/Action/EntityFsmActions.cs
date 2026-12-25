@@ -840,6 +840,9 @@ internal static partial class EntityFsmActions {
         /// <summary>(coop, 0.5.1) The object an activation's reset switches back (LaterSwitches).</summary>
         public GameObject? Target { get; init; }
 
+        /// <summary>(coop, 0.7.2) The action of a repeating shake, which ends its own earlier one (RepeatedShakes).</summary>
+        public FsmStateAction? Repeating { get; init; }
+
         /// <summary>
         /// Register this action by adding it to the list.
         /// </summary>
@@ -847,6 +850,11 @@ internal static partial class EntityFsmActions {
             // (coop) an entry whose FSM's object is gone (its room unloaded in the state) never sees a state change: drop
             // it, or every late copy's in-state effect (LateEffects) stays behind (static_growth: 10 to 20 over 10 hops)
             ActionsInState.RemoveAll(a => a.Fsm.GameObject == null);
+            foreach (var earlier in ActionsInState.Where(a => RepeatedShakes.Replaces(Repeating, a.Repeating)).ToList()) {
+                earlier.ExitState();
+                ActionsInState.Remove(earlier);
+            }
+
             // (coop) its state left already in this update (applied before the actions): it ends as it starts
             var runsOut = StaleStates.RunsOut(DelayedSpawns);
             if (LastStates.TryGetValue(Fsm, out var last) && last.Item2 == Time.frameCount &&

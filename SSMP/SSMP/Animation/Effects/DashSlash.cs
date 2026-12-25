@@ -114,8 +114,8 @@ internal class DashSlash : SlashBase {
 
             FixRemoteAttack(slashObj);
 
-            // TODO: Nail imbuement (see OnPlaySlash in NailAttackBase.cs)
-            
+            NeedleElement.DrawSlash(slashObj, playerAttacks, slashEffects);
+
             // Activate game object in ActivateGameObject action in "Witch?" state
 
             slashParent.DestroyAfterTime(0.2f);

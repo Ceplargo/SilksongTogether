@@ -18,6 +18,13 @@ public class ArenaPiecesRuleTests {
     public void The_pieces_an_arenas_start_breaks_go_in_each_game_as_its_arena_starts(string room, string paths) =>
         Assert.Equal(paths, string.Join(",", ArenaPiecesRule.AtStart(room).Select(p => p.Path)));
 
+    [Fact]
+    public void Only_the_cellars_start_script_runs_in_the_other_games_too() {
+        Assert.Equal(new ArenaPiecesRule.Script("BattleStart Inspect Region", "Control", "Idle", "Wave 1 Start"),
+            ArenaPiecesRule.StartScript("Ant_08"));
+        Assert.Null(ArenaPiecesRule.StartScript("Under_10"));
+    }
+
     [Theory]
     [InlineData(true, "State 1", false)]
     [InlineData(true, "", false)] // the room is still loading

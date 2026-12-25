@@ -25,6 +25,10 @@ internal static class LilyTrapFollow {
     public static Func<bool>? SceneHost;
 
     private static string? _scene;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _scene = null;
+
     private static List<PlayMakerFSM> _pads = new();
     private static HashSet<string>? _wanted;  // the scene host's biting pads, kept until each pad here agrees
     private static float _next;

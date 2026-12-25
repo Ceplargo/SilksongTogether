@@ -86,6 +86,17 @@ internal static class ArenaWave {
     /// <summary>Whether this game has just taken over the room's arenas: it followed them, and it runs the room now.</summary>
     public static bool TakesOver(bool followed, bool sceneHostNow) => followed && sceneHostNow;
 
+    /// <summary>
+    /// (0.7.2) Whether an arena this game takes over counts its enemies again at once. waveStarted: when its latest wave
+    /// started here, null while that wave is in its start delay; lastFrame: the time of the frame before this one. The
+    /// game's own StartWave counts OwnCountS after the wave's start: before that a count here would come twice, and end
+    /// the wave twice, which starts the next one twice.
+    /// </summary>
+    public static bool CountsNow(float? waveStarted, float lastFrame) => lastFrame - waveStarted >= OwnCountS;
+
+    /// <summary>How long after a wave's start BattleScene.StartWave counts its enemies (seconds).</summary>
+    private const float OwnCountS = 1f;
+
     /// <summary>The event a wave sends its children's FSMs as it starts (BattleWave.WaveStarted).</summary>
     public const string BattleStart = "BATTLE START";
 

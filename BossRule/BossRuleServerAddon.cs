@@ -42,7 +42,12 @@ internal class BossRuleServerAddon : ServerAddon {
                 _sender.SendSingleData(BossPacketId.BossReady, new BossReady { Scene = packet.Scene, Player = id }, others);
             }
         });
-        receiver.RegisterPacketHandler<Downed>(BossPacketId.Downed, (id, packet) => Tell(packet.Scene, _fights.Downed(packet.Scene, id)));
+        receiver.RegisterPacketHandler<Downed>(BossPacketId.Downed, (id, packet) =>
+            Tell(packet.Scene, _fights.Downed(packet.Scene, id, packet.Waits, Players())));
+        receiver.RegisterPacketHandler<Revive>(BossPacketId.Revive, (id, packet) =>
+            Tell(packet.Scene, _fights.Revive(packet.Scene, packet.Player, id, Players())));
+        receiver.RegisterPacketHandler<Revive>(BossPacketId.GaveUp, (id, packet) =>
+            Tell(packet.Scene, _fights.GaveUp(id, Players())));
         receiver.RegisterPacketHandler<BossDefeated>(BossPacketId.BossDefeated,
             (_, packet) => Tell(packet.Scene, _fights.BossDefeated(packet.Scene)));
         receiver.RegisterPacketHandler<ArenaFollow>(BossPacketId.ArenaFollow, (id, packet) => {
@@ -126,7 +131,15 @@ internal class BossRuleServerAddon : ServerAddon {
         // so entering another room counts too
         serverApi.ServerManager.PlayerLeaveSceneEvent += player => Left(player.Id);
         serverApi.ServerManager.PlayerEnterSceneEvent += player => Left(player.Id, player.CurrentScene);
-        serverApi.ServerManager.PlayerDisconnectEvent += player => Left(player.Id);
+        serverApi.ServerManager.PlayerDisconnectEvent += player => {
+            Left(player.Id);
+            Tell("", _fights.Gone(player.Id, Players()));
+        };
+        // (0.7.2) one who comes in learns who lies there
+        serverApi.ServerManager.PlayerEnterSceneEvent += player => {
+            var down = _fights.DownIn(player.CurrentScene).Where(id => id != player.Id).ToArray();
+            if (down.Length > 0) Send(player.CurrentScene, new FightOutcome(OutcomeKind.Down, down), player.Id);
+        };
         // (0.7 sounds B, NOTES 2154) the first game to join a server is the host's own, whose save it is: it gives back a
         // Silk Heart a 0.6 save lost (HeartRepair), once per server, through the normal save sync
         var repairSent = false;
@@ -140,6 +153,8 @@ internal class BossRuleServerAddon : ServerAddon {
             repairSent = false;
             _hearts.Clear();
             _grants.Clear();
+            _fights.Clear();
+            _drops.Clear();
         };
         // (0.7.1 World, NOTES 2808) the rooms whose heart is being taken, to every game as they change and to one that
         // joins, which asks: told as it connects, its game has no addon ids yet and drops the word (p_ward_join)
@@ -147,6 +162,20 @@ internal class BossRuleServerAddon : ServerAddon {
         serverApi.ServerManager.PlayerDisconnectEvent += player => TellHearts(_hearts.Gone(player.Id), player.Id);
         receiver.RegisterPacketHandler<RewardRun>(BossPacketId.HeartsOn, (id, _) =>
             _sender!.SendSingleData(BossPacketId.HeartsOn, new RewardRun { Name = _hearts.Word }, id));
+        // (0.7.2) which room each player is in, for the marker toward a friend in another (FriendMarkers): to the others as
+        // it changes, and all of them to one that joins, which asks
+        serverApi.ServerManager.PlayerEnterSceneEvent += player => TellRoom(player,
+            serverApi.ServerManager.Players.Where(p => p.Id != player.Id).Select(p => p.Id).ToArray());
+        receiver.RegisterPacketHandler<Revive>(BossPacketId.Rooms, (id, _) => {
+            foreach (var p in serverApi.ServerManager.Players) {
+                if (p.Id != id && p.CurrentScene.Length > 0) TellRoom(p, id);
+            }
+        });
+        void TellRoom(IServerPlayer player, params ushort[] to) {
+            if (to.Length > 0) {
+                _sender!.SendCollectionData(BossPacketId.Rooms, new Revive { Player = player.Id, Scene = player.CurrentScene }, to);
+            }
+        }
         // (0.7 sounds B, NOTES 2154) a grantee gone before it gave: the grant to the next that asked in its run
         serverApi.ServerManager.PlayerDisconnectEvent += player => {
             foreach (var (to, name) in _grants.Gone(player.Id)) {
@@ -183,19 +212,22 @@ internal class BossRuleServerAddon : ServerAddon {
     }
 
     /// <summary>
-    /// Send an outcome to the players it names and to everyone in its room (they hide or show the watchers).
+    /// Send an outcome to the players it names and to everyone in its room (they know who lies there).
     /// </summary>
     private void Tell(string scene, FightOutcome? outcome) {
         if (outcome == null) return;
 
         var connected = _api!.ServerManager.Players.Select(p => p.Id).ToHashSet();
-        var to = InRoom(scene).Union(outcome.Players).Where(connected.Contains).ToArray();
-        if (to.Length == 0) return;
-
-        _sender!.SendSingleData(BossPacketId.Outcome, new Outcome {
-            Scene = scene, Kind = (byte) outcome.Kind, Players = outcome.Players.ToArray()
-        }, to);
+        foreach (var id in InRoom(scene).Union(outcome.Players).Where(connected.Contains).ToArray()) Send(scene, outcome, id);
     }
+
+    private void Send(string scene, FightOutcome outcome, ushort to) =>
+        _sender!.SendCollectionData(BossPacketId.Outcome, new Outcome {
+            Scene = scene, Kind = (byte) outcome.Kind, Players = outcome.Players.ToArray(), Self = to
+        }, to);
+
+    private PlayerAt[] Players() =>
+        _api!.ServerManager.Players.Select(p => new PlayerAt(p.Id, p.CurrentScene)).ToArray();
 
     private void TellHearts(bool changed, ushort? gone = null) {
         if (!changed) return;

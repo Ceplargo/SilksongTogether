@@ -339,7 +339,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
 
     /// <summary>
     /// Creates an update packet with current data and sends it through the transport.
-    /// For UDP/HolePunch: handles sequence numbers, ACK fields, and congestion management.
+    /// For UDP: handles sequence numbers, ACK fields, and congestion management.
     /// For Steam: bypasses reliability features and sends packet directly.
     /// Automatically fragments packets that exceed MTU size.
     /// </summary>
@@ -413,7 +413,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// <summary>
     /// Populates the ACK field with acknowledgment bits for recently received packets.
     /// Each bit indicates whether a packet with that sequence number was received.
-    /// Only used for UDP/HolePunch transports.
+    /// Only used for UDP transports.
     /// Uses linear search (Contains) which is efficient for small size (N=64).
     /// </summary>
     private void PopulateAckField() {

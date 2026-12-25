@@ -32,6 +32,15 @@ internal static class ThreadAttack {
     /// </summary>
     public const byte SpawnMarker = 253;
 
+    /// <summary>
+    /// (0.7.2) Whether an enemy throws by attack children of its own, whose spawns follow the scene host's: a Black Thread
+    /// enemy, and the Summoned Saviour (Abyss Mass), who has the same attack children without a BlackThreadState. Each
+    /// game threw his bullets at its own random angle (7.5 degrees either way) and his globs to its own random side, so a
+    /// bullet that burst on a player in one game flew on in the other.
+    /// </summary>
+    public static bool ThrowsByChildren(bool blackThread, string enemy) =>
+        blackThread || enemy is "Abyss Mass" or "Abyss Mass(Clone)";
+
     /// <summary>Whether a followed spawn's spawner byte is a Black Thread attack child's.</summary>
     public static bool IsThreadSpawn(byte spawnerFsm) => spawnerFsm == SpawnMarker;
 

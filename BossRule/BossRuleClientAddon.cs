@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using SSMP.Api.Client;
+using SSMP.Api.Client.Networking;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -22,6 +23,7 @@ internal class BossRuleClientAddon : ClientAddon {
     private RoomEnd? _roomEnd;
     private bool _wantArm;
     private bool _connected;
+    private INetClient? _net;
     private float _nextArmTry;
     private float _nextReadyLook;
     private string? _readySent;
@@ -41,15 +43,20 @@ internal class BossRuleClientAddon : ClientAddon {
     public override uint ApiVersion => 1;
 
     public override void Initialize(IClientApi clientApi) {
-        var sender = clientApi.NetClient.GetNetworkSender<BossPacketId>(this);
+        _net = clientApi.NetClient;
+        var sender = new SessionSender(_net.GetNetworkSender<BossPacketId>(this), Offline);
         var receiver = clientApi.NetClient.GetNetworkReceiver<BossPacketId>(this, BossPacket.Create);
         receiver.RegisterPacketHandler<WaitStatus>(BossPacketId.WaitStatus, packet => {
             if (packet.Message != "") clientApi.UiManager.ChatBox.AddMessage(packet.Message);
         });
 
         _spectate = new Spectate(clientApi.ClientManager, _bosses,
-            scene => sender.SendSingleData(BossPacketId.Downed, new Downed { Scene = scene }),
-            scene => sender.SendSingleData(BossPacketId.BossDefeated, new BossDefeated { Scene = scene }));
+            (scene, waits) => sender.SendSingleData(BossPacketId.Downed, new Downed { Scene = scene, Waits = waits }),
+            scene => sender.SendSingleData(BossPacketId.BossDefeated, new BossDefeated { Scene = scene }),
+            scene => sender.SendSingleData(BossPacketId.GaveUp, new Revive { Scene = scene }),
+            (scene, player) => sender.SendSingleData(BossPacketId.Revive, new Revive { Scene = scene, Player = player }));
+        clientApi.ClientManager.PlayerLeaveSceneEvent += player => _spectate.OnLeft(player.Id);  // (0.7.2)
+        clientApi.ClientManager.PlayerDisconnectEvent += KnownPlayer.Only<IClientPlayer>(player => _spectate.OnLeft(player.Id));
         receiver.RegisterPacketHandler<FightStarted>(BossPacketId.FightStarted, packet => {
             _spectate.OnFightStarted(packet);
             _gate?.FollowStart(packet.Scene, packet.Flag);
@@ -62,7 +69,7 @@ internal class BossRuleClientAddon : ClientAddon {
         // leaves it, or the game, has to say so again
         clientApi.ClientManager.PlayerEnterSceneEvent += _ => _readySent = null;
         clientApi.ClientManager.PlayerLeaveSceneEvent += player => StartGate.Loaded.Forget(player.Id);
-        clientApi.ClientManager.PlayerDisconnectEvent += player => StartGate.Loaded.Forget(player.Id);
+        clientApi.ClientManager.PlayerDisconnectEvent += KnownPlayer.Only<IClientPlayer>(player => StartGate.Loaded.Forget(player.Id));
         _sendReady = scene => sender.SendSingleData(BossPacketId.BossReady, new BossReady { Scene = scene });
         receiver.RegisterPacketHandler<Outcome>(BossPacketId.Outcome, packet => {
             _spectate.OnOutcome(packet);
@@ -72,6 +79,7 @@ internal class BossRuleClientAddon : ClientAddon {
         // print only (a gate's friend's ground bell up 0.69 s after the host's): each arena follow message with its
         // time in both games, so a late one, or one a second in the same send replaced (single data), shows
         void SendFollow(string scene, string flag, string state) {
+            if (Offline()) return;
             Debug.Log($"[BossRule] ArenaFollow sent: {state} ({scene})");
             var follow = new ArenaFollow { Scene = scene, Flag = flag, State = state };
             sender.SendCollectionData(BossPacketId.ArenaFollow, follow);
@@ -105,6 +113,8 @@ internal class BossRuleClientAddon : ClientAddon {
         };
         receiver.RegisterPacketHandler<RewardRun>(BossPacketId.RewardGrant, grant => CutsceneFollower.Granted(grant.Name));
         receiver.RegisterPacketHandler<RewardRun>(BossPacketId.RepairHearts, _ => CutsceneFollower.RepairDue = true);
+        FriendMarkers.Make(clientApi, () => _connected);  // (0.7.2)
+        receiver.RegisterPacketHandler<Revive>(BossPacketId.Rooms, room => FriendMarkers.Told(room.Player, room.Scene));
         receiver.RegisterPacketHandler<RewardRun>(BossPacketId.HeartsOn, on => HeartRooms.Told(on.Name));  // (0.7.1)
         GroundBells.Send = DoorBells.Send;
         GroundBells.NotSceneHost = () => _connected && !clientApi.ClientManager.IsSceneHost;
@@ -127,16 +137,22 @@ internal class BossRuleClientAddon : ClientAddon {
         LiftPictures.Send = (scene, state) => {
             if (_connected) sender.SendCollectionData(BossPacketId.ArenaFollow, new ArenaFollow { Scene = scene, Flag = "", State = state });
         };
+        FleaPictures.Send = LiftPictures.Send;  // (0.7.2) a Flea Festival game's sprites, to the room's other players
         LampFollow.Send = TrapFollow.Send;  // (0.7 looks) a hero in or out of a weaver heat lamp, to the room's other players
+        RumbleFollow.Send = TrapFollow.Send;  // (0.7.2) a world rumble or dust storm this game drew, to the room's other players
+        RumbleFollow.NotSceneHost = GroundBells.NotSceneHost;
+        StartleFollow.Send = TrapFollow.Send;  // (0.7.2) a noise that startled Garmond, to the room's other players
         LaceHeart.Send = TrapFollow.Send;  // (0.7.1) Lace's Silk Heart out, to the room's other players
         SmashFollow.Send = TrapFollow.Send;  // (0.7 looks) the scene host's breaks of a breakable tile
         SmashFollow.NotSceneHost = GroundBells.NotSceneHost;
         BrokenProps.Send = TrapFollow.Send;  // (0.7.1 world) the props broken before a player came in
+        BreakDraws.Send = TrapFollow.Send;  // (0.7.2) the number a barrel's lava rock draws by on this visit
         RockBreaks.Send = TrapFollow.Send;  // (0.7.1 world) the props the scene host's flung rock broke
         RockBreaks.SceneHost = () => _connected && clientApi.ClientManager.IsSceneHost;
         RockBreaks.NotSceneHost = GroundBells.NotSceneHost;
         BrokenProps.Username = () => clientApi.ClientManager.Username;
         BrokenProps.Company = () => clientApi.ClientManager.Players.Any(p => p.IsInLocalScene);
+        BreakDraws.Company = () => _connected && BrokenProps.Company();
         TrapdoorFollow.Send = TrapFollow.Send;  // (0.7 sounds A) a dock pipe trapdoor opened, to the room's other players
         PlateFollow.Send = TrapFollow.Send;  // (0.4) a pressure plate pressed (Dock_15's steam door), to the room's other players
         MiteTrapFollow.Send = TrapFollow.Send;  // (0.7 hits) this game's hero in a waiting Mite Trap, to the room's other players
@@ -154,7 +170,7 @@ internal class BossRuleClientAddon : ClientAddon {
         CopyTalk.Send = TrapFollow.Send; CopyTalk.SceneHost = ClockFollow.SceneHost;  // (0.7.1) talks with a copy
         CopyTalk.Username = () => clientApi.ClientManager.Username;
         clientApi.ClientManager.PlayerLeaveSceneEvent += player => CopyTalk.Left(player.Username);
-        clientApi.ClientManager.PlayerDisconnectEvent += player => CopyTalk.Left(player.Username);
+        clientApi.ClientManager.PlayerDisconnectEvent += KnownPlayer.Only<IClientPlayer>(player => CopyTalk.Left(player.Username));
         // the players, copied when their count changes and once a second (optimization, fix C: a foreach over the
         // interface allocated each frame, test PC job 32b)
         var players = new List<IClientPlayer>();
@@ -176,7 +192,7 @@ internal class BossRuleClientAddon : ClientAddon {
         TauntHeard.Send = (scene, state) => { if (_connected) SendFollow(scene, "", state); };
         TauntHeard.SceneHost = () => _connected && clientApi.ClientManager.IsSceneHost;
         HeroHides.Send = (scene, state) => SendFollow(scene, "", state);  // (0.4) this game's hero hidden or shown, to the room
-        HeroHides.Username = () => clientApi.ClientManager.Username;
+        HeroHides.Username = () => Offline() ? null : clientApi.ClientManager.Username;
         HeroHides.PlayerObject = MultiHits.PlayerObject;
         clientApi.ClientManager.PlayerEnterSceneEvent += player => {
             HeroHides.Entered(player.Username);  // (0.5.1) its copy comes in drawn
@@ -187,14 +203,14 @@ internal class BossRuleClientAddon : ClientAddon {
             StateEcho.Joined();  // (0.7.1) the Flower Queen's opening, to the player who came
         };
         clientApi.ClientManager.PlayerLeaveSceneEvent += player => HeroHides.Left(player.Username);
-        clientApi.ClientManager.PlayerDisconnectEvent += player => HeroHides.Left(player.Username);
+        clientApi.ClientManager.PlayerDisconnectEvent += KnownPlayer.Only<IClientPlayer>(player => HeroHides.Left(player.Username));
         clientApi.ClientManager.PlayerLeaveSceneEvent += player => JailerCatches.Left(player.Username);  // (0.7.1 hits)
-        clientApi.ClientManager.PlayerDisconnectEvent += player => JailerCatches.Left(player.Username);
+        clientApi.ClientManager.PlayerDisconnectEvent += KnownPlayer.Only<IClientPlayer>(player => JailerCatches.Left(player.Username));
         clientApi.ClientManager.PlayerLeaveSceneEvent += player => LavaPlatform.Left(player.Username);  // (0.7.1 looks)
-        clientApi.ClientManager.PlayerDisconnectEvent += player => LavaPlatform.Left(player.Username);
+        clientApi.ClientManager.PlayerDisconnectEvent += KnownPlayer.Only<IClientPlayer>(player => LavaPlatform.Left(player.Username));
         // a melody a player set off ends here when they leave the room or the game
         clientApi.ClientManager.PlayerLeaveSceneEvent += player => StateEcho.Left(player.Id);
-        clientApi.ClientManager.PlayerDisconnectEvent += player => StateEcho.Left(player.Id);
+        clientApi.ClientManager.PlayerDisconnectEvent += KnownPlayer.Only<IClientPlayer>(player => StateEcho.Left(player.Id));
         ArenaWins.SceneHost = MultiHits.SceneHost;
         ArenaWins.NotSceneHost = GroundBells.NotSceneHost;
         ArenaWins.CatalogRoom = scene => BossCatalog.ArenaRoom(_bosses, scene, ArenaWins.OrdinaryCatalogArenas());
@@ -204,10 +220,19 @@ internal class BossRuleClientAddon : ClientAddon {
             sender.SendSingleData(BossPacketId.WaitStatus, new WaitStatus { Scene = scene, Message = message });
         LavaHold.Client = clientApi.ClientManager;
         LavaHold.SendStatus = ArenaHold.SendStatus;
+        LaceLift.Client = clientApi.ClientManager;  // (0.7.2) the lift to Lace's tower waits for everyone
+        LaceLift.SendStatus = ArenaHold.SendStatus;
+        LaceLift.Send = TrapFollow.Send;
         receiver.RegisterPacketHandler<ArenaFollow>(BossPacketId.ArenaFollow, packet => {
             // (0.7.1 looks, S44) another player rides a lift there: a picture of it here; not logged, as it is sent
             if (packet.State.StartsWith(LiftPictures.Prefix)) {
                 if (GameManager.SilentInstance?.sceneName == packet.Scene) LiftPictures.Echo(packet.State.Substring(LiftPictures.Prefix.Length));
+                return;
+            }
+
+            // (0.7.2) another player plays a Flea Festival game there; not logged, as it is sent
+            if (packet.State.StartsWith(FleaPictures.Prefix)) {
+                if (GameManager.SilentInstance?.sceneName == packet.Scene) FleaPictures.Echo(packet.State.Substring(FleaPictures.Prefix.Length));
                 return;
             }
 
@@ -341,6 +366,16 @@ internal class BossRuleClientAddon : ClientAddon {
                 LampFollow.Echo(packet.State.Substring(LampFollow.Prefix.Length));
                 return;
             }
+            // (0.7.2) the scene host's game drew a world rumble or a dust storm: this game starts the same one
+            if (packet.State.StartsWith(RumbleFollow.Prefix)) {
+                RumbleFollow.Echo(packet.State.Substring(RumbleFollow.Prefix.Length));
+                return;
+            }
+            // (0.7.2) a noise in another game startled Garmond there: he is startled here too
+            if (packet.State.StartsWith(StartleFollow.Prefix)) {
+                StartleFollow.Echo(packet.State.Substring(StartleFollow.Prefix.Length));
+                return;
+            }
             // (0.7.1) a talk with a copy of Garmond or the resting Song Knight, or his scene host's state
             if (packet.State.StartsWith(CopyTalkRule.Prefix)) {
                 CopyTalk.Echo(packet.State.Substring(CopyTalkRule.Prefix.Length));
@@ -349,6 +384,12 @@ internal class BossRuleClientAddon : ClientAddon {
             // (0.7.1) another player's talk brought Lace's Silk Heart out there: this game's comes out too
             if (packet.State == HeartRooms.BossGone) {
                 HeartRooms.WardGone();
+                return;
+            }
+
+            // (0.7.2) another player's ride to Lace's tower went: this game's hero at the lift goes too
+            if (packet.State == LaceLift.Prefix) {
+                LaceLift.Echo();
                 return;
             }
 
@@ -366,6 +407,7 @@ internal class BossRuleClientAddon : ClientAddon {
                 BrokenProps.Asked(packet.Scene, packet.State.Substring(BrokenProps.AskPrefix.Length));
                 return;
             }
+            if (BreakDraws.Heard(packet.Scene, packet.State)) return;
             if (packet.State.StartsWith(RockBreaks.Prefix)) {
                 RockBreaks.Received(packet.Scene, packet.State.Substring(RockBreaks.Prefix.Length));
                 return;
@@ -464,7 +506,7 @@ internal class BossRuleClientAddon : ClientAddon {
         Marks.Connect(clientApi, mark => sender.SendSingleData(BossPacketId.Mark, mark));
         NeedolinHeard.Connect(clientApi);
         // (coop) A friend's talk: this game's pages and quests go out while connected; theirs come in to the box or the chat
-        DialogueHooks.Username = () => clientApi.ClientManager.Username;
+        DialogueHooks.Username = HeroHides.Username;
         DialogueChat.AddMessage = line => clientApi.UiManager.ChatBox.AddMessage(line);
         receiver.RegisterPacketHandler<DialogueMessage>(BossPacketId.Dialogue, message => DialogueChat.Received(message.Body));
         receiver.RegisterPacketHandler<Mark>(BossPacketId.Mark, Marks.Received);
@@ -504,6 +546,7 @@ internal class BossRuleClientAddon : ClientAddon {
                 .FirstOrDefault(p => p.Id == id && p.IsInLocalScene)?.PlayerObject;
             FightFollow.SceneHost = () => clientApi.ClientManager.IsSceneHost;
             sender.SendSingleData(BossPacketId.HeartsOn, new RewardRun { Name = "" });  // (0.7.1) asks for the word
+            sender.SendCollectionData(BossPacketId.Rooms, new Revive());  // (0.7.2) asks where the others are
         };
         clientApi.ClientManager.DisconnectEvent += () => {
             JailerCatches.Alone();
@@ -520,6 +563,7 @@ internal class BossRuleClientAddon : ClientAddon {
             DropShare.Reset();
             DialogueChat.Reset();
             StartGate.ForgetRoom();
+            BossGates.Room(null);
             StartGate.Loaded.Clear();
             _gate.Disarm();
             _follower.Stop();
@@ -531,12 +575,15 @@ internal class BossRuleClientAddon : ClientAddon {
         // The room's entries are set at once, so a start before the first look arms the gate (StartGate.ArmOnStart)
         SceneManager.activeSceneChanged += (_, next) => {
             StrayConches.SceneChanged();
+            RoomAgain.SceneChanged(next.name, _roomEnd);
+            _spectate.OnRoom(next.name);
             _gate.Disarm();
             StartGate.Loaded.Clear();
             _readySent = null;
             _follower.Stop();
             _wantArm = !PlaysAlone();
             StartGate.Unarmed = _wantArm ? Unarmed(next.name) : null;
+            BossGates.Room(StartGate.Unarmed?.Entries);
         };
 
         Logger.Info($"BossRule client add-on registered ({_bosses.Count} bosses)");
@@ -552,6 +599,7 @@ internal class BossRuleClientAddon : ClientAddon {
         if (_wantArm && StartGate.Armed != null) _wantArm = false;
         if (_wantArm && StartGate.Unarmed == null && GameManager.SilentInstance is { } gm) {
             StartGate.Unarmed = Unarmed(gm.sceneName);
+            BossGates.Room(StartGate.Unarmed?.Entries);
         }
 
         // A boss usually lives in its own scene, loaded a moment after the room: keep looking for its start
@@ -572,6 +620,7 @@ internal class BossRuleClientAddon : ClientAddon {
         _spectate!.Tick();
         GroundBells.Tick();
         GroundPins.Tick();
+        BreakDraws.Tick();
         if (_connected) BrokenProps.Tick();
         StrayConches.Tick();
         DirectorTakeover.Tick();
@@ -581,13 +630,16 @@ internal class BossRuleClientAddon : ClientAddon {
         if (_connected) SlabFights.Tick();
         ArenaHold.Tick();
         LavaHold.Tick();
+        LaceLift.Tick();
         ArenaGates.Tick();
+        BossGates.Tick();
         ArenaWaves.Tick();
         if (_connected) FreeStarts.Tick();
         if (_connected) TrapFollow.Tick();
         if (_connected) ClockFollow.Tick();
         if (_connected) LavaPlatform.Tick();
         LiftPictures.Tick();  // out of a session too: a picture up as the connection went still goes
+        FleaPictures.Tick();  // the same
         JailerCatches.Tick();  // out of a session too: a hero held as the connection went is still carried off or let go
         MiteTrapHold.Tick();  // out of a session too: a hero held as the connection went is let go
         if (_connected) StepFollow.Tick();
@@ -609,6 +661,13 @@ internal class BossRuleClientAddon : ClientAddon {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     public bool PlaysAlone() => !_connected;
+
+    /// <summary>
+    /// (0.7.2) Whether SSMP would throw on a send or on this player's name now: played alone, or as the connection goes
+    /// (its status changes before DisconnectEvent runs).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // solo_follows' twin switches it off with a patch
+    public bool Offline() => !_connected || _net?.IsConnected != true;
 
     /// <summary>
     /// Whether this game is in an SSMP session (the mark key works only then).

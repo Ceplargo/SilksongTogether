@@ -82,6 +82,15 @@ internal static class ShortBox {
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool HoldsObjects() => true;
 
+    /// <summary>(0.7.2, NOTES 3012) Whether a held off is applied by the copy's own game once its physics step has run,
+    /// and not only at the scene host's next word: always for an object whose own box is off, and for a box that is on
+    /// too. A lost on's box shows as its off comes, so with that next word lost as well it went on hurting.</summary>
+    public static bool ReleasesItself(bool copyOn) => !copyOn || EndsAlone();
+
+    /// <summary>The switch lost_on+alone's twin skips: a box that is on waits for the scene host's next word.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool EndsAlone() => true;
+
     /// <summary>(0.7.1, the Coral Judge's swings, NOTES 2886) Whether a child update's off of a copy's box waits: the box
     /// is shown and no physics step has run with it. Her children's states came in the same frame as the box's on, and
     /// put it out unseen while its own off was held.</summary>

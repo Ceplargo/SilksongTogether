@@ -40,6 +40,10 @@ internal static class LiftPictures {
     }
 
     private static string? _room;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _room = null;
+
     private static Lift[] _lifts = [];
     private static float _nextLook, _dtBefore;
 

@@ -25,6 +25,10 @@ internal static class LampFollow {
     private static bool _echoing;
     private static string? _room;
 
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _room = null;
+
+
     // the lamps another game's hero is in, by path. shortcut: one set for all the other games, so with three or more
     // players one leaving dims a lamp another other player still stands in; upgrade to a set per player if it shows
     private static readonly HashSet<string> OtherInside = new();

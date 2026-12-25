@@ -40,10 +40,11 @@ internal class DownSpike : SlashBase {
         MeshRenderer mesh, 
         CrestType crestType,
         GameObject slashParent, 
-        string animName
+        string animName,
+        float speed
     ) {
         if (crestType is CrestType.Witch or CrestType.Architect) {
-            base.HandleSlashSpriteAnimation(anim, poly, mesh, crestType, slashParent, animName);
+            base.HandleSlashSpriteAnimation(anim, poly, mesh, crestType, slashParent, animName, speed);
             return;
         }
         

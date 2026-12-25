@@ -76,7 +76,7 @@ internal class AnimationManager {
         { "Hop Land", AnimationClip.HopLand },
         { "Hop To Somersault", AnimationClip.HopToSomersault },
         { "Run", AnimationClip.Run },
-        { "RunQ", AnimationClip.RunQ },
+        { "Run Q", AnimationClip.RunQ },
         { "Run To Idle", AnimationClip.RunToIdle },
         { "Run To Idle C", AnimationClip.RunToIdleC },
         { "Idle", AnimationClip.Idle },
@@ -500,7 +500,7 @@ internal class AnimationManager {
         { "Weak Walk", AnimationClip.WeakWalk },
         { "Weak TryJumpAntic", AnimationClip.WeakTryJumpAntic },
         { "Weak TryAttack", AnimationClip.WeakTryAttack },
-        { "Weakened StunEnd", AnimationClip.WeakenedStunEnd },
+        { "Weakened Stun End", AnimationClip.WeakenedStunEnd },
         { "Weak Fall", AnimationClip.WeakFall },
         { "Weak Flinch To Idle", AnimationClip.WeakFlinchToIdle },
         { "Weak Idle Look Up", AnimationClip.WeakIdleLookUp },
@@ -637,7 +637,84 @@ internal class AnimationManager {
         { "Tool Straight Pin ", AnimationClip.ToolStraightPin  },
         { "Tool Threefold Pin", AnimationClip.ToolThreefoldPin },
         { "Tool Long Pin", AnimationClip.ToolLongpin },
-        { "Tool Tacks", AnimationClip.ToolTacks }
+        { "Tool Tacks", AnimationClip.ToolTacks },
+
+        // (coop, 0.7.2) Every crest
+        { "Into Steer", AnimationClip.IntoSteer },
+        { "Look Up Half End ToIdle", AnimationClip.LookUpHalfEndToIdle },
+        { "Sit Look Left Idle", AnimationClip.SitLookLeftIdle },
+        { "Surface Current In Tumble Loop", AnimationClip.SurfaceCurrentInTumbleLoop },
+        { "Turn Back Three Quarter End", AnimationClip.TurnBackThreeQuarterEnd },
+        { "Sit Impact", AnimationClip.SitImpact },
+        { "Kneel To Challenge Idle", AnimationClip.KneelToChallengeIdle },
+        { "Surface Roar Lock", AnimationClip.SurfaceRoarLock },
+        { "Abyss Kneel TurnToIdle", AnimationClip.AbyssKneelTurnToIdle },
+        { "Sprintmaster LandToStart", AnimationClip.SprintmasterLandToStart },
+        { "Sprintmaster ToIdle", AnimationClip.SprintmasterToIdle },
+        { "Sprintmaster ToIdle Smooth", AnimationClip.SprintmasterToIdleSmooth },
+        { "Hurt Look Down End", AnimationClip.HurtLookDownEnd },
+        { "Bay Ship Escape", AnimationClip.BayShipEscape },
+        { "Bay Ship Escape Land", AnimationClip.BayShipEscapeLand },
+        { "Kneel Front", AnimationClip.KneelFront },
+        { "Kneel Front Talk", AnimationClip.KneelFrontTalk },
+        { "Kneel Front End", AnimationClip.KneelFrontEnd },
+        { "Kneel Front Hurt", AnimationClip.KneelFrontHurt },
+        { "Kneel Front End Hurt", AnimationClip.KneelFrontEndHurt },
+
+        // (coop, 0.7.2) Wanderer
+        { "Wanderer DashRecoil", AnimationClip.WandererDashRecoil },
+        { "Wanderer RecoilStab", AnimationClip.WandererRecoilStab },
+
+        // (coop, 0.7.2) Beast
+        { "SpinBall Grind", AnimationClip.SpinBallGrind },
+        { "SpinBall Bounce", AnimationClip.SpinBallBounce },
+        { "SpinBall Rebound", AnimationClip.SpinBallRebound },
+        { "Dash SpinBall", AnimationClip.DashSpinBall },
+        { "SpinBall Rage", AnimationClip.SpinBallRage },
+        { "SpinBall Grind Rage", AnimationClip.SpinBallGrindRage },
+        { "SpinBall Rebound Rage", AnimationClip.SpinBallReboundRage },
+
+        // (coop, 0.7.2) Witch, Cursed and Architect
+        { "DownSpike Recovery", AnimationClip.DownSpikeRecoveryClip },
+        { "Revenge Slash", AnimationClip.RevengeSlash },
+        { "Sprint Followup", AnimationClip.SprintFollowup },
+        { "Drill Grind", AnimationClip.DrillGrind },
+        { "Drill Grind Charged", AnimationClip.DrillGrindCharged },
+
+        // (coop, 0.7.2) Cloakless
+        { "Caged Idle", AnimationClip.CagedIdle },
+        { "Caged Shake", AnimationClip.CagedShake },
+        { "Caged Fall", AnimationClip.CagedFall },
+        { "Caged Lean L", AnimationClip.CagedLeanL },
+        { "Caged Lean R", AnimationClip.CagedLeanR },
+        { "Caged Lean End", AnimationClip.CagedLeanEnd },
+        { "Hurt Listen Up Windy", AnimationClip.HurtListenUpWindy },
+
+        // (coop, 0.7.2) Seafarer
+        { "Slash Hook", AnimationClip.SlashHook },
+        { "SlashAlt Hook", AnimationClip.SlashAltHook },
+        { "Slash Tear", AnimationClip.SlashTear },
+        { "SlashAlt Tear", AnimationClip.SlashAltTear },
+        { "Slash Tear Antic", AnimationClip.SlashTearAntic },
+        { "SlashAlt Tear Antic", AnimationClip.SlashAltTearAntic },
+        { "Hook Cancel", AnimationClip.HookCancel },
+        { "Downstab Antic", AnimationClip.DownstabAntic },
+        { "Downstab", AnimationClip.Downstab },
+        { "Downstab Hook", AnimationClip.DownstabHook },
+        { "Downstab Tear", AnimationClip.DownstabTear },
+        { "UpSlash Hook", AnimationClip.UpSlashHook },
+        { "UpSlash Tear", AnimationClip.UpSlashTear },
+        { "Dash Attack Hook", AnimationClip.DashAttackHook },
+        { "Dash Attack Tear", AnimationClip.DashAttackTear },
+        { "Dash Attack Tear Antic", AnimationClip.DashAttackTearAntic },
+        { "Needle Art Antic", AnimationClip.NeedleArtAntic },
+        { "Needle Art Attack", AnimationClip.NeedleArtAttack },
+        { "BindCharge Ground Alt", AnimationClip.BindChargeGroundAlt },
+        { "BindCharge Air Alt", AnimationClip.BindChargeAirAlt },
+        { "BindCharge Twirl Air Alt", AnimationClip.BindChargeTwirlAirAlt },
+        { "BindCharge Twirl Ground Alt", AnimationClip.BindChargeTwirlGroundAlt },
+        { "BindBurst Air Alt", AnimationClip.BindBurstAirAlt },
+        { "BindBurst Ground Alt", AnimationClip.BindBurstGroundAlt }
     };
 
     /// <summary>
@@ -666,10 +743,28 @@ internal class AnimationManager {
         { AnimationClip.WandererDashAttackAlt, new Slash(SlashBase.SlashType.DashAlt) },
         { AnimationClip.DashAttackCharge, DashSlashAntic.Instance },
         { AnimationClip.DashAttackSlash, new Slash(SlashBase.SlashType.Dash) },
+        // (coop, 0.7.2) the Seafarer's down stab, its tears on a hooked enemy, its needle art and its second bind clips
+        { AnimationClip.Downstab, new Slash(SlashBase.SlashType.Down) },
+        { AnimationClip.SlashTear, new Slash(SlashBase.SlashType.Tear) },
+        { AnimationClip.SlashAltTear, new Slash(SlashBase.SlashType.TearAlt) },
+        { AnimationClip.UpSlashTear, new Slash(SlashBase.SlashType.TearUp) },
+        { AnimationClip.DownstabTear, new Slash(SlashBase.SlashType.TearDown) },
+        { AnimationClip.DashAttackTear, new Slash(SlashBase.SlashType.TearDash) },
+        { AnimationClip.NeedleArtAttack, new NeedleStrike(false) },
+        { AnimationClip.BindChargeGroundAlt, new Bind() },
+        { AnimationClip.BindChargeAirAlt, new Bind() },
+        { AnimationClip.BindBurstGroundAlt, BindBurst.Instance },
+        { AnimationClip.BindBurstAirAlt, BindBurst.Instance },
         { AnimationClip.SlashCharged, new NeedleStrike(false) },
         { AnimationClip.SlashChargedLoop, new NeedleStrike(true) },
         { AnimationClip.NeedleArtDash, new NeedleStrike(false) },
         { AnimationClip.BindChargeGround, new Bind() },
+        // (coop, 0.7.2) a bind begun in the air, or with a Claw Mirror worn: its own clip
+        { AnimationClip.BindChargeAir, new Bind() },
+        { AnimationClip.BindChargeTwirlGround, new Bind() },
+        { AnimationClip.BindChargeTwirlAir, new Bind() },
+        { AnimationClip.BindChargeTwirlGroundAlt, new Bind() },
+        { AnimationClip.BindChargeTwirlAirAlt, new Bind() },
         { AnimationClip.BindChargeGroundLand, new Bind { BindState = Bind.State.ShamanDoneFalling } },
         { AnimationClip.BindBurstGround, BindBurst.Instance },
         { AnimationClip.BindChargeHealBurst, BindBurst.Instance },
@@ -994,6 +1089,8 @@ internal class AnimationManager {
                 // Logger.Get().Warn(this, $"Tried to play animation effect {clipName} with ID: {id}, but player object doesn't exist");
                 return;
             }
+
+            if (animationEffect is SlashBase) SlashBase.SpeedBody(playerObject, animationClip, crestType, effectInfo);
 
             // Check if the animation effect is a DamageAnimationEffect and if so,
             // set whether it should deal damage based on player teams

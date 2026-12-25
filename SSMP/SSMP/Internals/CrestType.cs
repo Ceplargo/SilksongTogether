@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using SSMP.Logging;
 
 namespace SSMP.Internals;
 
@@ -16,13 +18,21 @@ public enum CrestType : byte {
     Architect,
     Shaman,
     Cursed,
-    Cloakless
+    Cloakless,
+    /// <summary>(coop, 0.7.2) The Sea of Sorrow's crest and its upgrade.</summary>
+    Seafarer,
+    SeafarerV2
 }
 
 /// <summary>
 /// Extension methods for the CrestType enumeration to go from internal name to enum and vice versa.
 /// </summary>
 public static class CrestTypeExt {
+    /// <summary>
+    /// (coop) The crest names <see cref="FromInternal"/> did not know, each logged once.
+    /// </summary>
+    private static readonly HashSet<string> UnknownIds = [];
+
     /// <summary>
     /// Get the internal crest ID from the crest type.
     /// </summary>
@@ -54,6 +64,10 @@ public static class CrestTypeExt {
                 return "Cursed";
             case CrestType.Cloakless:
                 return "Cloakless";
+            case CrestType.Seafarer:
+                return "Seafarer";
+            case CrestType.SeafarerV2:
+                return "Seafarer_v2";
             default:
                 throw new InvalidOperationException("Supplied CrestType does not exist!");
         }
@@ -61,11 +75,12 @@ public static class CrestTypeExt {
 
     /// <summary>
     /// Get the crest type from the given internal name.
+    /// (coop) A name with no crest type counts as the Hunter: thrown, it cut off the
+    /// caller, the wearer's own attack or the rest of the connect handler.
     /// </summary>
     /// <param name="crestId">The internal crest ID as a string.</param>
-    /// <returns>The corresponding crest type.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when the given crest ID does not have an associated crest
-    /// type.</exception>
+    /// <returns>The corresponding crest type, or Hunter if there is none.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     public static CrestType FromInternal(string crestId) {
         switch (crestId) {
             case "Hunter":
@@ -90,8 +105,16 @@ public static class CrestTypeExt {
                 return CrestType.Cursed;
             case "Cloakless":
                 return CrestType.Cloakless;
+            case "Seafarer":
+                return CrestType.Seafarer;
+            case "Seafarer_v2":
+                return CrestType.SeafarerV2;
             default:
-                throw new InvalidOperationException($"Supplied crestType (\"{crestId}\") does not exist!");
+                if (UnknownIds.Add(crestId)) {
+                    Logger.Warn($"Unknown crest \"{crestId}\", shown to other players as the Hunter crest");
+                }
+
+                return CrestType.Hunter;
         }
     }
 
@@ -104,4 +127,7 @@ public static class CrestTypeExt {
     public static bool IsHunter(this CrestType crestType) {
         return crestType is CrestType.Hunter or CrestType.HunterV2 or CrestType.HunterV3;
     }
+
+    /// <summary>(coop, 0.7.2) Whether the crest type is the Seafarer's crest or its upgrade.</summary>
+    public static bool IsSeafarer(this CrestType crestType) => crestType is CrestType.Seafarer or CrestType.SeafarerV2;
 }

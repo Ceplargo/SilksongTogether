@@ -17,6 +17,7 @@ internal class BindBurst : Bind {
     private const string WitchBindObjectName = "Witch Bind";
     private const string HealAnimObjectName = "Heal Anim";
     private const string HealParticleObjectName = "Pt Heal";
+    private const string SmallSuffix = " Small"; // the Seafarer's of the two (Bind's Seafarer Bind state)
 
     /// <summary>
     /// Static instance for access by multiple animation clips in <see cref="AnimationManager"/>.
@@ -27,6 +28,11 @@ internal class BindBurst : Bind {
     /// A set of players who recently bound while maggoted
     /// </summary>
     public static readonly HashSet<int> MaggotedPlayers = [];
+
+    /// <summary>
+    /// (coop, 0.7.2) When each player's last bind burst: the next bind of the same press starts right after it.
+    /// </summary>
+    public static readonly Dictionary<int, float> LastBurst = [];
 
     /// <inheritdoc/>
     public override void Play(GameObject playerObject, CrestType crestType, byte[]? effectInfo) {
@@ -44,11 +50,14 @@ internal class BindBurst : Bind {
         }
 
         // Play flag-specific effects
-        if (flags.BaseMirror || flags.UpgradedMirror) PlayMirror(playerObject, flags.UpgradedMirror);
+        if (flags.BaseMirror || flags.UpgradedMirror) PlayMirror(playerObject, flags.UpgradedMirror, crestType);
         if (flags.Maggoted) PlayMaggotCleanse(bindEffects, playerObject);
 
         // Stop regardless of if it's on or not
         StopBindBell(bindEffects);
+
+        LastBurst[playerObjectIdentifier] = Time.time;
+        bindEffects.FindGameObjectInChildren(ChargeParticleObjectName)?.GetComponent<ParticleSystem>().Stop();
 
         // Play crest-specific animations
         switch (crestType) {
@@ -69,7 +78,7 @@ internal class BindBurst : Bind {
                 break;
         }
 
-        PlayNormalEnd(bindEffects);
+        PlayNormalEnd(bindEffects, crestType);
     }
 
     /// <summary>
@@ -113,11 +122,14 @@ internal class BindBurst : Bind {
     /// Plays the appropriate Claw Mirror animation.
     /// Adds a damage component if appropriate.
     /// </summary>
-    private void PlayMirror(GameObject playerObject, bool upgraded) {
+    private void PlayMirror(GameObject playerObject, bool upgraded, CrestType crestType) {
         // Get claw prefabs
         Logger.Debug("Playing Claw Mirror Animation");
-        var regularClaw = GetOrFindBindFsm().GetAction<SetGameObject>("Dazzle?", 3)!;
-        var upgradedClaw = GetOrFindBindFsm().GetAction<SetGameObject>("Dazzle?", 4)!;
+        // (coop, 0.7.2) they were read from "Dazzle?", which the game's 1.1 build has them no longer in; the Seafarer's are its own
+        var seafarer = crestType.IsSeafarer();
+        var state = seafarer ? "Seafarer Dazzle" : "Set Dazzle Type";
+        var regularClaw = GetOrFindBindFsm().GetAction<SetGameObject>(state, seafarer ? 0 : 1)!;
+        var upgradedClaw = GetOrFindBindFsm().GetAction<SetGameObject>(state, seafarer ? 1 : 2)!;
 
         // Create the claw
         GameObject? claw;
@@ -245,15 +257,19 @@ internal class BindBurst : Bind {
     /// <summary>
     /// Plays particles and shows a flash. Happens at the end of a normal bind.
     /// </summary>
-    private void PlayNormalEnd(GameObject bindEffects) {
+    private void PlayNormalEnd(GameObject bindEffects, CrestType crestType) {
+        var seafarer = crestType.IsSeafarer();
+
         // Play particle effect
-        CreateEffectIfNotExists(bindEffects, HealParticleObjectName, out var healParticle);
+        CreateEffectIfNotExists(bindEffects, seafarer ? HealParticleObjectName + SmallSuffix : HealParticleObjectName, out var healParticle);
         if (healParticle != null) {
             healParticle.GetComponent<ParticleSystem>().Play();
         }
         
-        // Play silk animation
-        var healAnim = CreateEffectIfNotExists(bindEffects, HealAnimObjectName);
+        // Play silk animation. (coop, 0.7.2) Not the Beast's: its rage is no heal (Bind's Heal state)
+        var healAnim = crestType == CrestType.Beast
+            ? null
+            : CreateEffectIfNotExists(bindEffects, seafarer ? HealAnimObjectName + SmallSuffix : HealAnimObjectName);
         if (healAnim != null) {
             healAnim.SetActive(true);
         }
@@ -267,6 +283,6 @@ internal class BindBurst : Bind {
 
         // Play audio
         var audio = GetOrFindBindFsm().GetFirstAction<AudioPlayerOneShotSingle>("Bind Burst");
-        AudioUtil.PlayAudio(audio, bindEffects.transform.parent.gameObject);
+        AudioUtil.PlayAudio(audio, bindEffects.transform.parent.gameObject, seafarer ? 1.5f : 1f);
     }
 }

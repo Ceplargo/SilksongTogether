@@ -327,6 +327,7 @@ internal static partial class EntityFsmActions {
         new ActionInState {
             Fsm = action.Fsm,
             StateName = action.State.Name,
+            Repeating = action,
             Coroutine = MonoBehaviourUtil.Instance.StartCoroutine(Repeat())
         }.Register();
         return;
@@ -409,6 +410,7 @@ internal static partial class EntityFsmActions {
         new ActionInState {
             Fsm = action.Fsm,
             StateName = action.State.Name,
+            Repeating = action,
             Coroutine = MonoBehaviourUtil.Instance.StartCoroutine(Repeat())
         }.Register();
         return;
@@ -505,7 +507,8 @@ internal static partial class EntityFsmActions {
     /// </summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeath action) {
         var target = action.target.GetSafe(action);
-        var corpse = target == null ? null : HealthManagerComponent.TakeHostCorpse(target);
+        byte number = 0;
+        var corpse = target == null ? null : HealthManagerComponent.TakeHostCorpse(target, out number);
         data.Packet.Write(corpse != null);
         if (corpse != null) {
             var body = corpse.GetComponent<Rigidbody2D>();
@@ -514,6 +517,7 @@ internal static partial class EntityFsmActions {
             data.Packet.Write(corpse.transform.eulerAngles.z);
             data.Packet.Write(body != null ? body.linearVelocity.x : 0f);
             data.Packet.Write(body != null ? body.linearVelocity.y : 0f);
+            data.Packet.Write(number); // (0.7.2) the thrown component's number for it, 0 when it is not followed
         }
 
         WriteDeathPlace(data, target);
@@ -532,7 +536,7 @@ internal static partial class EntityFsmActions {
         // none here
         CorpseSnapshot? corpse = data != null && data.Packet.ReadBool()
             ? new CorpseSnapshot(new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()), data.Packet.ReadFloat(),
-                new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()))
+                new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()), data.Packet.ReadByte())
             : null;
         var place = data != null ? ReadDeathPlace(data) : null;
         EmitDeathEffects(data, TargetOf(action.Fsm, action.target), corpse, place);
@@ -553,8 +557,9 @@ internal static partial class EntityFsmActions {
     private static Vector2? ReadDeathPlace(EntityNetworkData data) =>
         data.Packet.ReadBool() ? new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()) : null;
 
-    /// <summary>The scene host's corpse as SimulateDeath made it: its place, turn (degrees) and velocity.</summary>
-    private readonly record struct CorpseSnapshot(Vector2 Position, float Rotation, Vector2 Velocity);
+    /// <summary>The scene host's corpse as SimulateDeath made it: its place, turn (degrees), velocity and the number the
+    /// copy's follows it by (0: not followed).</summary>
+    private readonly record struct CorpseSnapshot(Vector2 Position, float Rotation, Vector2 Velocity, byte Number);
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data,
@@ -653,6 +658,7 @@ internal static partial class EntityFsmActions {
             var corpse = EmitCorpseMethod.Invoke(effects, args) as GameObject;
             if (corpse != null) {
                 HealthManagerComponent.ApplyCorpseSnapshot(corpse, snapshot.Position, snapshot.Rotation, snapshot.Velocity);
+                HealthManagerComponent.FollowHostCorpse(effects.gameObject, snapshot.Number, corpse);
             }
 
             return corpse;

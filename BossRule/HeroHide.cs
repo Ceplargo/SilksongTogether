@@ -29,6 +29,13 @@ internal static class HeroHide {
     public static bool Sends(bool shown, bool? last, bool transitioning) =>
         !transitioning && last != shown && (last != null || !shown);
 
+    /// <summary>
+    /// (0.7.2) Whether that state of a glob is the Slab Jailer's spit holding this game's hero: the glob hides the hero
+    /// and draws it itself, in this game alone, so the other games keep the player's copy (NOTES 3366).
+    /// </summary>
+    public static bool SpitHolds(string? state) =>
+        state is "Gooped Start" or "Hit L" or "Hit R" or "Gooped Hit" or "Gooped Land" or "Struggle Ready" or "Struggle";
+
     /// <summary>Whether a received count is newer than the last kept from that player (an older one under lag is
     /// dropped: a hide then show 0.1 s apart must end shown).</summary>
     public static bool Newer(int seq, int? last) => last == null || seq > last;

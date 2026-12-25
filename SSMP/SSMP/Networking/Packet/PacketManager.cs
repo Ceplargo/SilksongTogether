@@ -260,14 +260,14 @@ internal class PacketManager {
         Dictionary<byte, PacketHandlerRegistry<byte, ClientPacketHandler>> registryDict,
         string registryName
     ) {
-        if (!registryDict.TryGetValue(addonId, out var registry)) {
+        if (!EarlyMessages.Wait() && !registryDict.ContainsKey(addonId)) {
             Logger.Warn($"There is no {registryName} handler registry for addon ID {addonId}");
             return;
         }
 
         UnpackPacketDataDict(
             packetDataDict, (packetId, data) =>
-                registry.Execute(packetId, handler => handler(data))
+                HandleClientAddonPacketSingle(addonId, packetId, data, registryDict, registryName)
         );
     }
 
@@ -278,12 +278,23 @@ internal class PacketManager {
         Dictionary<byte, PacketHandlerRegistry<byte, ClientPacketHandler>> registryDict,
         string registryName
     ) {
-        if (!registryDict.TryGetValue(addonId, out var registry)) {
+        if (!EarlyMessages.Wait() && !registryDict.ContainsKey(addonId)) {
             Logger.Warn($"There is no {registryName} handler registry for addon ID {addonId}");
             return;
         }
 
-        registry.Execute(packetId, handler => handler(packetData));
+        // (coop, 0.7.2) The addon's registry too is looked up in the packet's turn: it is made as the join finishes
+        ClientPacketHandlerRegistryDispatcher.Instance.Dispatch(() => {
+            if (!registryDict.TryGetValue(addonId, out var registry)) {
+                if (ClientPacketHandlerRegistryDispatcher.Instance.LogsMissing) {
+                    Logger.Warn($"There is no {registryName} handler registry for addon ID {addonId}");
+                }
+
+                return;
+            }
+
+            registry.ExecuteNow(packetId, handler => handler(packetData));
+        });
     }
 
     private static void RegisterClientAddonHandler(

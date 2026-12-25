@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using SSMP.Game.Client.Entity.Action;
 using SSMP.Logging;
-using SSMP.Util;
 
 namespace SSMP.Networking.Packet;
 
@@ -71,18 +68,41 @@ internal class PacketHandlerRegistry<TPacketId, THandler>
     }
 
     /// <summary>
-    /// Executes a handler for a client packet (no client ID parameter).
+    /// Executes the handler of a packet. (coop, 0.7.2) The handler is looked up when the packet's turn comes in the
+    /// dispatcher, not as it arrives: see <see cref="EarlyMessages"/>.
     /// </summary>
     /// <param name="packetId">The packet ID.</param>
     /// <param name="invoker">Action that invokes the handler with appropriate parameters.</param>
-    /// <returns>True if handler was found and invoked, false otherwise.</returns>
     public void Execute(TPacketId packetId, Action<THandler> invoker) {
-        if (!_handlers.TryGetValue(packetId, out var handler)) {
-            Logger.Error($"There is no {_registryName} packet handler registered for ID: {packetId}");
+        if (!EarlyMessages.Wait() && !_handlers.ContainsKey(packetId)) {
+            LogMissing(packetId);
             return;
         }
 
-        _dispatcher.Dispatch(() => SafeInvoke(packetId, handler, invoker));
+        _dispatcher.Dispatch(() => ExecuteNow(packetId, invoker));
+    }
+
+    /// <summary>
+    /// Executes the handler of a packet whose turn in the dispatcher has come.
+    /// </summary>
+    /// <param name="packetId">The packet ID.</param>
+    /// <param name="invoker">Action that invokes the handler with appropriate parameters.</param>
+    public void ExecuteNow(TPacketId packetId, Action<THandler> invoker) {
+        if (!_handlers.TryGetValue(packetId, out var handler)) {
+            LogMissing(packetId);
+            return;
+        }
+
+        SafeInvoke(packetId, handler, invoker);
+    }
+
+    /// <summary>
+    /// Logs that a packet is dropped, as nothing handles it, where that is a fault.
+    /// </summary>
+    private void LogMissing(TPacketId packetId) {
+        if (_dispatcher.LogsMissing) {
+            Logger.Error($"There is no {_registryName} packet handler registered for ID: {packetId}");
+        }
     }
 
     /// <summary>
@@ -105,55 +125,10 @@ internal interface IPacketHandlerRegistryDispatcher {
     /// Dispatch this handler with the given action.
     /// </summary>
     void Dispatch(Action action);
-}
-
-/// <summary>
-/// Implementation of packet handler dispatcher to immediately invoke the handler directly for the server-side.
-/// </summary>
-internal class ServerPacketHandlerRegistryDispatcher : IPacketHandlerRegistryDispatcher {
-    /// <summary>
-    /// Publicly accessible static instance, since instances can not vary.
-    /// </summary>
-    public static readonly ServerPacketHandlerRegistryDispatcher Instance = new();
 
     /// <summary>
-    /// Private constructor to prevent access outside of static instance.
+    /// (coop, 0.7.2) Whether a packet nothing handles is an error worth a log line. Not in a client that has left: what
+    /// was still queued then has lost its handlers, as it should.
     /// </summary>
-    private ServerPacketHandlerRegistryDispatcher() {
-    }
-
-    /// <inheritdoc/>
-    public void Dispatch(Action action) {
-        action.Invoke();
-    }
-}
-
-/// <summary>
-/// Implementation of packet handler dispatcher to invoke the handler on Unity's main thread.
-/// </summary>
-internal class ClientPacketHandlerRegistryDispatcher : IPacketHandlerRegistryDispatcher {
-    /// <summary>
-    /// Publicly accessible static instance, since instances can not vary.
-    /// </summary>
-    public static readonly ClientPacketHandlerRegistryDispatcher Instance = new();
-
-    /// <summary>
-    /// Private constructor to prevent access outside of static instance.
-    /// </summary>
-    private ClientPacketHandlerRegistryDispatcher() {
-    }
-    
-    /// <inheritdoc/>
-    public void Dispatch(Action action) {
-        // (coop, 0.7 hits) when it came, read here on the network thread: a freeze's backlog knows its wait (StaleSwitches)
-        var came = Stopwatch.GetTimestamp();
-        ThreadUtil.RunActionOnMainThread(() => {
-            StaleSwitches.Applying(came);
-            try {
-                action.Invoke();
-            } finally {
-                StaleSwitches.Applying(0);
-            }
-        });
-    }
+    bool LogsMissing { get; }
 }

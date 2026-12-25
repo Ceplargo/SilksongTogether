@@ -163,6 +163,26 @@ public class CutsceneRunTests {
         Assert.True(run.Follows(10, "Take Control", "Cancel Rumble"));
     }
 
+    // Grand Mother Silk's challenge pressed by the other player: her fight's gate started this game's intro too, with no
+    // press to take its hero (NOTES 921). Not once this game's is past its start, nor in a run that follows
+    [Fact]
+    public void A_scene_its_fight_started_here_is_told_from_one_a_press_started() {
+        var run = new CutsceneRun(new[] { "Challenge Cam" });
+        Assert.False(run.StartedByFight("Challenge Cam", "Idle"));
+        run.Entered("Challenge Cam", followed: false);
+        Assert.True(run.StartedByFight("Challenge Cam", "Challenge Cam"));
+        Assert.False(run.StartedByFight("Burst Anim", "Burst Anim"));
+        Assert.False(run.StartedByFight("Challenge Cam", "Silk Enter"));
+        var follower = new CutsceneRun(new[] { "Challenge Cam" });
+        follower.Entered("Challenge Cam", followed: true);
+        Assert.False(follower.StartedByFight("Challenge Cam", "Challenge Cam"));
+        // the game that runs her gives its hero back itself then (it came back 6 s late, by the safety timeout)
+        Assert.False(run.GivesBack(runsBoss: true));
+        run.HeroTaken = true;
+        Assert.True(run.GivesBack(runsBoss: true));
+        Assert.True(follower.GivesBack(runsBoss: true));
+    }
+
     // a lost state's resend can come in after a newer one: it never moves the follower back (the shrine's End after its
     // Set Finished would have run the end twice)
     [Fact]

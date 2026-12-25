@@ -35,18 +35,25 @@ internal static class Presence {
     private static bool UsesOffArena() => true;
 
     /// <summary>
-    /// Every connected player and whether they are in the arena: inside one of its colliders, or in the room for a
+    /// (0.7.2) Whether a player lies down, waiting for a friend: they can't come, so no boss start and no lift waits for
+    /// them, and the boss gets no health for them. Not inlined: down_wait's twin skips it.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool Down(ushort id) => id == LocalId ? Spectate.Watching : Spectate.IsDown(id);
+
+    /// <summary>
+    /// Every player, connected (a downed one counts as not: Down) and whether they are in the arena: inside one of its colliders, or in the room for a
     /// room-wide area (also when the arena's objects are missing, so a fight can never wait forever).
     /// </summary>
     public static IReadOnlyCollection<PlayerPresence> Collect(BossEntry entry, IClientManager client, List<Collider2D> area) {
-        var anywhere = entry.Area.Kind != "trigger" || area.Count == 0;
-        bool Inside(Vector3 p) => anywhere || area.Any(c => c != null && Contains(ArenaBounds(c), p));
+        var anywhere = entry.Area.Kind == "room" || entry.Area.Kind == "trigger" && area.Count == 0;
+        bool Inside(Vector3 p) => anywhere || entry.Area.BoxHolds(p.x, p.y) || area.Any(c => c != null && Contains(ArenaBounds(c), p));
 
         var hero = HeroController.instance;
         var players = new List<PlayerPresence> {
-            new(LocalId, client.Username, true, hero != null && Inside(hero.transform.position))
+            new(LocalId, client.Username, !Down(LocalId), hero != null && Inside(hero.transform.position))
         };
-        players.AddRange(client.Players.Select(p => new PlayerPresence(p.Id, p.Username, true,
+        players.AddRange(client.Players.Select(p => new PlayerPresence(p.Id, p.Username, !Down(p.Id),
             p.IsInLocalScene && (anywhere || p.PlayerObject != null && Inside(p.PlayerObject.transform.position)))));
         return players;
     }
@@ -107,13 +114,14 @@ internal static class Presence {
 }
 
 /// <summary>
-/// Finds loaded objects by a catalog name: an object's name, or the end of its path ("Parent/Child").
+/// Finds the rooms' objects (RoomScan) by a catalog name: an object's name, or the end of its path ("Parent/Child"). Every
+/// boss, start and area of the catalog is an object of its room or its room's boss scene (the room dumps).
 /// </summary>
 internal static class SceneObjects {
     public static IEnumerable<GameObject> Named(string name) {
         var last = name.Substring(name.LastIndexOf('/') + 1);
-        return Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-            .Where(t => t.name == last && t.gameObject.scene.IsValid() && (last == name || PathIs(t, name)))
+        return RoomScan.All<Transform>(true)
+            .Where(t => t.name == last && (last == name || PathIs(t, name)))
             .Select(t => t.gameObject);
     }
 

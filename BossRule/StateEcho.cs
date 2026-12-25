@@ -28,6 +28,10 @@ internal static class StateEcho {
 
     private static bool _echoing;  // this game is entering a state another game sent: not sent back
     private static string? _scene;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _scene = null;
+
     private static readonly List<FsmStateAction> LeftOff = new();
     private static readonly HashSet<Fsm> Started = new();  // FSMs a State echo put into its state: none sends back
     private static readonly Dictionary<string, PlayMakerFSM> ByPath = new();  // this room's echoed FSMs, by FSM and path

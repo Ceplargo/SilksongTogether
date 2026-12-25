@@ -225,7 +225,7 @@ internal class DamageHeroComponent : EntityComponent {
         for (var i = 0; i < _clientDamageHeroes.Length; i++) {
             if (_clientDamageHeroes[i] == null || _clientDamageHeroes[i].gameObject != box ||
                 !ShortBox.HoldsChildOff(_copyOn[i], _onAt[i], Time.fixedTime)) continue;
-            _heldOff[i] = ShortBox.ChildOff(_heldOff[i], (byte) _clientDamageHeroes[i].damageDealt, _clientDamageHeroes[i].enabled);
+            HoldOff(i, ShortBox.ChildOff(_heldOff[i], (byte) _clientDamageHeroes[i].damageDealt, _clientDamageHeroes[i].enabled));
             holds = true;
         }
         return holds;
@@ -439,17 +439,12 @@ internal class DamageHeroComponent : EntityComponent {
                     Apply(i, damageDealt, true, true); // shows until a physics step has run with it on
                     if (!parents) Lift(i);
                     _onAt[i] = Time.fixedTime;
-                    _heldOff[i] = (damageDealt, active, enabled);
+                    HoldOff(i, (damageDealt, active, enabled));
                     continue;
                 }
 
                 if (ShortBox.HoldsSwitch(_copyActive[i], _copyOn[i], active, enabled, _onAt[i], Time.fixedTime)) {
-                    _heldOff[i] = (damageDealt, active, enabled);
-                    if (!_copyOn[i] && !_releases) {
-                        _releases = true;
-                        MonoBehaviourUtil.Instance.OnLateUpdateEvent += ReleaseObjects;
-                    }
-
+                    HoldOff(i, (damageDealt, active, enabled));
                     continue;
                 }
             }
@@ -458,13 +453,22 @@ internal class DamageHeroComponent : EntityComponent {
         }
     }
 
-    /// <summary>(coop, 0.7 hits) Other games: an object held on whose own box is off (the Phantom's Dragoon Down, its child
-    /// hurts) goes off in the first frame with a physics step behind it, with no wait for the scene host's next word.
+    /// <summary>(coop) Other games: box i's off held until a physics step has run with it, then applied by ReleaseObjects.
     /// </summary>
+    private void HoldOff(int i, (byte Dealt, bool Active, bool Enabled) off) {
+        _heldOff[i] = off;
+        if (_releases || !ShortBox.ReleasesItself(_copyOn[i])) return;
+        _releases = true;
+        MonoBehaviourUtil.Instance.OnLateUpdateEvent += ReleaseObjects;
+    }
+
+    /// <summary>(coop, 0.7 hits) Other games: an object held on whose own box is off (the Phantom's Dragoon Down, its child
+    /// hurts) goes off in the first frame with a physics step behind it, with no wait for the scene host's next word;
+    /// since 0.7.2 a box that is on too (ShortBox.ReleasesItself).</summary>
     private void ReleaseObjects() {
         var waits = false;
         for (var i = 0; IsControlled && i < _heldOff.Length; i++) {
-            if (_heldOff[i] is not { } off || _copyOn[i]) continue;
+            if (_heldOff[i] is not { } off || !ShortBox.ReleasesItself(_copyOn[i])) continue;
             if (ShortBox.HoldsOff(_onAt[i], Time.fixedTime)) {
                 waits = true;
                 continue;
@@ -472,6 +476,8 @@ internal class DamageHeroComponent : EntityComponent {
 
             _heldOff[i] = null;
             Apply(i, off.Dealt, off.Active, off.Enabled);
+            Settle(i);
+            waits |= _heldOff[i] != null; // held anew: a marked wait this off ended (SwitchCopy)
         }
 
         if (!waits) StopReleases();
@@ -617,7 +623,7 @@ internal class DamageHeroComponent : EntityComponent {
                     _copyActive[i] = true;
                     _onAt[i] = Time.fixedTime;
                 }
-                if (i < _heldOff.Length) _heldOff[i] = (damageDealt, active, enabled);
+                if (i < _heldOff.Length) HoldOff(i, (damageDealt, active, enabled));
                 return;
             } else {
                 Logger.Info(SwitchOnWait.NeverShownLine(path, owner, waited, Sources(i), Time.frameCount));

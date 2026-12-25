@@ -80,11 +80,7 @@ internal class GameManager {
         if (SteamManager.Initialize()) {
             // Hook lobby cleanup to UI's stop request (explicit user action), NOT ServerShutdownEvent
             // ServerShutdownEvent fires on server restarts too, which would prematurely clean up lobbies
-            _uiManager.RequestServerStopHostEvent += () => {
-                SteamManager.LeaveLobby();
-                // Also close MMS lobby registration if any (for public Steam lobbies)
-                _uiManager.ConnectInterface.MmsClient.CloseLobby();
-            };
+            _uiManager.RequestServerStopHostEvent += SteamManager.LeaveLobby;
         }
 
         _uiManager.Initialize();

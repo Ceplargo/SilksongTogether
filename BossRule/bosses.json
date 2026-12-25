@@ -41,14 +41,28 @@
    "object": "Boss Scene",
    "fsm": "Control",
    "state": "Wait For Bench Break",
-   "event": "BENCH BREAK"
+   "event": "BENCH BREAK",
+   "then": "ENTER"
   },
   "refights": [
    {"state": "Idle|Idle 2", "event": "ENTER", "set": {"encounteredAntTrapper": true}, "range": "Reencounter Start Range"}
   ],
   "area": {
-   "kind": "room"
+   "kind": "box",
+   "box": [
+    158.1,
+    0,
+    200,
+    18.8
+   ],
+   "at": [
+    172.2,
+    6.3
+   ]
   },
+  "onward": [
+   {"object": "Boss Scene/Gates/Battle Gate Ant Straight (2)", "from": ["top1"]}
+  ],
   "needs": {},
   "follow": {
    "state": "Enter Pause",
@@ -83,7 +97,17 @@
    "event": "BATTLE START"
   },
   "area": {
-   "kind": "room"
+   "kind": "box",
+   "box": [
+    69.7,
+    0,
+    101.5,
+    30
+   ],
+   "at": [
+    87,
+    3.6
+   ]
   },
   "needs": {},
   "hp": 150,
@@ -129,13 +153,15 @@
     "object": "Bone Flyer Giant",
     "fsm": "Control",
     "var": "P2 HP",
-    "value": 440
+    "value": 440,
+    "threaded": true
    },
    {
     "object": "Bone Flyer Giant",
     "fsm": "Control",
     "var": "P3 HP",
-    "value": 247
+    "value": 247,
+    "threaded": true
    }
   ]
  },
@@ -163,13 +189,15 @@
     "object": "Bone Flyer Giant",
     "fsm": "Control",
     "var": "P2 HP",
-    "value": 520
+    "value": 520,
+    "threaded": true
    },
    {
     "object": "Bone Flyer Giant",
     "fsm": "Control",
     "var": "P3 HP",
-    "value": 292
+    "value": 292,
+    "threaded": true
    }
   ]
  },
@@ -310,7 +338,17 @@
    "event": "BATTLE START"
   },
   "area": {
-   "kind": "room"
+   "kind": "box",
+   "box": [
+    60,
+    34.5,
+    97.2,
+    60
+   ],
+   "at": [
+    87.1,
+    37.6
+   ]
   },
   "needs": {},
   "hp": 580,
@@ -419,7 +457,17 @@
    "event": "BATTLE START|BATTLE START REFIGHT"
   },
   "area": {
-   "kind": "room"
+   "kind": "box",
+   "box": [
+    20,
+    550,
+    90,
+    600
+   ],
+   "at": [
+    49.4,
+    550.6
+   ]
   },
   "needs": {},
   "hp": 1650,
@@ -601,7 +649,17 @@
    {"state": "Dormant Block|Dormant Blocked Idle", "event": "ENTER", "set": {}, "hit": true}
   ],
   "area": {
-   "kind": "room"
+   "kind": "box",
+   "box": [
+    82.9,
+    0,
+    109.1,
+    30
+   ],
+   "at": [
+    91.2,
+    7.6
+   ]
   },
   "needs": {
    "visitedCitadel": false,
@@ -746,7 +804,17 @@
    "event": "ENTER"
   },
   "area": {
-   "kind": "room"
+   "kind": "box",
+   "box": [
+    73.1,
+    95,
+    96,
+    125
+   ],
+   "at": [
+    84.2,
+    104.6
+   ]
   },
   "needs": {},
   "onward": [
@@ -844,7 +912,17 @@
    "event": "INTERACT|WAKE"
   },
   "area": {
-   "kind": "room"
+   "kind": "box",
+   "box": [
+    28,
+    0,
+    60,
+    30
+   ],
+   "at": [
+    38,
+    4.6
+   ]
   },
   "needs": {},
   "hp": 800,
@@ -1168,7 +1246,17 @@
    "event": "BATTLE START"
   },
   "area": {
-   "kind": "room"
+   "kind": "box",
+   "box": [
+    37.9,
+    0,
+    67.1,
+    24
+   ],
+   "at": [
+    57.8,
+    8.6
+   ]
   },
   "end": {
    "object": "Black Thread States Thread Only Variant/Normal World/Boss Scene",
@@ -1430,37 +1518,43 @@
     "object": "Mossbone Mother A",
     "fsm": "Control",
     "var": "HP Half",
-    "value": 244
+    "value": 244,
+    "threaded": true
    },
    {
     "object": "Mossbone Mother A",
     "fsm": "Control",
     "var": "HP P2",
-    "value": 332
+    "value": 332,
+    "threaded": true
    },
    {
     "object": "Mossbone Mother A",
     "fsm": "Control",
     "var": "HP Call Buddy",
-    "value": 314
+    "value": 314,
+    "threaded": true
    },
    {
     "object": "Mossbone Mother B",
     "fsm": "Control",
     "var": "HP Half",
-    "value": 244
+    "value": 244,
+    "threaded": true
    },
    {
     "object": "Mossbone Mother B",
     "fsm": "Control",
     "var": "HP P2",
-    "value": 332
+    "value": 332,
+    "threaded": true
    },
    {
     "object": "Mossbone Mother B",
     "fsm": "Control",
     "var": "HP Call Buddy",
-    "value": 297
+    "value": 297,
+    "threaded": true
    }
   ],
   "beaten": {
@@ -1583,6 +1677,17 @@
    "state": "Rest",
    "event": "WAKE|TOOK DAMAGE"
   },
+  "refights": [
+   {
+    "state": "Init",
+    "event": "ENCOUNTERED",
+    "set": {
+     "BlueAssistantEnemyEncountered": true
+    },
+    "range": "Wake Range",
+    "rests": true
+   }
+  ],
   "area": {
    "kind": "room"
   },

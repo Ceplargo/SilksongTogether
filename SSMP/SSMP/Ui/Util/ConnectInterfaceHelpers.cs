@@ -143,12 +143,12 @@ internal static class ConnectInterfaceHelpers {
     /// Positions the tab buttons to fit within the background panel bounds.
     /// </summary>
     /// <param name="backgroundPanel">The background panel GameObject.</param>
-    /// <param name="matchmakingTab">The matchmaking tab button.</param>
+    /// <param name="codeTab">The invite code tab button.</param>
     /// <param name="steamTab">The steam tab button (optional).</param>
     /// <param name="directIpTab">The direct IP tab button.</param>
     public static void PositionTabButtonsFixed(
         GameObject backgroundPanel,
-        TabButtonComponent matchmakingTab,
+        TabButtonComponent codeTab,
         TabButtonComponent? steamTab,
         TabButtonComponent directIpTab
     ) {
@@ -157,14 +157,14 @@ internal static class ConnectInterfaceHelpers {
         if (steamTab != null) {
             // 3 buttons
             var buttonWidth = (bgWidth - 2 * PanelBorderWidth) / 3f;
-            AdjustButtonFixed(matchmakingTab.GameObject, -buttonWidth, buttonWidth);
+            AdjustButtonFixed(codeTab.GameObject, -buttonWidth, buttonWidth);
             AdjustButtonFixed(steamTab.GameObject, 0f, buttonWidth);
             AdjustButtonFixed(directIpTab.GameObject, buttonWidth, buttonWidth);
         } else {
             // 2 buttons
             var buttonWidth = (bgWidth - 2 * PanelBorderWidth) / 2f;
             var offset = buttonWidth / 2f;
-            AdjustButtonFixed(matchmakingTab.GameObject, -offset, buttonWidth);
+            AdjustButtonFixed(codeTab.GameObject, -offset, buttonWidth);
             AdjustButtonFixed(directIpTab.GameObject, offset, buttonWidth);
         }
     }

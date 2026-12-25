@@ -41,6 +41,9 @@ internal static class ArenaWaves {
     /// <summary>The waves this game started while it followed the room (their BATTLE START reached no live enemy).</summary>
     private static readonly HashSet<BattleWave> StartedFollowing = new();
 
+    /// <summary>When each wave last started in this game, whoever ran the room (ArenaWave.CountsNow).</summary>
+    private static readonly Dictionary<BattleWave, float> WaveStartedAt = new();
+
     /// <summary>The wave children's FSMs given their BATTLE START again since the takeover.</summary>
     private static readonly HashSet<PlayMakerFSM> WokenAgain = new();
 
@@ -67,6 +70,10 @@ internal static class ArenaWaves {
     private static float _wakeUntil = -1f;
 
     private static string? _room;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _room = null;
+
 
     /// <summary>The room's boss was beaten (StartGate.EndFollowed): no arena of it starts here any more.</summary>
     private static bool _won;
@@ -281,7 +288,9 @@ internal static class ArenaWaves {
     /// runner gone mid-wave, the wave never ended and its players stayed shut in (the old build too, held to wave 1: 3 of
     /// 3, b-w1-old-*-p4.log). Each such original leaves its wave, as a death in the game destroys the enemy, and each
     /// running arena counts again. (0.7, NOTES 2609) So does each the runner told had left its wave unfought (ArenaLeft):
-    /// only its parent goes, so one let out alive fights on.
+    /// only its parent goes, so one let out alive fights on. (0.7.2) And an arena with none to take out counts again too: a
+    /// wave this game had done itself while it followed (WaveEndPrefix let nothing end it) stayed on for good, its gates
+    /// shut, where the enemies have no copy (Sea of Sorrow's pirates).
     /// </summary>
     private static void ClearGone() {
         if (!ClearsGone()) return;
@@ -301,9 +310,20 @@ internal static class ArenaWaves {
             var told = TakeLeft(battle, gone);
             Debug.Log($"[BossRule] Took over the arena {PathOf(battle.transform)} at wave {battle.currentWave}: the runner's " +
                       $"kills out of its waves ({kills}); left unfought there, out of them too ({told})");
-            if (gone.Count > 0) battle.CheckEnemies();
+            if ((gone.Count > 0 || CountsAlways()) && CountsNow(battle)) battle.CheckEnemies();
         }
     }
+
+    /// <summary>Whether the arena's latest wave here has had the game's own count (ArenaWave.CountsNow).</summary>
+    private static bool CountsNow(BattleScene battle) {
+        var latest = Math.Max(Kicked.TryGetValue(PathOf(battle.transform), out var k) ? k : 0, battle.currentWave);
+        var wave = battle.waves.ElementAtOrDefault(latest);
+        return ArenaWave.CountsNow(wave != null && WaveStartedAt.TryGetValue(wave, out var at) ? at : null, Time.time - Time.deltaTime);
+    }
+
+    /// <summary>takeover_wave_done's switch (NOTES 3540): off, only an arena whose enemies the runner killed counts again.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool CountsAlways() => true;
 
     /// <summary>The runner's list's originals out of their waves here, added to gone; returns them for the log.</summary>
     private static string TakeLeft(BattleScene battle, List<string> gone) {
@@ -334,6 +354,7 @@ internal static class ArenaWaves {
     /// BATTLE START went to SSMP's originals, switched off here, and was lost.
     /// </summary>
     public static void WaveStartedPostfix(BattleWave __instance) {
+        WaveStartedAt[__instance] = Time.time;
         if (ArenaWins.NotSceneHost?.Invoke() != true) return;
         StartedFollowing.Add(__instance);
         Debug.Log($"[BossRule] A wave started while following: {PathOf(__instance.transform)}");
@@ -449,6 +470,22 @@ internal static class ArenaWaves {
             Debug.Log($"[BossRule] The arena's {piece.Path} breaks with its start here");
             fsm.SetState(piece.Gone);
         }
+
+        // (0.7.2, NOTES 3241) Ant_08's script also shuts the cellar's trapdoor, and opens it once the reward is taken. Its
+        // press spot goes off first, as the skipped states do: a press during the fight would never be answered. Only for a
+        // hero already down in the cellar: the trapdoor lies right under the way in, and shut as a player came in it threw
+        // them back out
+        if (ArenaPiecesRule.StartScript(room) is not { } script || battle.transform.Find(script.Path) is not { } at ||
+            at.GetComponents<PlayMakerFSM>().FirstOrDefault(f => f.FsmName == script.Fsm) is not { } start ||
+            start.ActiveStateName != script.Waits || !at.TryGetComponent<InteractableBase>(out var press) ||
+            InteractManager.BlockingInteractable == press ||
+            start.FsmVariables.GetFsmGameObject("Trapdoor")?.Value is not { } trapdoor || HeroController.SilentInstance is not { } hero ||
+            hero.transitionState != GlobalEnums.HeroTransitionState.WAITING_TO_TRANSITION ||
+            hero.transform.position.y > trapdoor.transform.position.y - 2f || !BreaksAtStart()) return;
+        Debug.Log($"[BossRule] The arena's {script.Path} starts here as in the starter's game");
+        press.Deactivate(false);
+        start.FsmVariables.GetFsmGameObject("Ant Regions")?.Value?.SetActive(true);
+        start.SetState(script.Starts);
     }
 
     private static PlayMakerFSM? PieceFsm(BattleScene battle, ArenaPiecesRule.Piece piece) {
@@ -482,6 +519,7 @@ internal static class ArenaWaves {
         HostLeft.Clear();
         Kicked.Clear();
         StartedFollowing.Clear();
+        WaveStartedAt.Clear();
         LetOut.Clear();
         WokenAgain.Clear();
         _wakeUntil = -1f;

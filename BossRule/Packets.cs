@@ -26,7 +26,10 @@ internal enum BossPacketId {
     RewardGrant,
     RewardGiven,
     RepairHearts,
-    HeartsOn
+    HeartsOn,
+    Revive,
+    GaveUp,
+    Rooms
 }
 
 internal abstract class BossPacket : IPacketData {
@@ -58,7 +61,10 @@ internal abstract class BossPacket : IPacketData {
         BossPacketId.Echo => new PacketDataCollection<EchoState>(),
         BossPacketId.RewardAsk or BossPacketId.RewardGrant or BossPacketId.RewardGiven or BossPacketId.RepairHearts
             or BossPacketId.HeartsOn => new RewardRun(),
-        _ => new Outcome()
+        BossPacketId.Revive or BossPacketId.GaveUp => new Revive(),
+        BossPacketId.Rooms => new PacketDataCollection<Revive>(),  // a player and the room they are in
+        // (0.7.2) a collection: two players' downs, or a down and a revive, in one update both arrive
+        _ => new PacketDataCollection<Outcome>()
     };
 
     protected static void WriteIds(IPacket packet, ushort[] ids) {
@@ -144,14 +150,41 @@ internal class BossReady : BossPacket {
 }
 
 /// <summary>
-/// The sending player went down in the boss fight of a room.
+/// The sending player went down in a room. Waits (0.7.2): its game holds the death while a friend may come; false: it saw
+/// nobody standing with it and dies now.
 /// </summary>
 internal class Downed : BossPacket {
     public string Scene = "";
+    public bool Waits;
 
-    public override void WriteData(IPacket packet) => packet.Write(Scene);
+    public override void WriteData(IPacket packet) {
+        packet.Write(Scene);
+        packet.Write(Waits);
+    }
 
-    public override void ReadData(IPacket packet) => Scene = packet.ReadString();
+    public override void ReadData(IPacket packet) {
+        Scene = packet.ReadString();
+        Waits = packet.ReadBool();
+    }
+}
+
+/// <summary>
+/// (0.7.2) As Revive: the sending player held Up long enough beside the downed Player of this room. As GaveUp: the sending
+/// player's own wait is over (Player is not read).
+/// </summary>
+internal class Revive : BossPacket {
+    public string Scene = "";
+    public ushort Player;
+
+    public override void WriteData(IPacket packet) {
+        packet.Write(Scene);
+        packet.Write(Player);
+    }
+
+    public override void ReadData(IPacket packet) {
+        Scene = packet.ReadString();
+        Player = packet.ReadUShort();
+    }
 }
 
 /// <summary>
@@ -167,22 +200,26 @@ internal class BossDefeated : BossPacket {
 
 /// <summary>
 /// What happens to players of a boss fight: watch, come back (won) or die normally (wiped); Kind is an OutcomeKind.
+/// (0.7.2) To players down outside one too. Self: the receiver's own id.
 /// </summary>
 internal class Outcome : BossPacket {
     public string Scene = "";
     public byte Kind;
     public ushort[] Players = [];
+    public ushort Self;
 
     public override void WriteData(IPacket packet) {
         packet.Write(Scene);
         packet.Write(Kind);
         WriteIds(packet, Players);
+        packet.Write(Self);
     }
 
     public override void ReadData(IPacket packet) {
         Scene = packet.ReadString();
         Kind = packet.ReadByte();
         Players = ReadIds(packet);
+        Self = packet.ReadUShort();
     }
 }
 

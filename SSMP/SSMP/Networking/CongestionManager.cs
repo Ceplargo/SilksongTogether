@@ -7,7 +7,7 @@ namespace SSMP.Networking;
 
 /// <summary>
 /// Congestion manager that adjusts send rates based on RTT measurements.
-/// Only used for UDP/HolePunch transports. Steam transports bypass this entirely.
+/// Only used for UDP transports. Steam transports bypass this entirely.
 /// Uses RttTracker for RTT measurements; reliability is handled by ReliabilityManager.
 /// </summary>
 /// <typeparam name="TOutgoing">The type of the outgoing packet.</typeparam>

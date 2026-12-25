@@ -9,13 +9,22 @@
     <!-- BossRule's Unity-free files, compiled here without the game. -->
     <ItemGroup>
         <Compile Include="..\BossRule\WaitRule.cs" Link="WaitRule.cs"/>
+        <Compile Include="..\BossRule\LogKeeper\OldLogs.cs" Link="OldLogs.cs"/>
+        <Compile Include="..\BossRule\ReviveRule.cs" Link="ReviveRule.cs"/>
+        <Compile Include="..\BossRule\FriendWay.cs" Link="FriendWay.cs"/>
+        <EmbeddedResource Include="..\BossRule\doors.txt" LogicalName="doors.txt"/>
         <Compile Include="..\BossRule\TauntHearing.cs" Link="TauntHearing.cs"/>
         <Compile Include="..\BossRule\DeadLoads.cs" Link="DeadLoads.cs"/>
         <Compile Include="..\BossRule\LampWords.cs" Link="LampWords.cs"/>
+        <Compile Include="..\BossRule\RumbleWords.cs" Link="RumbleWords.cs"/>
+        <Compile Include="..\BossRule\StartleRule.cs" Link="StartleRule.cs"/>
         <Compile Include="..\BossRule\HeldSafe.cs" Link="HeldSafe.cs"/>
         <Compile Include="..\BossRule\LaceHeartRule.cs" Link="LaceHeartRule.cs"/>
+        <Compile Include="..\BossRule\LaceLiftRule.cs" Link="LaceLiftRule.cs"/>
+        <Compile Include="..\BossRule\RoomAgainRule.cs" Link="RoomAgainRule.cs"/>
         <Compile Include="..\BossRule\LilyTraps.cs" Link="LilyTraps.cs"/>
         <Compile Include="..\BossRule\SmashRule.cs" Link="SmashRule.cs"/>
+        <Compile Include="..\BossRule\DrawNumber.cs" Link="DrawNumber.cs"/>
         <Compile Include="..\BossRule\DeathCount.cs" Link="DeathCount.cs"/>
         <Compile Include="..\BossRule\OwnClocks.cs" Link="OwnClocks.cs"/>
         <Compile Include="..\BossRule\StepFollows.cs" Link="StepFollows.cs"/>
@@ -32,8 +41,11 @@
         <Compile Include="..\BossRule\LavaDoor.cs" Link="LavaDoor.cs"/>
         <Compile Include="..\BossRule\LavaPicture.cs" Link="LavaPicture.cs"/>
         <Compile Include="..\BossRule\LiftPicture.cs" Link="LiftPicture.cs"/>
+        <Compile Include="..\BossRule\FleaPicture.cs" Link="FleaPicture.cs"/>
         <Compile Include="..\BossRule\HeroHide.cs" Link="HeroHide.cs"/>
         <Compile Include="..\BossRule\ReadyWait.cs" Link="ReadyWait.cs"/>
+        <Compile Include="..\BossRule\KnownPlayer.cs" Link="KnownPlayer.cs"/>
+        <Compile Include="..\BossRule\FilmHold.cs" Link="FilmHold.cs"/>
         <Compile Include="..\BossRule\BossCatalog.cs" Link="BossCatalog.cs"/>
         <Compile Include="..\BossRule\FightTracker.cs" Link="FightTracker.cs"/>
         <Compile Include="..\BossRule\BossScaling.cs" Link="BossScaling.cs"/>

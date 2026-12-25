@@ -6,6 +6,12 @@ namespace SSMP.Tests;
 // 0.7 hits: Lace's Combo Slash, on two or three frames in the host's game, went on and off in the copy before a physics
 // step ran with it at lag 50 (NOTES 1667 (7))
 public class ShortBoxTests {
+    // 0.7.2: a lost on's box waited for the scene host's next word to go off (NOTES 3012)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_held_off_needs_no_further_word(bool copyOn) => Assert.True(ShortBox.ReleasesItself(copyOn));
+
     // 0.7.1: the Coral Judge's short swings at lag 50, her child update's off in the frame the box came on: 12 of the 13
     // missing boxes against 5 of 1,594 shown (NOTES 2886)
     [Fact]

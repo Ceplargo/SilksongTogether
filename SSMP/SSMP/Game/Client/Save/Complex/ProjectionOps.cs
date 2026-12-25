@@ -98,6 +98,18 @@ internal static class ProjectionOps {
     }
 
     /// <summary>
+    /// (0.7.2 joins) A shared update without the new values (Last members) that <paramref name="takes"/> refuses: older
+    /// than the stored one. Changes to add, and Max members, count whenever they come.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The update is not a valid encoding.</exception>
+    public static byte[] WithoutOlder(byte[] update, ComplexFieldSpec spec, Func<EntryChange, bool> takes) {
+        var (absolute, changes) = Decode(update);
+        var older = changes.RemoveAll(change =>
+            spec.SharedMembers.TryGetValue(change.Member, out var rule) && rule == MergeRule.Last && !takes(change));
+        return older == 0 ? update : Encode(absolute, changes);
+    }
+
+    /// <summary>
     /// Encode changes: one byte (1 for a full snapshot, 0 for changes), the count, then each entry, member and value.
     /// </summary>
     public static byte[] Encode(bool snapshot, IReadOnlyList<EntryChange> changes) {

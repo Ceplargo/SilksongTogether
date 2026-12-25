@@ -94,11 +94,6 @@ internal class ModSettings : IModSettings {
     public ServerSettings? ServerSettings { get; set; }
 
     /// <summary>
-    /// The settings for the MatchMaking Server (MMS).
-    /// </summary>
-    public MmsSettings MmsSettings { get; set; } = new();
-    
-    /// <summary>
     /// Load the mod settings from file or create a new instance.
     /// </summary>
     /// <returns>The mod settings instance.</returns>

@@ -8,7 +8,6 @@ using SSMP.Game.Settings;
 using SSMP.Networking.Packet;
 using SSMP.Networking.Server;
 using SSMP.Networking.Transport.Common;
-using SSMP.Networking.Transport.HolePunch;
 using SSMP.Networking.Transport.SteamP2P;
 using SSMP.Networking.Transport.UDP;
 using SSMP.Game.Server.Save;
@@ -79,6 +78,13 @@ internal class ModServerManager : ServerManager {
     }
 
     /// <inheritdoc />
+    protected override string? OwnGameVersion => GameVersion.Own();
+
+    /// <inheritdoc />
+    protected override bool NeedsCode(string uniqueIdentifier) =>
+        !(ulong.TryParse(uniqueIdentifier, out var steamId) && SteamManager.IsFriend(steamId));
+
+    /// <inheritdoc />
     public override void Initialize() {
         base.Initialize();
 
@@ -87,12 +93,11 @@ internal class ModServerManager : ServerManager {
         AddonManager.LoadAddons();
 
         // Register handlers for UI events
-        _uiManager.RequestServerStartHostEvent += (_, port, _, transportType, _) =>
+        _uiManager.RequestServerStartHostEvent += (_, port, _, transportType, inviteSecret) => {
+            InviteSecret = inviteSecret;
             OnRequestServerStartHost(port, _modSettings.FullSynchronisation, transportType);
+        };
         _uiManager.RequestServerStopHostEvent += OnStopHost;
-        PlayerConnectEvent += _ => UpdateMatchmakingRemotePlayerCount();
-        PlayerDisconnectEvent += _ => UpdateMatchmakingRemotePlayerCount();
-        ServerShutdownEvent += () => UpdateMatchmakingRemotePlayerCount(0);
 
         // (coop, 0.7) On for as long as the game runs, not taken off at a server stop: only this puts it on, so a second
         // hosting in the same game wrote no friends' data with the host's saves. OnGameSave does nothing with no server.
@@ -204,19 +209,10 @@ internal class ModServerManager : ServerManager {
         IEncryptedTransportServer transportServer = transportType switch {
             TransportType.Udp => new UdpEncryptedTransportServer(),
             TransportType.Steam => new SteamEncryptedTransportServer(),
-            TransportType.HolePunch => CreateHolePunchServer(),
             _ => throw new ArgumentOutOfRangeException(nameof(transportType), transportType, null)
         };
 
         Start(port, fullSynchronisation, transportServer);
-        UpdateMatchmakingRemotePlayerCount();
-    }
-
-    /// <summary>
-    /// Creates a HolePunch server with the MmsClient for lobby cleanup on shutdown.
-    /// </summary>
-    private HolePunchEncryptedTransportServer CreateHolePunchServer() {
-        return new HolePunchEncryptedTransportServer(_uiManager.ConnectInterface.MmsClient);
     }
 
     /// <inheritdoc />
@@ -233,24 +229,6 @@ internal class ModServerManager : ServerManager {
 
         CommandManager.DeregisterCommand(_settingsCommand);
         CommandManager.DeregisterCommand(_lobbyOnlyCommand);
-    }
-
-    /// <summary>
-    /// Pushes the current remote-player count to MMS heartbeat state.
-    /// </summary>
-    /// <param name="count">The number of players to set in the update, or -1 if the number needs to be retrieved
-    /// from the server.</param>
-    private void UpdateMatchmakingRemotePlayerCount(int count = -1) {
-        if (count != -1) {
-            _uiManager.ConnectInterface.MmsClient.SetConnectedPlayers(count);
-            return;
-        }
-
-        var hostAuthKey = _modSettings.AuthKey;
-        var remotePlayerCount = hostAuthKey == null
-            ? 0
-            : Players.Count(player => player.AuthKey != hostAuthKey);
-        _uiManager.ConnectInterface.MmsClient.SetConnectedPlayers(remotePlayerCount);
     }
 
     /// <summary>

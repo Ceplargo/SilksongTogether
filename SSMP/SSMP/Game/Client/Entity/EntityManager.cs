@@ -117,6 +117,7 @@ internal class EntityManager {
         SilkRubble.Register();
 
         EntityFsmActions.EntitySpawnEvent += OnGameObjectSpawned;
+        Entity.BeastCountsFlies += SettleBeastFlies;
         SceneManager.sceneLoaded += OnSceneLoaded;
         SceneManager.activeSceneChanged += OnSceneChanged;
 
@@ -139,6 +140,7 @@ internal class EntityManager {
         SilkRubble.Deregister();
 
         EntityFsmActions.EntitySpawnEvent -= OnGameObjectSpawned;
+        Entity.BeastCountsFlies -= SettleBeastFlies;
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SceneManager.activeSceneChanged -= OnSceneChanged;
         if (_unloadHooked != null) _unloadHooked.UnloadingLevel -= OnUnloadingLevel;
@@ -248,6 +250,8 @@ internal class EntityManager {
 
         if (!processor.Success) {
             Logger.Warn($"Could not process game object of spawned entity: {spawnedObject.name}");
+        } else {
+            processor.Entities[0].LetOut = spawningType == EntityType.GargantGloom;
         }
     }
 
@@ -576,10 +580,11 @@ internal class EntityManager {
         // An entity spawn the other games cannot build stays a copy of the FSM action that spawned it, so they still
         // see it. A projectile whose name contains its enemy's ("Trobbio Bomb") matches the enemy's registry entry,
         // and as an entity spawn it failed in their games, so they saw nothing
+        var letOut = details.Action is SendEventByName;  // (coop, 0.7.2) a Gloom Beast's fly (EntitySpawnRules.LetsFlyOut)
         if (EntityRegistry.TryGetEntry(details.GameObject, out var spawnedEntry)) {
             if (!EntitySpawner.CanSpawn(spawnedEntry.Type) ||
                 !EntitySpawnRules.SpawnsObject(spawnedEntry.Type, details.GameObject.name,
-                    details.Action?.Fsm?.GameObject?.name)) return false;
+                    details.Action?.Fsm?.GameObject?.name, letOut)) return false;
             if (EntitySpawnRules.WaitsForSceneRole(spawnedEntry.Type, _sceneRoleDetermined)) {
                 _startupSpawns.Add(details);
                 Logger.Debug($"Holding native startup spawn: {details.GameObject.name}");
@@ -623,8 +628,48 @@ internal class EntityManager {
             $"Notifying server of entity ({spawningGameObject.name}, {entry.Type}) spawning entity ({details.GameObject.name}, {topLevel.Type}) with ID {topLevel.Id}"
         );
         _netClient.UpdateManager.SetEntitySpawn(topLevel.Id, entry.Type, topLevel.Type);
+        if (letOut) {
+            topLevel.LetOut = true;
+            topLevel.SendsFsmWhole();  // its FSM ran before this registration
+        }
 
         return true;
+    }
+
+    /// <summary>
+    /// (coop, 0.7.2) Brings a Gloom Beast's flies to its four, those out and those waiting in its Hatchlings folder
+    /// (EntitySpawnRules.CountsFlies). A fly out is the nearest Beast's: after a takeover no game knows which let it out.
+    /// </summary>
+    private void SettleBeastFlies(Entity beast) {
+        var beasts = _entities.Values.Where(e => e.Type == EntityType.GargantGloom && e.Object.Host != null).ToList();
+        var flying = _entities.Values.Count(e => e.LetOut && e.Object.Host != null && e.Object.Host.activeInHierarchy &&
+            EntitySpawnRules.FlyIsOut(Entity.ControlState(e.Object.Host), e.Object.Host.GetComponent<HealthManager>().isDead) &&
+            beasts.OrderBy(b => Vector2.Distance(b.Object.Host.transform.position, e.Object.Host.transform.position)).First() == beast);
+
+        var control = FSMUtility.LocateMyFSM(beast.Object.Host, "Control");
+        var folder = control.FsmVariables.FindFsmGameObject("Hatchlings").Value.transform;
+        var prefab = control.FsmStates.SelectMany(s => s.Actions).OfType<CreateObject>().First().gameObject.Value;
+        folder.SetParent(null);  // as its Spawn Gloomflies does, which a taken-over Beast never ran
+        var waiting = EntitySpawnRules.WaitingFlies(flying);
+        if (folder.childCount != waiting) {
+            Logger.Info($"(coop) {beast.Object.Host.name}: {flying} flies out, {folder.childCount} waiting, now {waiting}");
+        }
+
+        while (folder.childCount > waiting) {
+            var extra = folder.GetChild(folder.childCount - 1);
+            extra.SetParent(null);
+            Object.Destroy(extra.gameObject);
+        }
+
+        while (folder.childCount < waiting) {
+            var fly = Object.Instantiate(prefab, folder.position, Quaternion.identity);
+            var own = FSMUtility.LocateMyFSM(fly, "Control").FsmVariables;
+            own.FindFsmBool("Respawner").Value = true;
+            own.FindFsmGameObject("Respawn Folder").Value = folder.gameObject;
+            // not drawn for the frame before its Start hides it
+            if (fly.TryGetComponent<MeshRenderer>(out var mesh)) mesh.enabled = false;
+            fly.transform.SetParent(folder);
+        }
     }
 
     private void ResolveStartupSpawns() {

@@ -9,7 +9,14 @@ namespace BossRule;
 /// How a boss fight starts: an FSM that waits in <c>State</c> until <c>Event</c> (kind "fsm"), or a BattleScene
 /// (kind "battleScene").
 /// </summary>
-internal record BossStart(string Kind, string? Object, string? Fsm, string? State, string? Event) {
+internal record BossStart(string Kind, string? Object, string? Fsm, string? State, string? Event, string? Then = null) {
+    /// <summary>
+    /// (0.7.2) The event its room makes by itself after that start event (<c>Then</c>), which the FSM hears only once past
+    /// the first: the Ant Trapper's trap bench sends BENCH BREAK and drops its player through her Start Range (ENTER).
+    /// Null for a refight's event.
+    /// </summary>
+    public string? ThenAfter(string sent) => Has(Event, sent) ? Then : null;
+
     /// <summary>
     /// Whether this fight's FSM, in <paramref name="state"/>, starts on <paramref name="fsmEvent"/>: each is one of the
     /// '|'-separated parts of <c>State</c> and <c>Event</c>.
@@ -40,17 +47,31 @@ internal record BossStart(string Kind, string? Object, string? Fsm, string? Stat
 
 /// <summary>
 /// Where players count as in the arena: inside a trigger object's collider (kind "trigger"), or anywhere in the room
-/// (kind "room").
+/// (kind "room"). (0.7.2) Kind "box": inside a box of the room, its left, bottom, right and top, a hero's half past the
+/// room's gates: a boss whose start had no trigger to name counted the whole room, so its start went at once and shut a
+/// friend out at the door.
 /// </summary>
-internal record BossArea(string Kind, string? Object);
+internal record BossArea(string Kind, string? Object, IReadOnlyList<float>? Box = null) {
+    /// <summary>Whether that place is inside the box; false for the other kinds.</summary>
+    public bool BoxHolds(float x, float y) =>
+        Box is { Count: 4 } b && x >= b[0] && y >= b[1] && x <= b[2] && y <= b[3];
+
+    /// <summary>
+    /// Whether a gate's close waits for this game's hero (BossGates): in a box room, while the hero is outside the box.
+    /// </summary>
+    public bool GateWaits(string fsmEvent, float x, float y) =>
+        Kind == "box" && fsmEvent is "BG CLOSE" or "BG QUICK CLOSE" && !BoxHolds(x, y);
+}
 
 /// <summary>
 /// A number the boss compares with its health to change phase, with its value at the boss's base health: an FSM
 /// variable (<c>Var</c>), or a fixed number in an action, the first of type <c>Action</c> in <c>State</c>, its field
 /// <c>Field</c> (Fourth Chorus's HP Check states compare with 451, 326 and 201 written in the action).
+/// <c>Threaded</c> (0.7.2): in an Act 3 save the boss's FSM reads it after the game multiplied a void-taken boss's health,
+/// so it follows that multiplier (the Savage Beastfly's 880 for 440); without it, it does not (the Vampire Gnat's 389).
 /// </summary>
 internal record BossPhase(string Object, string Fsm, string? Var, float Value, string? State = null, string? Action = null,
-    string? Field = null);
+    string? Field = null, bool Threaded = false);
 
 /// <summary>
 /// For an arena whose intro runs in the scene host's game only: once the scene host's start FSM is in <c>State</c>,
@@ -203,14 +224,15 @@ internal static class BossCatalog {
             (string) Need("gate")!,
             (string) Need("boss")!,
             new BossStart((string) start["kind"]!, (string?) start["object"], (string?) start["fsm"],
-                (string?) start["state"], (string?) start["event"]),
-            new BossArea((string) area["kind"]!, (string?) area["object"]),
+                (string?) start["state"], (string?) start["event"], (string?) start["then"]),
+            new BossArea((string) area["kind"]!, (string?) area["object"],
+                (area["box"] as JArray)?.Select(n => (float) n).ToArray()),
             (e["needs"] as JObject)?.Properties().ToDictionary(p => p.Name, p => (bool) p.Value)
             ?? new Dictionary<string, bool>(),
             (int) Need("hp"),
             (e["phases"] as JArray)?.Select(p =>
                 new BossPhase((string) p["object"]!, (string) p["fsm"]!, (string?) p["var"], (float) p["value"]!,
-                    (string?) p["state"], (string?) p["action"], (string?) p["field"])
+                    (string?) p["state"], (string?) p["action"], (string?) p["field"], (bool?) p["threaded"] ?? false)
             ).ToList() ?? new List<BossPhase>(),
             (e["bodyHp"] as JObject)?.Properties().ToDictionary(p => p.Name, p => (int) p.Value),
             e["follow"] is JObject follow

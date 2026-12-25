@@ -25,6 +25,7 @@
         <Compile Include="..\SSMP\Game\Client\Save\GeoRockHold.cs" Link="Linked\GeoRockHold.cs"/>
         <Compile Include="..\SSMP\Game\Client\Save\StoredApart.cs" Link="Linked\StoredApart.cs"/>
         <Compile Include="..\SSMP\Networking\Transport\SteamP2P\LobbyGate.cs" Link="Linked\LobbyGate.cs"/>
+        <Compile Include="..\SSMP\Networking\Transport\SteamP2P\OwnSession.cs" Link="Linked\OwnSession.cs"/>
         <Compile Include="..\SSMP\Game\Client\ThunkSpark.cs" Link="Linked\ThunkSpark.cs"/>
         <Compile Include="..\SSMP\Game\Client\HitPieces.cs" Link="Linked\HitPieces.cs"/>
         <Compile Include="..\SSMP\Game\Client\NeedleParry.cs" Link="Linked\NeedleParry.cs"/>
@@ -97,8 +98,6 @@
         <Compile Include="..\SSMP\Game\Server\UsernameRules.cs" Link="Linked\UsernameRules.cs"/>
         <Compile Include="..\SSMP\Game\Client\PersonalCocoon.cs" Link="Linked\PersonalCocoon.cs"/>
         <Compile Include="..\SSMP\Game\Client\GrubCocoonHits.cs" Link="Linked\GrubCocoonHits.cs"/>
-        <Compile Include="..\SSMP\Ui\Component\LobbyVisibility.cs" Link="Linked\LobbyVisibility.cs"/>
-        <Compile Include="..\SSMP\Networking\Matchmaking\Protocol\MmsModels.cs" Link="Linked\MmsModels.cs"/>
         <Compile Include="..\SSMP\Game\Server\BugMark.cs" Link="Linked\BugMark.cs"/>
         <Compile Include="..\SSMP\Game\Client\Save\HeldSaveUpdates.cs" Link="Linked\HeldSaveUpdates.cs"/>
         <Compile Include="..\SSMP\Game\Server\Save\AppliedSaveNumbers.cs" Link="Linked\AppliedSaveNumbers.cs"/>
@@ -113,6 +112,8 @@
         <Compile Include="..\SSMP\Networking\Packet\Pieces.cs" Link="Linked\Pieces.cs"/>
         <Compile Include="..\SSMP\Networking\ResendRules.cs" Link="Linked\ResendRules.cs"/>
         <Compile Include="..\SSMP\Networking\AckLoss.cs" Link="Linked\AckLoss.cs"/>
+        <Compile Include="..\SSMP\Networking\Packet\EarlyMessages.cs" Link="Linked\EarlyMessages.cs"/>
+        <Compile Include="..\SSMP\Networking\Packet\PacketHandlerRegistry.cs" Link="Linked\PacketHandlerRegistry.cs"/>
         <Compile Include="..\SSMP\Game\Client\StillResend.cs" Link="Linked\StillResend.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\ThrownSends.cs" Link="Linked\ThrownSends.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\ThrownBreaks.cs" Link="Linked\ThrownBreaks.cs"/>
@@ -140,6 +141,9 @@
         <Compile Include="..\SSMP\Game\Client\RockBounces.cs" Link="Linked\RockBounces.cs"/>
         <Compile Include="..\SSMP\Game\Client\CopyStopRule.cs" Link="Linked\CopyStopRule.cs"/>
         <Compile Include="..\SSMP\Game\Client\SlashRepeatRule.cs" Link="Linked\SlashRepeatRule.cs"/>
+        <Compile Include="..\SSMP\Animation\AnimationClip.cs" Link="Linked\AnimationClip.cs"/>
+        <Compile Include="..\SSMP\Animation\Effects\QuickSwing.cs" Link="Linked\QuickSwing.cs"/>
+        <Compile Include="..\SSMP\Animation\Effects\SlashBox.cs" Link="Linked\SlashBox.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\SceneScan.cs" Link="Linked\SceneScan.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\ReplayedVelocity.cs" Link="Linked\ReplayedVelocity.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\RoarLock.cs" Link="Linked\RoarLock.cs"/>
@@ -193,6 +197,7 @@
         <Compile Include="..\SSMP\Game\Client\Entity\Component\BlockedHits.cs" Link="Linked\BlockedHits.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\WorldDamage.cs" Link="Linked\WorldDamage.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\CorpseFuses.cs" Link="Linked\CorpseFuses.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\Component\FollowedCorpses.cs" Link="Linked\FollowedCorpses.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\CorpseAnimators.cs" Link="Linked\CorpseAnimators.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Component\ThrownContacts.cs" Link="Linked\ThrownContacts.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\HiddenFacing.cs" Link="Linked\HiddenFacing.cs"/>
@@ -245,6 +250,13 @@
         <Compile Include="..\SSMP\Game\Client\Entity\Action\ColliderResets.cs" Link="Linked\ColliderResets.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\Action\RoofSlams.cs" Link="Linked\RoofSlams.cs"/>
         <Compile Include="..\SSMP\Game\Client\Entity\HiddenFsms.cs" Link="Linked\HiddenFsms.cs"/>
+        <Compile Include="..\SSMP\Networking\JoinVersions.cs" Link="Linked\JoinVersions.cs"/>
+        <Compile Include="..\SSMP\Networking\InviteCode.cs" Link="Linked\InviteCode.cs"/>
+        <Compile Include="..\SSMP\Animation\Effects\Tools\ToolsOut.cs" Link="Linked\ToolsOut.cs"/>
+        <Compile Include="..\SSMP\Game\Client\Entity\FarCalls.cs" Link="Linked\FarCalls.cs"/>
+        <Compile Include="..\SSMP\Internals\CrestType.cs" Link="Linked\CrestType.cs"/>
+        <Compile Include="..\SSMP\Logging\Logger.cs" Link="Linked\Logger.cs"/>
+        <Compile Include="..\SSMP\Logging\ILogger.cs" Link="Linked\ILogger.cs"/>
     </ItemGroup>
 
     <ItemGroup>

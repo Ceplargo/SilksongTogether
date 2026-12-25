@@ -74,6 +74,10 @@ internal static class TollFollow {
     }
 
     private static string? _scene;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _scene = null;
+
     private static float _nextLook;
     private static PlayMakerFSM[] _machines = [];
     private static readonly List<Retract> Retracts = [];

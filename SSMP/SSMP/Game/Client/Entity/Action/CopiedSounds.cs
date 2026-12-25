@@ -28,7 +28,9 @@ internal static class CopiedSounds {
         "THUMP", "CHAPEL MUSIC STOP", "BEAST DEFEATED", "COCOON DESTROY", "SPIKE SPREE", "SPIKE CLEANUP",
         "SPINNER MID DEATH", "KILL PILGRIMS", "FINAL PHASE", "BOSS DEATH", "TENSION STOP", "LEAVE",
         // (0.7 sounds A) Bonetown's Skull King's Appear and Invading Idle: the room's invasion crowd and cowering residents
-        "NPC COWER START"
+        "NPC COWER START",
+        // (0.7.2) the Roachkeeper Chef's stomps, swipes and dives: his arena's floor dips and splashes, its cauldrons bob
+        "FLOOR SMASH"
     ];
 
     /// <summary>

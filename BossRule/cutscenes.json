@@ -159,10 +159,17 @@
     },
     "note": "Act 1's end: after the Last Judge, walking to the gate (CheckTrackTriggerCount) plays the gate's video (StartCinematic) and moves the hero to the Citadel (Coral_10, left_firstEntrance).",
     "probe": {
+      "gate": "left1",
       "at": "Gate Open Trigger",
       "length_s": 45
     },
-    "follow": false
+    "follow": true,
+    "skip": [
+      "Gate Cinematic",
+      "Cinematic Started",
+      "Cinematic Ended",
+      "Next Scene"
+    ]
   },
   {
     "name": "mr_mushroom",
@@ -246,7 +253,8 @@
           "BG Control"
         ]
       ],
-      "walk_to": true
+      "walk_to": true,
+      "unhurt": true
     },
     "needs": {
       "spinnerDefeated": false
@@ -603,6 +611,66 @@
     }
   },
   {
+    "name": "crest_shaman_tut04",
+    "kind": "ability",
+    "scenes": [
+      "Tut_04"
+    ],
+    "object": "States/Intro Scene/Snail Shamans Set/Crest Get Shrine",
+    "fsm": "Control",
+    "release": "End 2",
+    "cancel": "Cancel",
+    "skip": [
+      "To Memory"
+    ],
+    "start": [
+      "Jump Up"
+    ],
+    "values": [
+      "completedMemory_shaman"
+    ],
+    "how": "bind",
+    "note": "(0.7.2) The Shaman's crest: the same Control as crest_reaper's (its Spinner type gives the crest Spell), once for either shrine: the crest once unlocked turns both off.",
+    "probe": {
+      "presses": {
+        "Can Bind": "BIND",
+        "Rebind Ready": "BIND"
+      },
+      "length_s": 120,
+      "walk_to": true
+    }
+  },
+  {
+    "name": "crest_shaman_tut05",
+    "kind": "ability",
+    "scenes": [
+      "Tut_05"
+    ],
+    "object": "Crest Get Shrine",
+    "fsm": "Control",
+    "release": "End 2",
+    "cancel": "Cancel",
+    "skip": [
+      "To Memory"
+    ],
+    "start": [
+      "Jump Up"
+    ],
+    "values": [
+      "completedMemory_shaman"
+    ],
+    "how": "bind",
+    "note": "(0.7.2) The Shaman's crest: the same Control as crest_reaper's (its Spinner type gives the crest Spell), once for either shrine: the crest once unlocked turns both off.",
+    "probe": {
+      "presses": {
+        "Can Bind": "BIND",
+        "Rebind Ready": "BIND"
+      },
+      "length_s": 120,
+      "walk_to": true
+    }
+  },
+  {
     "name": "shrine_harpoon_dash",
     "kind": "ability",
     "scenes": [
@@ -820,10 +888,11 @@
     "values": [],
     "needs": {
       "defeatedBellBeast": true,
-      "UnlockedFastTravel": true
+      "UnlockedFastTravel": true,
+      "UnlockedDocksStation": true
     },
     "how": "event",
-    "note": "The bell rung, the Bell Beast comes, the rider picks a station and travels through the cinematic scene Cinematic_Stag_travel; at the station Hero Fling Out drops the hero. A new game's beast is at no station: in Bone_05 (on there after its fight) its Wait For Call takes INTERACT (Hero Call), it comes, and INTERACT at Idle opens the map (Open map), where CoopQA travelto picks a station. (0.3.21) The other games follow it from Appear Delay with their own heroes (keeps_hero): their beast comes too, and the rider's own states (the call's pose, the map, the jump and fling, the travel) are skipped.",
+    "note": "The bell rung, the Bell Beast comes, the rider picks a station and travels through the cinematic scene Cinematic_Stag_travel; at the station Hero Fling Out drops the hero. A new game's beast is at no station: in Bone_05 (on there after its fight) its Wait For Call takes INTERACT (Hero Call), it comes, and INTERACT at Idle opens the map (Open map), where CoopQA travelto picks a station, open as a player's is: at a locked one the arrival never runs, and the rider can lose no health after it (NOTES 3492). (0.3.21) The other games follow it from Appear Delay with their own heroes (keeps_hero): their beast comes too, and the rider's own states (the call's pose, the map, the jump and fling, the travel) are skipped.",
     "probe": {
       "event": "INTERACT",
       "direct": true,
@@ -919,7 +988,13 @@
       "at": "left1",
       "length_s": 60
     },
-    "follow": false
+    "follow": true,
+    "by_door": true,
+    "skip": [
+      "Gate Cinematic",
+      "Cinematic Ended",
+      "Next Scene"
+    ]
   },
   {
     "name": "song_20_entry",
@@ -1012,7 +1087,8 @@
     "object": "DJ Get Sequence",
     "fsm": "DJ Get Sequence",
     "start": [
-      "Needolin Lock"
+      "Needolin Lock",
+      "Fade Atmos"
     ],
     "values": [
       "hasDoubleJump"
@@ -1025,9 +1101,12 @@
     "note": "The tuning fork: with the hero in its Region (In Range: CheckTrackTriggerCountV2) the Needolin played for 1 s (Playing Wait: CheckHeroPerformanceRegion, IgnoreNeedolinRange) locks it (Needolin Lock), the fork plays and breaks, the double jump's message shows (Msg), and Return Control sets visitedUpperSlab and saves GAINED_DOUBLE_JUMP. Whether the probe's place (at) is inside Region is unknown until it runs.",
     "probe": {
       "at": "DJ Get Sequence",
+      "gate": "left1",
       "length_s": 90
     },
-    "follow": false
+    "follow": true,
+    "release": "Return Control",
+    "gather": "Needolin Range"
   },
   {
     "name": "silk_intro",
@@ -1053,7 +1132,8 @@
       "unhurt": true
     },
     "release": "Silk Enter",
-    "follow": true
+    "follow": true,
+    "fight_starts": true
   },
   {
     "name": "tube_ride",

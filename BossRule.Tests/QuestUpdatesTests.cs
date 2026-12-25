@@ -17,6 +17,14 @@ public class QuestUpdatesTests {
     }
 
     [Fact]
+    public void A_wish_taken_finished_and_moved_on_are_told_apart() {
+        Assert.True(_updates.Shows(QuestUpdates.Change("Citadel Investigate", done: false), false, 100f));
+        Assert.True(_updates.Shows(QuestUpdates.Change("Citadel Investigate", done: true), true, 100.1f));
+        Assert.True(_updates.Shows("Citadel Investigate", true, 100.2f));
+        Assert.False(_updates.Shows(QuestUpdates.Change("Citadel Investigate", done: false), true, 100.3f));
+    }
+
+    [Fact]
     public void This_games_own_two_both_show() {
         Assert.True(_updates.Shows("Steel Sentinel", false, 100f));
         Assert.True(_updates.Shows("Steel Sentinel", false, 101f));

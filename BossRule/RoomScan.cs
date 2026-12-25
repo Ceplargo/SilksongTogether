@@ -7,7 +7,7 @@ namespace BossRule;
 
 /// <summary>
 /// (optimization fix J) Every component of a type in the loaded room scenes, for the timed looks of CutsceneFollower,
-/// FreeStarts, TollFollow, FightFollow, Spectate, ArenaWaves, ArenaWins, MazeFollow, ClockFollow and StepFollow (HiddenAreas' masks list themselves since fix C). FindObjectsByType walks every object the game holds, and late in a
+/// FreeStarts, TollFollow, FightFollow, Spectate, ArenaWaves, ArenaWins, MazeFollow, ClockFollow, StepFollow, GroundBells, GroundPins and SceneObjects (0.7.2) (HiddenAreas' masks list themselves since fix C). FindObjectsByType walks every object the game holds, and late in a
 /// long session the game's own effect pool (GlobalPool, in DontDestroyOnLoad) holds tens of thousands: each look took 25 to
 /// 75 ms, and together they froze both games about every 0.5 s in plan2's boss block (test PC job 62: 119 freezes of
 /// 0.1 s or more in her 40 s fight, 1 with the four looks off). The rooms' own objects are all those looks want.

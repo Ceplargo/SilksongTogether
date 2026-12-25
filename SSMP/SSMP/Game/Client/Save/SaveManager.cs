@@ -1932,6 +1932,7 @@ internal class SaveManager {
         // (0.7.1 hits) last: the crests' unlocks above make their slots new. If it can't be put on, nothing is sent over it
         try {
             if (_keptLoadout != null && Loadout.Keeps()) Loadout.PutOn(_keptLoadout);
+            Loadout.WearsNewest();
             _loadout.Joined(PlayerData.instance, Loadout.Read());
         } catch (Exception e) {
             Logger.Error($"Could not put on the kept loadout, it stays in the host's save as it is:\n{e}");

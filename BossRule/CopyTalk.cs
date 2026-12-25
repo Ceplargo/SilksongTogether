@@ -28,6 +28,10 @@ internal static class CopyTalk {
     public static Func<string>? Username;
 
     private static string? _scene;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _scene = null;
+
     private static bool _host;
     private static float _next;
     private static int _looks;

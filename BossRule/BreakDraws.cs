@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using Random = UnityEngine.Random;
 
 namespace BossRule;
 
@@ -12,7 +15,8 @@ namespace BossRule;
 /// its own angle and speed for each piece it flings (Breakable.FlingDebrisPart), and Dock_04's barrel rock rolled its own
 /// 50% to hide (DeactivateRandomly, in its Start the next frame), so the rock flew up to 10 units off the other game's,
 /// or in one game only, and hurt each player only where it flew on their screen. Now each piece draws by its room and
-/// path (SmashRule.PieceSeed), and a piece that hides at random rolls by its breakable's as it wakes. Only those draws: the
+/// path (SmashRule.PieceSeed), a lava rock also by the visit's number (Number), and a piece that hides at random rolls by
+/// its breakable's as it wakes. Only those draws: the
 /// break's money and item drops are still each game's own. The game's own random numbers go on as they were after.
 /// </summary>
 internal static class BreakDraws {
@@ -21,11 +25,49 @@ internal static class BreakDraws {
     public static bool DrawsAlike() => true;
 
     /// <summary>
-    /// (0.7.1 world, NOTES 3231) The room's name is in the draws. By their paths alone the Dock Foremen's three barrel rocks
-    /// hid on every visit, as in 19 other rooms. barrel_rocks+room's twin skips it: the path alone again.
+    /// (0.7.2, NOTES 3440) A lava rock draws by a number the room's players share too, new each time the room loads, so a
+    /// barrel that throws its rock on one visit may not on the next, as in the game alone. barrel_rocks+anew's twin skips it:
+    /// each barrel does the same on every visit. The other pieces need no number: a room that loads with props broken lays
+    /// them out before one could arrive.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static bool SeedsRoom() => true;
+    public static bool DrawsAnew() => true;
+
+    /// <summary>Sends to the room's other players, and whether one is in this game's room; set by the client add-on.</summary>
+    public static Action<string, string>? Send;
+    public static Func<bool>? Company;
+
+    private const float AskAgain = 0.25f;
+    private const int Asks = 8;
+    private static int _number, _room, _asked;
+    private static float _loaded, _next;
+    private static bool _heard;
+
+    /// <summary>Once per frame: a new number as a room loads, asked against the other players' as soon as one is here.</summary>
+    public static void Tick() {
+        if (GameManager.SilentInstance is not { } game || string.IsNullOrEmpty(game.sceneName)) return;
+        var scene = SceneManager.GetSceneByName(game.sceneName);
+        if (!scene.isLoaded) return;
+        if (scene.handle != _room) {  // a room loaded again (a respawn in it) counts as a new visit
+            (_room, _asked, _loaded, _next, _heard) = (scene.handle, 0, Time.unscaledTime, 0f, false);
+            _number = Guid.NewGuid().GetHashCode() & int.MaxValue;  // not the game's own random numbers
+        }
+
+        if (_heard || _asked >= Asks || Time.unscaledTime < _next || Company?.Invoke() != true) return;
+        _asked++;
+        _next = Time.unscaledTime + AskAgain;
+        Send?.Invoke(game.sceneName, DrawNumber.Text(DrawNumber.Ask, _number));
+    }
+
+    /// <summary>Another player's number, for this game's room; false for any other text.</summary>
+    public static bool Heard(string room, string text) {
+        if (DrawNumber.Hear(_number, text) is not { } heard) return false;
+        if (room != GameManager.SilentInstance?.sceneName || SceneManager.GetSceneByName(room).handle != _room) return true;
+        if (!_heard) Debug.Log($"[BossRule] Break draws in {room}: {heard.Number}, {Time.unscaledTime - _loaded:0.00} s after it loaded");
+        (_number, _heard) = (heard.Number, true);
+        if (heard.Reply is { } reply) Send?.Invoke(room, reply);
+        return true;
+    }
 
     private static readonly AccessTools.FieldRef<Breakable, GameObject[]> FlingDrops =
         AccessTools.FieldRefAccess<Breakable, GameObject[]>("flingDrops");
@@ -58,7 +100,7 @@ internal static class BreakDraws {
 
         if (!DrawsAlike() || !debrisPart) return;
         __state = Random.state;
-        Random.InitState(Seed(debrisPart.transform) + debrisPart.transform.GetSiblingIndex());
+        Random.InitState(Seed(debrisPart.transform, debrisPart) + debrisPart.transform.GetSiblingIndex());
     }
 
     /// <summary>Harmony postfix of Breakable.FlingDebrisPart: the game's own random numbers go on as they were.</summary>
@@ -72,21 +114,25 @@ internal static class BreakDraws {
     public static void WokePostfix(Breakable __instance) {
         if (!DrawsAlike()) return;
         var state = Random.state;
-        Random.InitState(Seed(__instance.transform) + 1);
+        Random.InitState(Seed(__instance.transform, null) + 1);
         foreach (var part in (FlingDrops(__instance) ?? []).Concat(DebrisParts(__instance) ?? [])
                      .Concat(DebrisAlt(__instance) ?? [])) {
             if (!part || !part.activeSelf || part.GetComponent<DeactivateRandomly>() is not { enabled: true } hides) continue;
             hides.enabled = false;
+            var others = Random.state;
+            var rock = part.GetComponent<FireballProjectile>();
+            if (rock) Random.InitState(Seed(__instance.transform, part) + 1);
             if (Random.Range(1, 100) <= hides.deactivationChance) part.SetActive(false);
+            if (rock) Random.state = others;
         }
 
         Random.state = state;
     }
 
     // the room every game there is in, not the scene the breakable came with (a boss's, loaded beside it)
-    private static int Seed(Transform t) => SeedsRoom()
-        ? SmashRule.PieceSeed(GameManager.SilentInstance?.sceneName ?? "", PathOf(t))
-        : SmashRule.Seed(PathOf(t));
+    private static int Seed(Transform t, GameObject? piece) =>
+        DrawNumber.RockSeed(GameManager.SilentInstance?.sceneName ?? "", PathOf(t),
+            piece && piece!.GetComponent<FireballProjectile>() && DrawsAnew() ? _number : 0);
 
     private static string PathOf(Transform t) => t.parent == null ? t.name : PathOf(t.parent) + "/" + t.name;
 }

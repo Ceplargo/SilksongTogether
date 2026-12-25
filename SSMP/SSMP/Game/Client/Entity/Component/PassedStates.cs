@@ -26,6 +26,8 @@ internal static class PassedStates {
         ("Projectile", false, "Control", "Launch", "Fly"),
         // (0.7.1 sounds B) a summoned fireball's one frame before its shot: given again after it, it would shoot twice
         ("Wisp Fireball(", true, "Control", "Fire Start", "Fire"),
+        // (0.7.2, NOTES 3182) the Roachkeeper Chef's blobs: Launch turns their flying loop on, and Fall comes by itself
+        ("Chef Maggot Blob", true, "Control", "Launch", "Fall"),
         ("Trapper Barb Trap", true, "Control", "Break", "Break End"),
         ("Intro Barb", true, "Control", "Break", "Break End"),
         ("Trapper Barb Trap", true, "Control", "Expand 1", "Expand 2"),

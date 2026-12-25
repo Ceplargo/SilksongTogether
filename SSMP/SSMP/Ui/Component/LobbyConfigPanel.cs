@@ -1,5 +1,4 @@
 using System;
-using SSMP.Networking.Matchmaking.Protocol;
 using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
@@ -32,9 +31,6 @@ internal class LobbyConfigPanel : IComponent {
     /// <summary>Parent component group for visibility management.</summary>
     private readonly ComponentGroup _componentGroup;
 
-    /// <summary>The lobby type: Steam or Matchmaking.</summary>
-    private readonly PublicLobbyType _lobbyType;
-
     /// <summary>Height of the header text.</summary>
     private const float HeaderHeight = 35f;
 
@@ -56,17 +52,11 @@ internal class LobbyConfigPanel : IComponent {
     /// <param name="parent">Parent component group</param>
     /// <param name="position">Center position</param>
     /// <param name="size">Panel size</param>
-    /// <param name="lobbyType">Type of lobby.</param>
     public LobbyConfigPanel(
         ComponentGroup parent, 
         Vector2 position, 
-        Vector2 size, 
-        PublicLobbyType lobbyType = PublicLobbyType.Matchmaking
+        Vector2 size
     ) {
-        _lobbyType = lobbyType;
-        // co-op: never start on Public, which lists the lobby for strangers
-        _visibility = LobbyVisibilityDefault.For(lobbyType);
-
         // Create main container
         GameObject = new GameObject("LobbyConfigPanel");
         var rect = GameObject.AddComponent<RectTransform>();
@@ -108,7 +98,7 @@ internal class LobbyConfigPanel : IComponent {
         vRect.sizeDelta = new Vector2(size.x / 2f, RowHeight);
 
         // < button
-        var prevVisBtn = CreateButton("<", new Vector2(-70f, 0f), new Vector2(30f, 30f), OnPrevVisibility);
+        var prevVisBtn = CreateButton("<", new Vector2(-70f, 0f), new Vector2(30f, 30f), OnOtherVisibility);
         prevVisBtn.transform.SetParent(visSelector.transform, false);
 
         // Visibility text
@@ -118,7 +108,7 @@ internal class LobbyConfigPanel : IComponent {
         UpdateVisibilityText();
 
         // > button
-        var nextVisBtn = CreateButton(">", new Vector2(70f, 0f), new Vector2(30f, 30f), OnNextVisibility);
+        var nextVisBtn = CreateButton(">", new Vector2(70f, 0f), new Vector2(30f, 30f), OnOtherVisibility);
         nextVisBtn.transform.SetParent(visSelector.transform, false);
 
         visSelector.transform.SetParent(GameObject.transform, false);
@@ -145,7 +135,7 @@ internal class LobbyConfigPanel : IComponent {
         );
         createBtn.transform.SetParent(GameObject.transform, false);
 
-        // Component group setup - same pattern as LobbyBrowserPanel
+        // Component group setup
         _componentGroup = parent;
         _activeSelf = false;
         parent.AddComponent(this);
@@ -222,52 +212,15 @@ internal class LobbyConfigPanel : IComponent {
         _onCreate?.Invoke(_visibility);
     }
 
-    private void OnPrevVisibility() {
-        // For matchmaking, skip FriendsOnly (Steam-specific)
-        if (_lobbyType == PublicLobbyType.Matchmaking) {
-            _visibility = _visibility == LobbyVisibility.Public 
-                ? LobbyVisibility.Private 
-                : LobbyVisibility.Public;
-        } else {
-            _visibility = _visibility switch {
-                LobbyVisibility.Public => LobbyVisibility.Private,
-                LobbyVisibility.FriendsOnly => LobbyVisibility.Public,
-                LobbyVisibility.Private => LobbyVisibility.FriendsOnly,
-                _ => LobbyVisibility.Public
-            };
-        }
-        UpdateVisibilityText();
-    }
-
-    private void OnNextVisibility() {
-        // For matchmaking, skip FriendsOnly (Steam-specific)
-        if (_lobbyType == PublicLobbyType.Matchmaking) {
-            _visibility = _visibility == LobbyVisibility.Public 
-                ? LobbyVisibility.Private 
-                : LobbyVisibility.Public;
-        } else {
-            _visibility = _visibility switch {
-                LobbyVisibility.Public => LobbyVisibility.FriendsOnly,
-                LobbyVisibility.FriendsOnly => LobbyVisibility.Private,
-                _ => LobbyVisibility.Public
-            };
-        }
+    private void OnOtherVisibility() {
+        _visibility = _visibility == LobbyVisibility.Private ? LobbyVisibility.FriendsOnly : LobbyVisibility.Private;
         UpdateVisibilityText();
     }
 
     private void UpdateVisibilityText() {
-        _visibilityText.text = _visibility switch {
-            LobbyVisibility.Public => "Public",
-            LobbyVisibility.FriendsOnly => "Friends",
-            LobbyVisibility.Private => "Private",
-            _ => "Public"
-        };
-        _visibilityText.color = _visibility switch {
-            LobbyVisibility.Public => new Color(0.5f, 1f, 0.5f, 1f),
-            LobbyVisibility.FriendsOnly => new Color(0.5f, 0.7f, 1f, 1f),
-            LobbyVisibility.Private => new Color(1f, 0.7f, 0.5f, 1f),
-            _ => Color.white
-        };
+        var isPrivate = _visibility == LobbyVisibility.Private;
+        _visibilityText.text = isPrivate ? "Private" : "Friends";
+        _visibilityText.color = isPrivate ? new Color(1f, 0.7f, 0.5f, 1f) : new Color(0.5f, 0.7f, 1f, 1f);
     }
 
     private static GameObject CreateText(

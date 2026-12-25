@@ -29,10 +29,10 @@ This means you can easily host a game and invite your friends through the Steam 
 - **Inviting**: Once hosting, you can use the Steam overlay to invite friends, or use the `/invite` command in-game.
 - **Joining**: Friends can join your game directly through their Friends list or by accepting your invite.
 
-### Matchmaking Service (MMS)
-The mod includes a built-in server browser powered by our Matchmaking Service.
-- **Lobby Browser**: You can browse public lobbies directly from the multiplayer menu.
-- **Hole Punching**: The MMS facilitates NAT hole-punching, which allows players to connect to each other directly (P2P) without needing to port forward in most cases.
+### Invite codes
+Silksong Together replaces SSMP's Matchmaking Service (MMS) and its public lobby browser with codes made by Steam.
+- **Hosting**: Choose "HOST" in the "Invite code" tab. The chat shows the code and copies it; `/code` shows it again.
+- **Joining**: Type or paste the code in the same tab.
 
 ### Direct Connection & LAN
 For those who prefer a traditional connection, you can still connect directly via IP address.
@@ -49,6 +49,7 @@ The chat input can be opened with a key-bind (`Y` by default), which features th
 - `/help`: Show the list of available commands.
 - `/list`: List the names of the currently connected players.
 - `/invite` or `/inv`: Open Steam's invite dialog to invite friends to your lobby.
+- `/code`: Show and copy the invite code of the game you host.
 - `/addon <enable|disable|list> [addon(s)]`: Enable, disable, or list client addons.
 - `/set <setting name> [value]`: Read or write a setting with the given name and value.
 - `/skin <skin ID>`: Change the currently used skin ID for the player.

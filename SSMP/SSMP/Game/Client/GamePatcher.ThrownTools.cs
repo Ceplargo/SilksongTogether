@@ -11,6 +11,9 @@ namespace SSMP.Game.Client;
 /// <summary>(coop, 0.7.1) The hooks that keep another player's thrown tool its thrower's in this game (RemoteToolCopy).</summary>
 internal partial class GamePatcher {
     private void RegisterThrownToolHooks() {
+        ThrownTool.CameTogether = () => {
+            if (ToolsOut.Tells()) MonoBehaviourUtil.Instance.StartCoroutine(SendToolsOut());
+        };
         AddHook(typeof(HeroController), "ThrowTool", (Action<HeroController, bool> orig, HeroController self, bool auto) => {
             ThrownTool.AutoThrow = auto;
             orig(self, auto);
@@ -132,6 +135,18 @@ internal partial class GamePatcher {
         foreach (var wait in new[] { 0.1f, 0.5f, 1.4f }) {
             yield return new WaitForSecondsRealtime(wait);
             SendToolsLeft(tool);
+        }
+    }
+
+    /// <summary>(0.7.2) Tells a player who came in of the tools already out: a few times, as a player's actions are never
+    /// sent again and the other game may still be loading the room (ToolsOut.Missing makes each only once).</summary>
+    private IEnumerator SendToolsOut() {
+        foreach (var wait in new[] { 0.1f, 0.5f, 1.4f }) {
+            yield return new WaitForSecondsRealtime(wait);
+            if (!_netClient.IsConnected) yield break;
+            foreach (var (tool, info) in ThrownTool.Out()) {
+                _netClient.UpdateManager.UpdatePlayerAnimation(BaseAttackTool.ToolNameMap[tool], 0, info);
+            }
         }
     }
 

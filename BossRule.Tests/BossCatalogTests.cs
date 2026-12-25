@@ -123,6 +123,41 @@ public class BossCatalogTests {
         Assert.Empty(e.Phases);
     }
 
+    // (0.7.2) the Bell Beast's room: her gates at x 68.2 and 103, the door left1 at x 2.3 (a test PC's measurement)
+    private static BossArea BoxArea() => BossCatalog.Load("""
+        [{"flag": "f", "scene": "S", "gate": "g", "boss": "B", "start": {"kind": "battleScene", "object": "Battle Scene"},
+          "area": {"kind": "box", "box": [69.7, 0, 101.5, 30], "at": [87, 3.6]}, "needs": {}, "hp": 5, "phases": []}]
+        """)[0].Area;
+
+    [Theory]
+    [InlineData(87f, 3.6f, true)]
+    [InlineData(2.3f, 3.6f, false)]   // at the door
+    [InlineData(67f, 3.6f, false)]    // against the left gate from outside
+    [InlineData(104.2f, 3.6f, false)] // against the right one
+    [InlineData(87f, 31f, false)]
+    [InlineData(87f, -1f, false)]
+    public void A_box_area_holds_who_is_past_the_gates(float x, float y, bool inside) =>
+        Assert.Equal(inside, BoxArea().BoxHolds(x, y));
+
+    // a friend who falls in the lava just past Lace's gate (x 78.4 to 82) goes back to the room's door: not inside yet
+    // (probe_lace_pit). Past it the game has a safe place inside to put them back to
+    [Theory]
+    [InlineData(80f, 7.3f, false)]
+    [InlineData(83.5f, 7.6f, true)]
+    public void Laces_arena_begins_past_the_lava_behind_her_gate(float x, float y, bool inside) =>
+        Assert.Equal(inside, BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")))
+            .Single(e => e.Flag == "defeatedLace1").Area.BoxHolds(x, y));
+
+    [Fact]
+    public void A_box_rooms_gates_wait_for_the_hero_outside_and_only_their_close_does() {
+        Assert.True(BoxArea().GateWaits("BG CLOSE", 2.3f, 3.6f));
+        Assert.True(BoxArea().GateWaits("BG QUICK CLOSE", 2.3f, 3.6f));
+        Assert.False(BoxArea().GateWaits("BG CLOSE", 87f, 3.6f));
+        Assert.False(BoxArea().GateWaits("BG OPEN", 2.3f, 3.6f));
+        Assert.False(new BossArea("room", null).GateWaits("BG CLOSE", 2.3f, 3.6f));
+        Assert.False(new BossArea("trigger", "Start Range").GateWaits("BG CLOSE", 2.3f, 3.6f));
+    }
+
     [Fact]
     public void A_follow_names_the_states_whose_sends_the_others_repeat() {
         var e = BossCatalog.Load(FollowJson(", \"echo\": \"NPCs Start Singing|Needolin End\""))[0];
@@ -361,6 +396,17 @@ public class BossCatalogTests {
         Assert.True(e.Holds("Idle 2", "ENTER", true));
         Assert.False(e.Holds("Idle 2", "ENTER", false));  // the twin: StartGate.HoldsRefights skipped
         Assert.Equal("ENTER", e.WaitingIn("Idle 2", true)?.FirstEvent);
+    }
+
+    [Fact]
+    public void The_Ant_Trappers_held_bench_break_is_followed_by_the_ENTER_her_room_missed() {
+        // (0.7.2) her trap bench drops its player through her Start Range, whose ENTER her room hears in Idle only. With
+        // the bench's BENCH BREAK held the room was not there yet: her fight never began for either player (trapper_bench)
+        var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
+        var start = shipped.Single(b => b.Flag == "defeatedAntTrapper").Start;
+        Assert.Equal("ENTER", start.ThenAfter("BENCH BREAK"));
+        Assert.Null(start.ThenAfter("ENTER"));  // a rematch's own held start goes once
+        Assert.All(shipped.Where(b => b.Flag != "defeatedAntTrapper"), b => Assert.Null(b.Start.ThenAfter(b.Start.FirstEvent ?? "")));
     }
 
     [Fact]

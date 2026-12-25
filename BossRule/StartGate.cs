@@ -62,7 +62,9 @@ internal sealed class StartGate {
     private readonly List<(GameObject Parent, List<GameObject> Kept)> _madeOn = [];
     private bool _loadHeld;
     private bool _loadTold; // (0.7.1 hits, K10) the room was told this fight waits for a game's load
+    private bool _goTold; // (0.7.2) the log says once that this fight goes without a game's boss: Tick asks every frame
     private bool _followed;
+    private bool _followsOnceIn; // (0.7.2) the scene host's fight is on; this game's hero is still outside its box
 
     /// <summary>A follow message's state: this game's held start went, in a game that is not the scene host.</summary>
     public const string StartedPrefix = FollowedStart.Prefix;
@@ -97,6 +99,7 @@ internal sealed class StartGate {
         _shutOnward = false;
         _loadHeld = false;
         _loadTold = false;
+        _goTold = false;
         _followed = false;
         Loaded.Restart();
         Armed = this;
@@ -112,8 +115,13 @@ internal sealed class StartGate {
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     public void FollowStart(string scene, string flag) {
         if (_entry == null || _entry.Scene != scene || _entry.Flag != flag) return;
-        if (LocalOutside()) return;
+        if (LocalOutside()) {
+            // (0.7.2) a box is no trigger that starts this arena as the hero walks in: Tick follows then
+            _followsOnceIn = _entry.Area.Kind == "box";
+            return;
+        }
 
+        _followsOnceIn = false;
         _followed = true;
         if (_battle != null) {
             _followedBattle = _battle;
@@ -121,7 +129,7 @@ internal sealed class StartGate {
             _battle.StartBattle();
         } else {
             if (_fsm != null && _entry.WaitingIn(_fsm.ActiveStateName, _refights)?.FirstEvent is { } start) {
-                _fsm.SendEvent(start);
+                Send(_fsm, start, Then(start));
             }
 
             // (0.4 world, 3b A) a wave arena its boss's own FSM starts (Bone_East_25's resting guard wakes, then its
@@ -153,16 +161,17 @@ internal sealed class StartGate {
         Debug.Log($"[BossRule] The fight with {_entry.Boss} ({flag}) started in another player's game: it starts here" +
                   (starter is { } by ? $" (started by {by})" : ""));
         if (_fsm != null && _entry.WaitingIn(_fsm.ActiveStateName, _refights)?.FirstEvent is { } start) {
-            _fsm.SendEvent(start);
+            Send(_fsm, start, Then(start));
         }
 
         var (battle, fsm, held) = (_battle, _fsm, FollowedStart.StillHeld(_pendingEvent));
+        var then = held == null ? null : Then(held);
         // (coop, 0.6 test PC) the starter is a fighter, though its hero may not be in the arena here yet (FollowedStart)
         if (_entry != null) Started(starter);
         if (battle != null && !BattleStarted(battle) && !BattleCompleted(battle)) battle.StartBattle();  // disarmed: it goes
         if (held != null && fsm != null) {
             Debug.Log($"[BossRule] Letting {held} go to {fsm.FsmName} in {fsm.ActiveStateName}");
-            fsm.SendEvent(held);
+            Send(fsm, held, then);
         }
     }
 
@@ -199,7 +208,7 @@ internal sealed class StartGate {
         var entry = _entry ?? _began;
         if (entry == null || entry.Start.Kind == "battleScene" || !HoldsBoss(battle, entry) || LocalOutside()) return false;
         var box = battle.GetComponents<Collider2D>();
-        return ArenaWave.InsideArena(entry.Area.Kind != "trigger", box.Length > 0, ArenaGates.HeroInside(box));
+        return ArenaWave.InsideArena(entry.Area.Kind == "room", box.Length > 0, ArenaGates.HeroInside(box));
     }
 
     /// <summary>
@@ -212,6 +221,7 @@ internal sealed class StartGate {
     public void EndFollowed(string scene) {
         var followed = _followedScene == scene ? _followedBattle : null;
         _followedBattle = null;
+        _followsOnceIn = false;
         ArenaWaves.Won(scene);
         if (_client.IsSceneHost) return;  // its arenas end by their own count; a sweep could cut a later wave short
 
@@ -277,6 +287,8 @@ internal sealed class StartGate {
     [MethodImpl(MethodImplOptions.NoInlining)]
     public void ShutsOnward() {
         if (_shutOnward || _entry?.Onward is not { Count: > 0 } onward) return;
+        // (0.7.2) the hero is still at the door of a box: what is onward shuts once it is in (Tick), not in its way
+        if (_entry.Area.Kind == "box" && LocalOutside()) return;
         _shutOnward = true;
         var entryGate = GameManager.SilentInstance is { } gm ? gm.entryGateName : null;
         var found = new List<GameObject>();
@@ -330,6 +342,7 @@ internal sealed class StartGate {
         _pendingEvent = null;
         _pendingBattle = false;
         _loadHeld = false;
+        _followsOnceIn = false;
         Loaded.Restart();
         if (Armed == this) Armed = null;
     }
@@ -339,10 +352,15 @@ internal sealed class StartGate {
     /// </summary>
     public void Tick() {
         if (_entry == null) return;
+        if (_followsOnceIn && !LocalOutside()) {
+            FollowStart(_entry.Scene, _entry.Flag);
+            if (_entry == null) return; // it went
+        }
 
         var result = Evaluate();
         // One line per held start, from the game that runs the boss (the other games hold their own arenas quietly)
         var holding = _pendingEvent != null || _pendingBattle;
+        if (holding) ShutsOnward();
         var message = holding && WaitRuleOn && !result.Allowed && _client.IsSceneHost ? WaitRule.Message(result) : "";
         if (message != _message) {
             _message = message;
@@ -355,11 +373,29 @@ internal sealed class StartGate {
             var held = _pendingEvent;
             _pendingEvent = null;
             Debug.Log($"[BossRule] Letting {held} go to {_fsm!.FsmName} in {_fsm.ActiveStateName}");
-            _fsm.SendEvent(held);
+            Send(_fsm, held, Then(held));
         } else if (_pendingBattle) {
             _pendingBattle = false;
             _battle!.StartBattle();
         }
+    }
+
+    /// <summary>
+    /// (0.7.2) What to send right after a start event that was held: what the room makes by itself after it
+    /// (BossStart.ThenAfter), once this game's hero is in the arena, past the place that makes it. The Ant Trapper's first
+    /// fight, one player on her trap bench before the other was in: her room was not listening as the hero fell through
+    /// her Start Range, so both sat caged in her pit and she never came. None while the hero is still outside: it makes
+    /// the event itself. Not inlined: trapper_bench's twin skips it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private string? Then(string sent) => _entry?.Start.ThenAfter(sent) is { } then && !LocalOutside() ? then : null;
+
+    /// <summary>A start event, and the one after it if any (<see cref="Then"/>).</summary>
+    private static void Send(PlayMakerFSM fsm, string start, string? then) {
+        fsm.SendEvent(start);
+        if (then == null) return;
+        Debug.Log($"[BossRule] Sending {then} after {start} to {fsm.FsmName} in {fsm.ActiveStateName}");
+        fsm.SendEvent(then);
     }
 
     private bool WaitRuleOn => _client.ServerSettings.BossWaitRule;
@@ -399,7 +435,8 @@ internal sealed class StartGate {
                 others.Where(p => missing.Contains(p.Id)).Select(p => p.Name).ToList()));
         }
 
-        if (go && missing.Count > 0) {
+        if (go && missing.Count > 0 && !_goTold) {
+            _goTold = true;
             Debug.Log($"[BossRule] Starting {_entry!.Boss} without players {string.Join(", ", missing)}'s boss " +
                       $"after {ReadyWait.TimeoutS} s");
         }
@@ -454,7 +491,8 @@ internal sealed class StartGate {
 
         var others = FollowedStart.Others(presence.Where(p => p.InArea && p.Id != Presence.LocalId).Select(p => p.Id), starter);
         var localIn = presence.Any(p => p.InArea && p.Id == Presence.LocalId);
-        ScaleBoss(entry, others.Length + (localIn ? 1 : 0));
+        // the server still hears of a downed player in the arena: they watch the fight then, with no limit on their wait
+        ScaleBoss(entry, others.Count(id => !Presence.Down(id)) + (localIn && !Presence.Down(Presence.LocalId) ? 1 : 0));
         _fightStarted(entry, others, localIn);
     }
 
@@ -464,33 +502,53 @@ internal sealed class StartGate {
     /// <c>initHp</c>, can be lower, as the Clover Dancers' 300 under their room's 580) times the multiplier, never the
     /// current health: SSMP gives a re-entered room its last stored enemy health, so scaling that would compound with
     /// every retry. SSMP's health sync gives the other games the new health.
+    /// (0.7.2) A void-taken body's base also takes what the game multiplied it by as it loaded (ThreadedBy), which the
+    /// base lacks: the Black Thread Skull King had 675 for two players, less than the 900 one player fights.
     /// </summary>
     private void ScaleBoss(BossEntry entry, int players) {
         var settings = _client.ServerSettings;
         var multiplier = BossScaling.Multiplier(players, settings.BossHealthPerPlayer, settings.BossHealthFixed);
         if (Math.Abs(multiplier - 1f) < 0.001f) return;
 
+        var most = 1f;
         foreach (var body in entry.Boss.Split('|').SelectMany(SceneObjects.Named)
                      .Where(go => !go.name.EndsWith("(Clone)")).Select(go => go.GetComponent<HealthManager>()).Where(h => h != null)) {
-            body.hp = BossScaling.ScaleHp(entry.BaseHp(body.gameObject.name), multiplier);
+            var threaded = ThreadedBy(body);
+            body.hp = BossScaling.BodyHp(entry.BaseHp(body.gameObject.name), multiplier, threaded);
+            most = Math.Max(most, threaded);
         }
 
-        ScalePhases(entry, multiplier);
-        Debug.Log($"[BossRule] {entry.Boss}: health x{multiplier} for {players} players");
+        ScalePhases(entry, multiplier, most);
+        Debug.Log($"[BossRule] {entry.Boss}: health x{multiplier} for {players} players" +
+                  (most > 1f ? $", x{most} void-taken" : ""));
     }
 
     /// <summary>
+    /// (0.7.2) What the game has multiplied this body's health by for the void (BossScaling.ThreadedMultiplier). A body
+    /// whose setup has not run yet reads as not void-taken: the game multiplies the health set here once it does.
+    /// </summary>
+    private static float ThreadedBy(HealthManager body) =>
+        CountsVoid() && body.GetComponent<BlackThreadState>() is { } state && state != null
+            ? BossScaling.ThreadedMultiplier(state.IsBlackThreaded, state.useCustomHPMultiplier, state.customHPMultiplier)
+            : 1f;
+
+    /// <summary>Whether a void-taken body keeps the game's own multiplier. Not inlined: void_health's twin switches it off.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool CountsVoid() => true;
+
+    /// <summary>
     /// The boss's phase switch points for this fight's health: each catalog phase's FSM variable, or the fixed number
-    /// in its action (Fourth Chorus's), set to its base value times the multiplier.
+    /// in its action (Fourth Chorus's), set to its base value times the multiplier; a void-taken boss's also times the
+    /// game's own, where its FSM reads it from the multiplied health (BossPhase.Threaded).
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
-    private static void ScalePhases(BossEntry entry, float multiplier) {
+    private static void ScalePhases(BossEntry entry, float multiplier, float threaded) {
         foreach (var phase in entry.Phases) {
             var fsm = SceneObjects.Named(phase.Object).Where(go => !go.name.EndsWith("(Clone)"))
                 .SelectMany(go => go.GetComponents<PlayMakerFSM>()).FirstOrDefault(f => f.FsmName == phase.Fsm);
             if (fsm == null) continue;
 
-            var value = BossScaling.ScaleThreshold(phase.Value, multiplier);
+            var value = BossScaling.ScaleThreshold(phase.Value, multiplier, threaded, phase.Threaded);
             var number = phase.Var != null
                 ? fsm.FsmVariables.GetVariable(phase.Var)
                 : fsm.FsmStates.FirstOrDefault(state => state.Name == phase.State)?.Actions

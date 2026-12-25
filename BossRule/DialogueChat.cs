@@ -131,8 +131,8 @@ internal static class DialogueChat {
     /// <summary>
     /// (0.3.22, rule A4) Another player's quest taken or finished: in this player's room and view (and nothing keeping
     /// them busy), the game's own accepted or completed message, as a find shows; else 0.3.21's chat line "Ann took X".
-    /// A delivery's accept also names its carrier (rule A1: the player who took it). The completed message blocks this
-    /// player's input until they press (NOTES 3240).
+    /// A delivery's accept also names its carrier (rule A1: the player who took it). It never holds this player
+    /// (<see cref="PassBy"/>).
     /// </summary>
     private static void TakeQuest(QuestNote note) {
         if (note.Progress) {
@@ -141,20 +141,28 @@ internal static class DialogueChat {
         }
 
         var quest = QuestManager.GetQuest(note.QuestKey) as FullQuestBase;
+        // (0.7.2) this game's own script just took or finished it too, and showed it
+        var shows = DialogueHooks.Updates.Shows(QuestUpdates.Change(note.QuestKey, note.Done), theirs: true, Time.unscaledTime);
         var where = Where.Chat;
         if (ShowsQuestMessages() && quest != null && GameManager.SilentInstance is { } gm) {
             var (view, busy) = (MyView(), BusyWhy(gm));
             where = DialogueShare.Route(note, gm.sceneName, view, busy != "");
             Debug.Log($"[BossRule] Quest received: {note.Talker}'s {note.QuestKey} {(note.Done ? "finished" : "taken")} to " +
                       $"the {where} (here {gm.sceneName}, view {view}, talker at {note.X:0.#}, {note.Y:0.#} in {note.Scene}" +
-                      $"{(busy == "" ? "" : ", busy: " + busy)})");
+                      $"{(busy == "" ? "" : ", busy: " + busy)}{(shows ? "" : ", already shown here")})");
         }
 
-        if (where == Where.Screen) {
-            // shortcut: a quest with a previous one shows the game's continue popup alone, not handled here; the
-            // accepted message stands in for it
-            if (note.Done) QuestManager.ShowQuestCompleted(quest!, null);
-            else QuestManager.ShowQuestAccepted(quest!, null);
+        // (0.7.2) the game has one object for each full-screen message: a second quest shown on this player's own, still up,
+        // would take its picture, and PassBy would close it
+        if (where == Where.Screen && KeepsOwnUp() && WishMessageUp()) where = Where.Chat;
+        if (!shows) {
+        } else if (where == Where.Screen) {
+            // the quest's own message: a main quest and one that goes on from another show a small popup, not the prompt
+            if (note.Done) quest!.ShowQuestCompleted(null);
+            else quest!.ShowQuestAccepted(null, quest.previousQuestStep && quest.previousQuestStep.IsAccepted);
+            var manager = QuestManager.Instance;
+            var prompt = note.Done ? manager.spawnedQuestFinishedSequence : manager.spawnedQuestAcceptedSequence;
+            if (prompt && prompt.activeSelf && LetsGo()) manager.StartCoroutine(PassBy(prompt));
         } else {
             Chat(DialogueShare.QuestLine(note.Talker, QuestName(note.QuestKey), note.Done));
         }
@@ -163,6 +171,33 @@ internal static class DialogueChat {
             Chat(DialogueShare.CarrierLine(note.Talker, QuestName(note.QuestKey)));
         }
     }
+
+    /// <summary>
+    /// (0.7.2) Another player's Wish Promised or Wish Granted, a full-screen message, goes by itself: its script blocks
+    /// the hero's input until a press (NOTES 3240), so the block is taken off, and the press is made for this player once
+    /// it waits for one.
+    /// </summary>
+    private static System.Collections.IEnumerator PassBy(GameObject prompt) {
+        var fsm = prompt.GetComponent<PlayMakerFSM>();
+        while (prompt && prompt.activeSelf) {
+            if (HeroController.SilentInstance is { } hero) hero.RemoveInputBlocker(prompt);
+            if (fsm != null && fsm.ActiveStateName == "Wait for Input") fsm.SendEvent("PRESS");
+            yield return null;
+        }
+    }
+
+    private static bool WishMessageUp() =>
+        QuestManager.Instance is { } manager && manager &&
+        (manager.spawnedQuestAcceptedSequence && manager.spawnedQuestAcceptedSequence.activeSelf ||
+         manager.spawnedQuestFinishedSequence && manager.spawnedQuestFinishedSequence.activeSelf);
+
+    /// <summary>Whether a wish message already up stays as it is. Not inlined: quest_messages+own skips it.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool KeepsOwnUp() => true;
+
+    /// <summary>Whether another player's wish message lets this player go. Not inlined: quest_messages+held skips it.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool LetsGo() => true;
 
     /// <summary>
     /// (0.7.1) Another player's kill or story step moved a wish on: as <see cref="TakeQuest"/> shows one, unless this game
@@ -241,7 +276,7 @@ internal static class DialogueChat {
         : HeroController.SilentInstance is not { } hero ? "no hero"
         : DialogueOverlay.OwnTalk() ? "own talk"
         : hero.controlReqlinquished ? "hero held"
-        : Spectate.Watching ? "watching a fight"
+        : Spectate.Watching ? "down"
         : Spectate.FightOnIn(gm.sceneName) ? "boss fight" : "";
 
     /// <summary>The main camera's view on the plane the NPCs stand on (z 0).</summary>

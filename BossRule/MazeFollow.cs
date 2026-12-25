@@ -32,6 +32,10 @@ internal static class MazeFollow {
     public static Func<bool>? SceneHost;
 
     private static string? _scene;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _scene = null;
+
     private static PlayMakerFSM? _controller;
     private static readonly List<GameObject> Picks = new();  // this game's own picks, in pick order
     private static Dictionary<string, HashSet<string>>? _layout;  // the scene host's, until this game takes it

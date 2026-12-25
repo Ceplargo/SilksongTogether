@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using GlobalEnums;
 using SSMP.Api.Client;
 using SSMP.Game.Settings;
@@ -122,7 +123,7 @@ internal class UiManager : IUiManager {
 
     /// <summary>
     /// Event raised when the user requests to start hosting a server from the UI.
-    /// Parameters: address, port, username, transport type, fallback address.
+    /// Parameters: address, port, username, transport type, the invite code's secret or null.
     /// </summary>
     public event Action<string, int, string, TransportType, string?>? RequestServerStartHostEvent;
 
@@ -133,7 +134,7 @@ internal class UiManager : IUiManager {
 
     /// <summary>
     /// Event raised when the user requests to connect to a server from the UI.
-    /// Parameters: address, port, username, transport type, is auto-connect (localhost), fallback address.
+    /// Parameters: address, port, username, transport type, is auto-connect (localhost), the invite code's secret or null.
     /// </summary>
     public event Action<string, int, string, TransportType, bool, string?>? RequestClientConnectEvent;
 
@@ -219,12 +220,6 @@ internal class UiManager : IUiManager {
     #endregion
 
     #region Properties
-
-    /// <summary>
-    /// Public accessor for the connect interface.
-    /// Used by server manager to access MmsClient for HolePunch lobby cleanup.
-    /// </summary>
-    public ConnectInterface ConnectInterface => _connectInterface;
 
     /// <summary>
     /// Gets the chat box interface for sending and receiving messages.
@@ -510,13 +505,13 @@ internal class UiManager : IUiManager {
         int port,
         string username,
         TransportType transportType,
-        string? fallbackAddress
+        string? inviteSecret
     ) {
         OpenSaveSlotSelection(saveSelected => {
             if (!saveSelected) return;
 
-            RequestServerStartHostEvent?.Invoke(address, port, username, transportType, fallbackAddress);
-            RequestClientConnectEvent?.Invoke(LocalhostAddress, port, username, transportType, true, null);
+            RequestServerStartHostEvent?.Invoke(address, port, username, transportType, inviteSecret);
+            RequestClientConnectEvent?.Invoke(LocalhostAddress, port, username, transportType, true, inviteSecret);
         });
     }
 
@@ -528,9 +523,9 @@ internal class UiManager : IUiManager {
         int port,
         string username,
         TransportType transportType,
-        string? fallbackAddress
+        string? inviteSecret
     ) =>
-        RequestClientConnectEvent?.Invoke(address, port, username, transportType, false, fallbackAddress);
+        RequestClientConnectEvent?.Invoke(address, port, username, transportType, false, inviteSecret);
 
     #endregion
 
@@ -589,8 +584,30 @@ internal class UiManager : IUiManager {
     /// Used when player disconnects from the current server.
     /// </summary>
     /// <param name="save">Whether to save the game before returning to menu</param>
-    public void ReturnToMainMenuFromGame(bool save = true) =>
+    public void ReturnToMainMenuFromGame(bool save = true) {
         GM.StartCoroutine(GM.ReturnToMainMenu(save));
+        if (EndsHeldLoads()) GM.StartCoroutine(EndHeldLoads());
+    }
+
+    /// <summary>(coop, 0.7.2) Whether a lost connection lets the game's half loaded rooms in.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // cutscene_follow's twin switches it off with a patch (it then reads false)
+    public static bool EndsHeldLoads() => true;
+
+    /// <summary>
+    /// (coop, 0.7.2) A room the game holds half loaded (ScenePreloader: a film's next room, a room past its edge) keeps
+    /// every later load waiting, the menu's too: a player who lost the connection in the Citadel's gate film stayed on a
+    /// black screen until the film's own end let its room in (33 s, and once over 60). The game itself offers no quit
+    /// while it holds one; a lost connection asks nobody. Each is let in once the screen is black (ReturnToMainMenu's own fade), and goes with the rest as the menu loads.
+    /// </summary>
+    private static IEnumerator EndHeldLoads() {
+        for (var waited = 0f; waited < 2.5f; waited += Time.unscaledDeltaTime) yield return null;
+        foreach (var held in new List<ScenePreloader.SceneLoadOp>(ScenePreloader.GetOperations())) {
+            if (ScenePreloader.TakeSceneLoadOperation(held.Address, held.Mode) is not { } load) continue;
+            Logger.Info($"(coop) {held.Address}, held half loaded, is let in so the menu can load");
+            if (!load.IsDone) yield return load;
+            if (load.IsValid() && load.Result.Scene.IsValid()) yield return load.Result.ActivateAsync();
+        }
+    }
 
     /// <summary>
     /// Callback invoked when client successfully connects to a server.
@@ -606,9 +623,7 @@ internal class UiManager : IUiManager {
     /// Updates UI to show error message based on failure reason.
     /// </summary>
     /// <param name="result">The reason for connection failure</param>
-    /// <param name="fallbackAddress">Optional fallback address (IP:Port) to attempt on failure.</param>
-    public void OnFailedConnect(ConnectionFailedResult result, string? fallbackAddress = null) =>
-        _connectInterface.OnFailedConnect(result, fallbackAddress);
+    public void OnFailedConnect(ConnectionFailedResult result) => _connectInterface.OnFailedConnect(result);
 
     /// <summary>
     /// Callback invoked when client disconnects from the server.

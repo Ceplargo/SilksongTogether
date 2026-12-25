@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
+using SSMP.Fsm;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
 using UnityEngine;
@@ -218,6 +219,12 @@ internal static partial class EntityFsmActions {
             vector3.z = action.z.Value;
         }
 
+        // (coop, 0.7.2) PlacedTargets.AsWorld
+        if (PlacedTargets.AsWorld(action.space == Space.Self, gameObject == action.Fsm.GameObject,
+                Entity.CopyOf(gameObject) is not null) && gameObject.transform.parent != null) {
+            vector3 = gameObject.transform.parent.TransformPoint(vector3);
+        }
+
         data.Packet.Write(vector3.x);
         data.Packet.Write(vector3.y);
         data.Packet.Write(vector3.z);
@@ -267,8 +274,14 @@ internal static partial class EntityFsmActions {
             }
         }
 
-        if (action.space == Space.World) {
+        // (coop, 0.7.2) PlacedTargets.AsWorld, as the scene host's game sent it
+        if (action.space == Space.World || data != null && PlacedTargets.AsWorld(true,
+                gameObject == action.Fsm.GameObject, Entity.OriginalOf(gameObject) is not null)) {
             gameObject.transform.position = vector3;
+            if (action.space == Space.Self && PlacedTargets.KeepsWorldPlace() &&
+                gameObject.GetComponent<PredictiveInterpolation>() is { } smoother) {
+                smoother.SetNewState(vector3, isTeleport: true);
+            }
         } else {
             gameObject.transform.localPosition = vector3;
         }

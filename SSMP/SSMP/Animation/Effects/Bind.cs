@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using HutongGames.PlayMaker.Actions;
@@ -17,10 +18,23 @@ internal class Bind : DamageAnimationEffect {
     // Effect object names
     protected const string BindBellObjectName = "bind_bell_appear_instance";
     protected const string BindSilkObjectName = "Bind Silk";
+    protected const string ChargeParticleObjectName = "Pt Charge";
     protected const string ShamanFallAnticObjectName = "Shaman_Bind_antic_silk";
     private const string BeastCrestAnticObjectName = "Warrior_Bind_antic_silk";
     private const string CursedBindFailObjectName = "Cursed Bind Hornet";
     private const string WitchBindObjectName = "Whip_Bind_silk_antic";
+    private const string SeafarerBindObjectName = "seafarer_bind_silk";
+
+    /// <summary>
+    /// (coop, 0.7.2) When each copy last began a bind: leaving the ground, the same bind plays its air clip too.
+    /// </summary>
+    private static readonly Dictionary<int, float> BeganAt = [];
+
+    /// <summary>The time within which a second clip is of the same bind: shorter than the shortest bind (0.2 s).</summary>
+    private const float SameBindS = 0.15f;
+
+    /// <summary>The time after a burst within which a bind is the same press's next.</summary>
+    private const float NextBindS = 0.4f;
 
     /// <summary>
     /// Keeps track of special bind scenarios, mostly to do with Shaman Crest.
@@ -54,7 +68,15 @@ internal class Bind : DamageAnimationEffect {
         var playAudioAction = GetOrFindBindFsm().GetFirstAction<PlayAudioEvent>("Bind Start");
 
         if (BindState == State.Normal) {
-            AudioUtil.PlayAudio(playAudioAction, randomClipAction, playerObject);
+            if (BeganAt.TryGetValue(playerObjectIdentifier, out var began) && Time.time - began < SameBindS) return;
+            BeganAt[playerObjectIdentifier] = Time.time;
+
+            // (coop, 0.7.2) a press that binds several times (the Seafarer's three, the Multibinder's two) says its voice
+            // line once; the game starts the next 0.2 s after the burst.
+            // shortcut: a new press within that time is silent too, send the loop's number if one is ever heard missing
+            if (!BindBurst.LastBurst.TryGetValue(playerObjectIdentifier, out var burst) || Time.time - burst > NextBindS) {
+                AudioUtil.PlayAudio(playAudioAction, randomClipAction, playerObject);
+            }
 
             var oneShotSingleAction = GetOrFindBindFsm().GetFirstAction<AudioPlayerOneShotSingle>("Check Grounded");
             AudioUtil.PlayAudio(oneShotSingleAction, playerObject);
@@ -81,9 +103,18 @@ internal class Bind : DamageAnimationEffect {
                     return;
                 }
                 break;
+            case CrestType.Seafarer:
+            case CrestType.SeafarerV2:
+                PlaySeafarerStart(bindEffects);
+                break;
             default:
                 PlayNormalStart(bindEffects, flags);
                 break;
+        }
+
+        // the Beast's and the Witch's binds have none, and the Shaman's only once it lands (PickShamanAnimation)
+        if (crestType is not (CrestType.Beast or CrestType.Witch or CrestType.Shaman)) {
+            PlayCharge(bindEffects);
         }
 
         // If bind bell, do effects in state "Bind Bell?" and "Bind Bell Disappear?"
@@ -149,6 +180,35 @@ internal class Bind : DamageAnimationEffect {
         }
         bindSilkObj.SetActive(false);
         bindSilkObj.SetActive(true);
+    }
+
+    /// <summary>
+    /// (coop, 0.7.2) Plays the particles that gather on the hero through a bind, until its burst
+    /// </summary>
+    private void PlayCharge(GameObject bindEffects) {
+        var charge = CreateEffectIfNotExists(bindEffects, ChargeParticleObjectName);
+        if (charge == null) {
+            return;
+        }
+
+        // a burst that never arrives must not leave them on
+        charge.AddComponentIfNotPresent<DeactivateAfterDelay>().time = 5f;
+        charge.SetActive(false);
+        charge.SetActive(true);
+        charge.GetComponent<ParticleSystem>().Play();
+    }
+
+    /// <summary>
+    /// (coop, 0.7.2) Plays the Seafarer crest's silk animation, which each of its short binds starts again
+    /// </summary>
+    private void PlaySeafarerStart(GameObject bindEffects) {
+        var silk = CreateEffectIfNotExists(bindEffects, SeafarerBindObjectName);
+        if (silk == null) {
+            return;
+        }
+
+        silk.SetActive(false);
+        silk.SetActive(true);
     }
 
     /// <summary>
@@ -241,6 +301,7 @@ internal class Bind : DamageAnimationEffect {
 
         PlayShamanFallEnd(bindEffects);
         PlayNormalStart(bindEffects, flags);
+        PlayCharge(bindEffects);
         return false;
     }
     
@@ -339,7 +400,7 @@ internal class Bind : DamageAnimationEffect {
     /// <param name="bindEffects">The player's 'Bind Effects' object, or null if not found.</param>
     /// <returns>true if the 'Bind Effects' GameObject is successfully found and bound; otherwise, false.</returns>
     protected bool CreateObjects(GameObject playerObject, [MaybeNullWhen(false)] out GameObject bindEffects) {
-        _localBindEffects ??= HeroController.instance.gameObject.FindGameObjectInChildren("Bind Effects");
+        HeroPart.Find(ref _localBindEffects, HeroController.instance.gameObject, "Bind Effects");
         if (_localBindEffects == null) {
             Logger.Warn("Could not find local Bind Effects object in hero object");
             bindEffects = null;
@@ -419,6 +480,13 @@ internal class Bind : DamageAnimationEffect {
         var bindSilkObj = bindEffects.FindGameObjectInChildren(BindSilkObjectName);
         if (bindSilkObj != null) {
             bindSilkObj.SetActive(false);
+        }
+
+        bindEffects.FindGameObjectInChildren(ChargeParticleObjectName)?.SetActive(false);
+
+        var seafarerSilk = bindEffects.FindGameObjectInChildren(SeafarerBindObjectName);
+        if (seafarerSilk != null) {
+            seafarerSilk.SetActive(false);
         }
     }
 

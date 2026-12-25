@@ -19,12 +19,20 @@ namespace BossRule;
 /// the others she is SSMP's copy, whose landing their own FSM never sees.
 /// (0.5.1 world B) A player's choice (<c>one_choice</c>: Grand Mother Silk's bind or Needolin): the first game to choose
 /// decides for every game, a following game's own presses held (<see cref="CutsceneRun"/>).
+/// (0.7.2) A scene that plays inside a door's room change (<c>by_door</c>: the Citadel's arrival): a following game's
+/// player leaves by the same door, and that game's own door plays it.
+/// (0.7.2) A scene that plays at one place of a large room (<c>gather</c>: its FSM's variable that holds the place's
+/// region; the double jump's tuning fork): a following game's hero elsewhere in the room is brought there as it starts,
+/// for the scene moves it sideways alone.
+/// (0.7.2) An intro its fight's gate starts in the game that runs the boss (<c>fight_starts</c>: Grand Mother Silk's),
+/// with no press there to take that game's hero: held as the presser's is, to the release.
 /// The catalog's other fields (kind, values, how, probe, check, note) are the tests' and the list's.
 /// </summary>
 internal record CutsceneEntry(string Name, IReadOnlyList<string> Scenes, string Object, string Fsm,
     IReadOnlyList<string> Start, bool Follow, string? Release = null, IReadOnlyList<string>? Skip = null,
     string? Cancel = null, bool KeepsHero = false, IReadOnlyList<string>? LeaveAt = null, bool OneReward = false,
-    CutsceneEnter? Enter = null, IReadOnlyList<string>? BossTells = null, bool OneChoice = false);
+    CutsceneEnter? Enter = null, IReadOnlyList<string>? BossTells = null, bool OneChoice = false,
+    bool ByDoor = false, string? Gather = null, bool FightStarts = false);
 
 /// <summary>A memory a game whose cutscene FSM is off enters itself: at the leader's <c>State</c>, that state's own
 /// scene change (the Widow's To Memory Scene: BeginSceneTransition to Memory_Needolin by door_wakeOnGround).</summary>
@@ -58,7 +66,10 @@ internal static class CutsceneCatalog {
             (bool?) e["one_reward"] ?? false,
             e["enter"] is JObject n ? new CutsceneEnter((string) n["state"]!, (string) n["scene"]!, (string) n["gate"]!) : null,
             e["boss_tells"]?.Select(s => (string) s!).ToList() ?? new List<string>(),
-            (bool?) e["one_choice"] ?? false);
+            (bool?) e["one_choice"] ?? false,
+            (bool?) e["by_door"] ?? false,
+            (string?) e["gather"],
+            (bool?) e["fight_starts"] ?? false);
         yield return entry;
         if (e["memory"] is JObject m) {
             yield return new CutsceneEntry(entry.Name + MemoryPart, new List<string> { (string) m["scene"]! },

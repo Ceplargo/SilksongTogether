@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using SSMP.Internals;
 using SSMP.Networking.Packet;
 using SSMP.Util;
@@ -56,6 +57,11 @@ internal class NeedleStrike : DamageAnimationEffect {
     /// Cached game object for the charge slash for Beast crest when in rage (bind) mode.
     /// </summary>
     private static GameObject? _chargeSlashBeastRage;
+
+    /// <summary>
+    /// (coop, 0.7.2) Cached game object for the charge slash for the Seafarer crest.
+    /// </summary>
+    private static GameObject? _chargeSlashSeafarer;
 
     /// <summary>
     /// Cached FSM for Nail Arts.
@@ -119,7 +125,7 @@ internal class NeedleStrike : DamageAnimationEffect {
             return;
         }
 
-        _localAttacks ??= HeroController.instance.gameObject.FindGameObjectInChildren("Attacks");
+        HeroPart.Find(ref _localAttacks, HeroController.instance.gameObject, "Attacks");
         if (_localAttacks == null) {
             Logger.Warn("Could not find local Attacks object in hero object");
             return;
@@ -138,13 +144,13 @@ internal class NeedleStrike : DamageAnimationEffect {
         // Each of the below if statement blocks contains the logic for spawning the effect for an individual crest
 
         if (crestType.IsHunter()) {
-            _chargeSlashBasic ??= _localAttacks.FindGameObjectInChildren("Charge Slash Basic");
+            HeroPart.Find(ref _chargeSlashBasic, _localAttacks, "Charge Slash Basic");
             if (_chargeSlashBasic == null) {
                 Logger.Warn("Could not find Charge Slash Basic in local attacks");
                 return;
             }
 
-            var strikeObj = Object.Instantiate(_chargeSlashBasic, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashBasic, playerAttacks, slashEffects);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Hunter)";
 
@@ -157,8 +163,28 @@ internal class NeedleStrike : DamageAnimationEffect {
             return;
         }
 
+        // (coop, 0.7.2) the clip that starts with the slash itself (Nail Arts' SF Attack): no wait
+        if (crestType.IsSeafarer()) {
+            HeroPart.Find(ref _chargeSlashSeafarer, _localAttacks, "Charge Slash Seafarer");
+            if (_chargeSlashSeafarer == null) {
+                Logger.Warn("Could not find Charge Slash Seafarer in local attacks");
+                return;
+            }
+
+            var strikeObj = MakeStrike(_chargeSlashSeafarer, playerAttacks, slashEffects);
+            strikeObj.layer = AttackLayer;
+            strikeObj.name = "Needle Strike (Seafarer)";
+
+            ModifyDamagingSlashObject(strikeObj.FindGameObjectInChildren("slash 01"), damage);
+
+            strikeObj.SetActive(true);
+
+            strikeObj.DestroyAfterTime(5f);
+            return;
+        }
+
         if (crestType is CrestType.Reaper) {
-            _chargeSlashScythe ??= _localAttacks.FindGameObjectInChildren("Charge Slash Scythe");
+            HeroPart.Find(ref _chargeSlashScythe, _localAttacks, "Charge Slash Scythe");
             if (_chargeSlashScythe == null) {
                 Logger.Warn("Could not find Charge Slash Scythe in local attacks");
                 return;
@@ -167,7 +193,7 @@ internal class NeedleStrike : DamageAnimationEffect {
             _reaperAudioEvent ??= GetOrFindNailArtsFsm().GetFirstAction<PlayAudioEvent>("Antic Rpr");
             AudioUtil.PlayAudio(_reaperAudioEvent, playerObject);
 
-            var strikeObj = Object.Instantiate(_chargeSlashScythe, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashScythe, playerAttacks, slashEffects);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Reaper)";
 
@@ -182,13 +208,13 @@ internal class NeedleStrike : DamageAnimationEffect {
         }
 
         if (crestType is CrestType.Wanderer) {
-            _chargeSlashWanderer ??= _localAttacks.FindGameObjectInChildren("Charge Slash Wanderer");
+            HeroPart.Find(ref _chargeSlashWanderer, _localAttacks, "Charge Slash Wanderer");
             if (_chargeSlashWanderer == null) {
                 Logger.Warn("Prefab for Needle Strike effect with Wanderer crest is null");
                 return;
             }
 
-            var strikeObj = Object.Instantiate(_chargeSlashWanderer, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashWanderer, playerAttacks, slashEffects);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Wanderer)";
             
@@ -222,10 +248,10 @@ internal class NeedleStrike : DamageAnimationEffect {
                 GameObject? prefab;
 
                 if (isInRageMode) {
-                    _chargeSlashBeastRage ??= _localAttacks.FindGameObjectInChildren("Charge Slash Warrior Rage");
+                    HeroPart.Find(ref _chargeSlashBeastRage, _localAttacks, "Charge Slash Warrior Rage");
                     prefab = _chargeSlashBeastRage;
                 } else {
-                    _chargeSlashBeast ??= _localAttacks.FindGameObjectInChildren("Charge Slash Warrior");
+                    HeroPart.Find(ref _chargeSlashBeast, _localAttacks, "Charge Slash Warrior");
                     prefab = _chargeSlashBeast;
                 }
 
@@ -234,7 +260,7 @@ internal class NeedleStrike : DamageAnimationEffect {
                     return;
                 }
 
-                var strikeObj = Object.Instantiate(prefab, playerAttacks.transform);
+                var strikeObj = MakeStrike(prefab, playerAttacks, slashEffects);
                 strikeObj.layer = AttackLayer;
                 strikeObj.name = "Needle Strike (Beast)";
                 
@@ -255,6 +281,8 @@ internal class NeedleStrike : DamageAnimationEffect {
 
                 _beastSlashAudioEvent ??= GetOrFindNailArtsFsm().GetFirstAction<PlayAudioEvent>("Warrior2 Slash");
                 AudioUtil.PlayAudio(_beastSlashAudioEvent, playerObject);
+
+                strikeObj.DestroyAfterTime(5f); // (coop, 0.7.2) as the others: it stayed for good
             }, 0.4166667f);
 
             return;
@@ -262,7 +290,7 @@ internal class NeedleStrike : DamageAnimationEffect {
 
         if (crestType is CrestType.Witch or CrestType.Cursed) {
             if (_witchLoop) {
-                var existingStrikeObj = playerAttacks.FindGameObjectInChildren("Needle Strike");
+                var existingStrikeObj = playerAttacks.FindGameObjectInChildren("Needle Strike (Witch)");
                 if (existingStrikeObj == null) {
                     return;
                 }
@@ -273,7 +301,7 @@ internal class NeedleStrike : DamageAnimationEffect {
                 return;
             }
 
-            _chargeSlashWitch ??= _localAttacks.FindGameObjectInChildren("Charge Slash Witch");
+            HeroPart.Find(ref _chargeSlashWitch, _localAttacks, "Charge Slash Witch");
             if (_chargeSlashWitch == null) {
                 Logger.Warn("Could not find Charge Slash Witch in local attacks");
                 return;
@@ -281,7 +309,7 @@ internal class NeedleStrike : DamageAnimationEffect {
 
             _witchAudioEvent ??= GetOrFindNailArtsFsm().GetFirstAction<PlayAudioEvent>("Begin Spin");
 
-            var strikeObj = Object.Instantiate(_chargeSlashWitch, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashWitch, playerAttacks, slashEffects);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Witch)";
             
@@ -302,7 +330,7 @@ internal class NeedleStrike : DamageAnimationEffect {
             // Frame 4 has triggerEvent, seconds until frame: 0.2777778
             // Frame 10 has triggerEvent, seconds until frame: 0.6111111
 
-            _chargeSlashArchitect ??= _localAttacks.FindGameObjectInChildren("Charge Slash Toolmaster");
+            HeroPart.Find(ref _chargeSlashArchitect, _localAttacks, "Charge Slash Toolmaster");
             if (_chargeSlashArchitect == null) {
                 Logger.Warn("Could not find Charge Slash Toolmaster in local attacks");
                 return;
@@ -310,7 +338,7 @@ internal class NeedleStrike : DamageAnimationEffect {
 
             _architectAudioEvent ??= GetOrFindNailArtsFsm().GetFirstAction<PlayAudioEvent>("Drill Sfx");
 
-            var strikeObj = Object.Instantiate(_chargeSlashArchitect, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashArchitect, playerAttacks, slashEffects);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Architect)";
 
@@ -333,13 +361,13 @@ internal class NeedleStrike : DamageAnimationEffect {
         }
 
         if (crestType is CrestType.Shaman) {
-            _chargeSlashShaman ??= _localAttacks.FindGameObjectInChildren("Charge Slash Shaman");
+            HeroPart.Find(ref _chargeSlashShaman, _localAttacks, "Charge Slash Shaman");
             if (_chargeSlashShaman == null) {
                 Logger.Warn("Could not find Charge Slash Shaman in local attacks");
                 return;
             }
 
-            var strikeObj = Object.Instantiate(_chargeSlashShaman, playerAttacks.transform);
+            var strikeObj = MakeStrike(_chargeSlashShaman, playerAttacks, slashEffects);
             strikeObj.layer = AttackLayer;
             strikeObj.name = "Needle Strike (Shaman)";
 
@@ -357,7 +385,17 @@ internal class NeedleStrike : DamageAnimationEffect {
 
     /// <inheritdoc/>
     public override byte[] GetEffectInfo() {
-        return SlashBase.GetSlashEffectInfo();
+        return SlashBase.GetSlashEffectInfo(nailArt: true);
+    }
+
+    /// <summary>(coop, 0.7.2) A copy of the hero's needle art on the player, in that player's needle element.</summary>
+    private static GameObject MakeStrike(
+        GameObject prefab, GameObject playerAttacks, ISet<SlashBase.SlashEffect> slashEffects
+    ) {
+        var strike = Object.Instantiate(prefab, playerAttacks.transform);
+        SlashBase.AtItsStart(strike, prefab);
+        NeedleElement.DrawArt(strike, slashEffects);
+        return strike;
     }
 
     /// <summary>

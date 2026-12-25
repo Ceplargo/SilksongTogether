@@ -64,6 +64,54 @@ public class EntitySpawnRulesTests {
         Assert.False(EntitySpawnRules.SpawnsObject(EntityType.Gloomsac, "Gloomfly(Clone)", "Gloom Beast (1)"));
     }
 
+    // (0.7.2) Abyss_02b's Gloom Beasts: a fly goes as the Beast's Hatch lets it out, not as the room makes it
+    [Theory]
+    [InlineData("GargantGloom", "Hatch 1", "HATCH", true)]
+    [InlineData("GargantGloom", "Hatch 2", "HATCH", true)]
+    [InlineData("GargantGloom", "Hatch 1", "FINISHED", false)]
+    [InlineData("GargantGloom", "Spawn Gloomflies", "", false)]
+    [InlineData("Gloomsac", "Break", "HATCH", false)]
+    public void A_beasts_hatch_lets_a_gloomfly_out(string type, string state, string word, bool expected) =>
+        Assert.Equal(expected, EntitySpawnRules.LetsFlyOut(Enum.Parse<EntityType>(type), state, word));
+
+    [Theory]
+    [InlineData("Gloomfly(Clone)", true)]
+    [InlineData("Gloomfly Cocoon L(Clone)", false)]
+    public void A_let_out_gloomfly_is_a_spawn_whoever_made_it(string name, bool expected) =>
+        Assert.Equal(expected, EntitySpawnRules.SpawnsObject(EntityType.Gloomsac, name, "Gloom Beast (1)", true));
+
+    // the game keeps four flies a Beast, in its folder or out: a takeover's Beast had none and never hatched again
+    [Theory]
+    [InlineData(0, 4)]
+    [InlineData(2, 2)]
+    [InlineData(4, 0)]
+    [InlineData(5, 0)]
+    public void A_beast_keeps_four_flies_waiting_and_out(int flying, int waiting) =>
+        Assert.Equal(waiting, EntitySpawnRules.WaitingFlies(flying));
+
+    [Theory]
+    [InlineData("GargantGloom", "Attack Choice", true)]
+    [InlineData("GargantGloom", "Hatch 1", false)]
+    [InlineData("Gloomsac", "Attack Choice", false)]
+    public void A_beast_counts_its_flies_as_it_chooses_its_attack(string type, string state, bool expected) =>
+        Assert.Equal(expected, EntitySpawnRules.CountsFlies(Enum.Parse<EntityType>(type), state));
+
+    [Theory]
+    [InlineData("Follow", false, true)]
+    [InlineData("Unalert Fly", false, true)]
+    [InlineData("Follow", true, false)]
+    [InlineData("End", false, false)]   // a dead one's original after a takeover: its health was never told
+    [InlineData("Leave", false, false)]
+    public void A_dead_or_gone_fly_is_not_out(string state, bool dead, bool expected) =>
+        Assert.Equal(expected, EntitySpawnRules.FlyIsOut(state, dead));
+
+    [Theory]
+    [InlineData("Gloomsac", "Hatch Out", true)]  // registered in mid-throw: off and on, it would start over
+    [InlineData("Gloomsac", "", false)]          // a cocoon's, made switched off, and the other games' new one
+    [InlineData("GargantGloom", "Hatch Out", false)]
+    public void Only_a_fly_being_let_out_is_registered_running(string type, string state, bool expected) =>
+        Assert.Equal(expected, EntitySpawnRules.RegistersRunning(Enum.Parse<EntityType>(type), state));
+
     [Theory]
     [InlineData("Song Handmaiden(Clone)", true)]
     [InlineData("Song Handmaiden SpriteCache(Clone)", false)]

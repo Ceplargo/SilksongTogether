@@ -23,13 +23,14 @@ internal static class EntitySpawnRules {
     /// Lightbearer only as its prefab's own clone, the Scrollkeeper's buddy ("Lightbearer(Clone)"), never its globe
     /// ("Lightbearer Globe Projectile", whose name holds the entry's), which stays the fling FlungThrows follows.
     /// </summary>
-    internal static bool SpawnsObject(EntityType type, string name, string? maker = null) => type switch {
+    internal static bool SpawnsObject(EntityType type, string name, string? maker = null, bool letOut = false) => type switch {
         EntityType.Lampbearer => name == "Lightbearer(Clone)",
         // (0.7.1 hits) the called Song Handmaiden herself, never the SpriteCache her caller makes beside her
         EntityType.Clawmaiden => name == "Song Handmaiden(Clone)",
         // (0.7.1 looks) a cocoon's own fly: the cocoon's name matches the fly's entry too, and a Gloom Beast's flies wait
         // in a folder for its Hatch, which a registration as they are made lets out at once (gloomfly_hatch, Abyss_02b)
-        EntityType.Gloomsac => name == "Gloomfly(Clone)" && maker?.StartsWith("Gloomfly Cocoon") == true,
+        // (0.7.2) unless the Hatch has just let that one out
+        EntityType.Gloomsac => name == "Gloomfly(Clone)" && (letOut || maker?.StartsWith("Gloomfly Cocoon") == true),
         _ => true
     };
 
@@ -84,4 +85,42 @@ internal static class EntitySpawnRules {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool SendsHeldSpawnWhole() => true;
+
+    /// <summary>
+    /// (coop, 0.7.2) A Gloom Beast makes four Gloomflies as its room loads and keeps them in its Hatchlings folder; its
+    /// Hatch 1 and 2 each send one HATCH, and a dead one goes back to the folder for a later Hatch. None was ever told, so
+    /// each fly it let out was in the room runner's game alone (Abyss_02b in a real fight, both orders, up to four to
+    /// none; NOTES 3418). Whether this word of the maker's lets a fly out: that fly then goes to the other games as an
+    /// entity spawn (Entity.LetFlyOut), for one life, and its Beast gets a new one (CountsFlies).
+    /// </summary>
+    internal static bool LetsFlyOut(EntityType maker, string state, string word) =>
+        maker == EntityType.GargantGloom && word == "HATCH" && state.StartsWith("Hatch ") && SendsLetOutFlies();
+
+    /// <summary>(coop, 0.7.2) The switch of LetsFlyOut. Not inlined: gloomfly_hatch's twin skips it, which gives false.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool SendsLetOutFlies() => true;
+
+    /// <summary>
+    /// (coop, 0.7.2) Whether a Gloom Beast's flies are brought to four, waiting and out together, now: as it is about to
+    /// count those that wait (Attack Choice; with fewer than two it does not hatch). One let out does not come back to
+    /// the folder, and a Beast a game takes over has none there: its FSM never made any in that game.
+    /// </summary>
+    internal static bool CountsFlies(EntityType maker, string state) =>
+        maker == EntityType.GargantGloom && state == "Attack Choice" && SendsLetOutFlies() && RefillsBeasts();
+
+    /// <summary>(coop, 0.7.2) The switch of CountsFlies. Not inlined: gloomfly_hatch's twin skips it, which gives false.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool RefillsBeasts() => true;
+
+    /// <summary>(coop, 0.7.2) How many of a Gloom Beast's four flies wait in its folder while this many are out.</summary>
+    internal static int WaitingFlies(int flying) => System.Math.Max(0, 4 - flying);
+
+    /// <summary>(coop, 0.7.2) Whether a let out fly is still out, by its Control's state and its health's death.</summary>
+    internal static bool FlyIsOut(string state, bool dead) => !dead && state is not ("End" or "Leave");
+
+    /// <summary>
+    /// (coop, 0.7.2) A fly is registered in the middle of its Hatch Out: switched off and on again, as a registration
+    /// does, its FSM would start over and lose the throw. One not running yet (a cocoon's, a copy's original) is as before.
+    /// </summary>
+    internal static bool RegistersRunning(EntityType type, string state) => type == EntityType.Gloomsac && state != "";
 }

@@ -11,6 +11,7 @@ using MonoMod.RuntimeDetour;
 using SSMP.Animation.Effects.Movement;
 using SSMP.Animation.Effects.Tools;
 using SSMP.Hooks;
+using SSMP.Internals;
 using SSMP.Networking.Client;
 using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Entity.Component;
@@ -323,6 +324,7 @@ internal partial class GamePatcher {
         }
         // (coop, 0.7.1 hits) the Cogwork Dancers' loose metal, thrown alike in every game (HitPieces)
         AddHook(typeof(EnemyHitEffectsProfile), nameof(EnemyHitEffectsProfile.SpawnEffects), HitEffectsOnSpawn);
+        AddHook(typeof(EnemyHitEffectsProfile), "Get", HitEffectsOnGet, Type.EmptyTypes);
         AddHook(typeof(EnemyHitEffectsProfile.ProfileSection), "PlayRandomVibration", HitEffectsOnVibration);
         if (typeof(FlingUtils).GetMethod(nameof(FlingUtils.SpawnAndFling), BindingFlags.Public | BindingFlags.Static, null,
                 [typeof(FlingUtils.Config), typeof(Transform), typeof(Vector3), typeof(List<GameObject>), typeof(float)],
@@ -574,7 +576,47 @@ internal partial class GamePatcher {
     private bool ThrowsAlike(Component thrower) =>
         ThrowsHere && thrower && HitPieces.Throws(global::GameManager.instance.sceneName, thrower.name) && HitPieces.Alike();
 
+    /// <summary>(coop, 0.7.2) The crest another player's copy wears, by its object (set by PlayerManager).</summary>
+    internal static Func<GameObject, CrestType?>? CrestOf;
+
+    /// <summary>The hero config of the other player whose hit's effects are being made now, null for this game's hero.</summary>
+    private static HeroControllerConfig? _hitterConfig;
+
+    /// <summary>
+    /// (coop, 0.7.2, NOTES 3238) An enemy's hit sound and effects have a kind of their own for a cloakless hero, which
+    /// the game picks by the hero of the game it runs in (EnemyHitEffectsProfile.Get): the hitter's crest picks here.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // hit_by_whom's twin skips it: null, this game's own hero
+    private static HeroControllerConfig? ByWhom(GameObject? source) =>
+        RemotePlayerOf(source) is { } player && CrestOf?.Invoke(player) is { } crest
+            ? ToolItemManager.GetCrestByName(crest.ToInternal())?.HeroConfig is { } config && config
+                ? config
+                : HeroController.instance.configs[0].Config // the first Hunter crest names none
+            : null;
+
+    private static EnemyHitEffectsProfile HitEffectsOnGet(Func<EnemyHitEffectsProfile, EnemyHitEffectsProfile> orig,
+        EnemyHitEffectsProfile self) {
+        if (_hitterConfig == null || self.conditionalAlts == null) return orig(self);
+        foreach (var alt in self.conditionalAlts) {
+            if (alt.HeroConfig == _hitterConfig) return alt.Profile;
+        }
+
+        return self;
+    }
+
     private void HitEffectsOnSpawn(
+        Action<EnemyHitEffectsProfile, Transform, Vector3, HitInstance, Color?, float> orig, EnemyHitEffectsProfile self,
+        Transform spawnPoint, Vector3 offset, HitInstance hit, Color? blood, float blackThread) {
+        var before = _hitterConfig;
+        _hitterConfig = ByWhom(hit.Source);
+        try {
+            SpawnHitEffects(orig, self, spawnPoint, offset, hit, blood, blackThread);
+        } finally {
+            _hitterConfig = before;
+        }
+    }
+
+    private void SpawnHitEffects(
         Action<EnemyHitEffectsProfile, Transform, Vector3, HitInstance, Color?, float> orig, EnemyHitEffectsProfile self,
         Transform spawnPoint, Vector3 offset, HitInstance hit, Color? blood, float blackThread) {
         if (!ThrowsAlike(spawnPoint) || !spawnPoint.TryGetComponent<HealthManager>(out var health)) {
@@ -862,15 +904,20 @@ internal partial class GamePatcher {
     private static bool IsRemotePlayerSource(GameObject? source) {
         if (source == null) return false;
         // (coop, 0.7 hits) a replayed landed hit whose hitter has left: another player's hit all the same
-        if (HealthManagerComponent.IsStandIn(source)) return true;
+        return HealthManagerComponent.IsStandIn(source) || RemotePlayerOf(source) != null;
+    }
+
+    /// <summary>(coop) The other player a hit source is under, null for none.</summary>
+    private static GameObject? RemotePlayerOf(GameObject? source) {
+        if (source == null) return null;
         var root = source.GetHitSourceRoot();
         var hero = HeroController.instance != null ? HeroController.instance.gameObject : null;
         foreach (var player in PlayerTargetRegistry.GetTrackedPlayers()) {
             if (player == null || player == hero) continue;
-            if (source.transform.IsChildOf(player.transform) || player.transform.root == root) return true;
+            if (source.transform.IsChildOf(player.transform) || player.transform.root == root) return player;
         }
 
-        return false;
+        return null;
     }
 
     private static bool IsLocalHitSource(GameObject? source) {

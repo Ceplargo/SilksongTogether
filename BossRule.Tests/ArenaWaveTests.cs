@@ -132,6 +132,19 @@ public class ArenaWaveTests {
     public void A_fight_only_just_on_is_left_to_its_own_start() =>
         Assert.False(ArenaWave.StartsLate(inFight: true, won: false, hostOnS: 0.5f));
 
+    // (0.7.2) Bay_Ship_06: the friend's own first wave was done while it followed, the host died in it, and nothing ended
+    // the wave after the takeover: no wave came and the gates stayed shut for the 115 s watched
+    [Fact]
+    public void An_arena_taken_over_counts_again() => Assert.True(ArenaWave.CountsNow(waveStarted: 10f, lastFrame: 40f));
+
+    // the game's own StartWave counts a second after the wave's start: two counts would start the next wave twice
+    [Fact]
+    public void A_wave_whose_own_count_is_still_to_come_is_left_to_it() {
+        Assert.False(ArenaWave.CountsNow(waveStarted: null, lastFrame: 40f));  // in its start delay
+        Assert.False(ArenaWave.CountsNow(waveStarted: 39.5f, lastFrame: 40f));
+        Assert.True(ArenaWave.CountsNow(waveStarted: 39f, lastFrame: 40f));
+    }
+
     // (0.7.1 S25) the Summoned Saviour's room: Summon Burst waits for BATTLE START, the talk before it for CONVO_END
     [Fact]
     public void The_rooms_own_FSM_starts_with_the_scene_hosts_arena_once_it_waits_for_it() {

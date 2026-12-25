@@ -8,7 +8,13 @@
         <Version>0.1.0</Version>
         <!-- a release build names no folder of this PC (its debug file's path named the build's folder), as SSMP's -->
         <PathMap Condition="'$(Configuration)' == 'Release'">$(MSBuildProjectDirectory)=source</PathMap>
+        <DefaultItemExcludes>$(DefaultItemExcludes);LogKeeper/**</DefaultItemExcludes>
     </PropertyGroup>
+
+    <!-- built with BossRule, into its build folder, and referenced by nothing -->
+    <ItemGroup>
+        <ProjectReference Include="LogKeeper/LogKeeper.csproj" ReferenceOutputAssembly="false" OutputItemType="None" Link="LogKeeper.dll" CopyToOutputDirectory="PreserveNewest"/>
+    </ItemGroup>
 
     <ItemGroup>
         <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all"/>
@@ -16,6 +22,11 @@
         <PackageReference Include="UnityEngine.Modules" Version="6000.0.50" IncludeAssets="compile" PrivateAssets="all"/>
         <!-- The version SSMP's packages.lock.json resolves. -->
         <PackageReference Include="Silksong.GameLibs" Version="1.2.0-silksong1.0.30000" PrivateAssets="all"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- (0.7.2) which room each room's doors lead to (tools/make_doors.py) -->
+        <EmbeddedResource Include="doors.txt" LogicalName="doors.txt"/>
     </ItemGroup>
 
     <ItemGroup>

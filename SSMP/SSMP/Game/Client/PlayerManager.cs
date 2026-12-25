@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SSMP.Api.Client;
 using SSMP.Fsm;
 using SSMP.Game.Client.Skin;
@@ -105,6 +106,7 @@ internal class PlayerManager : IPlayerManager {
         _skinManager = new SkinManager();
 
         _playerData = playerData;
+        GamePatcher.CrestOf = player => _playerData.Values.FirstOrDefault(p => p.PlayerObject == player)?.CrestType;
 
         _inactivePlayers = new Queue<GameObject>();
         _activePlayers = new Dictionary<ushort, GameObject>();

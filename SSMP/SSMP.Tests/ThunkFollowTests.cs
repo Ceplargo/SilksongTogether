@@ -28,6 +28,18 @@ public class ThunkFollowTests {
         Assert.False(ThunkFollow.Sticks("Vampire Gnat Sickle(Clone)", "Control", "Thunk"));
     }
 
+    [Theory]
+    [InlineData("Chef Maggot Blob(Clone)")]
+    [InlineData("Chef Maggot Blob High(Clone)")]
+    public void The_Roachkeeper_Chefs_blob_copy_lands_when_the_hosts_does(string blob) {
+        // the copy burst on the floor's edge, the host's fell on past it: 0.3 s without its hurt box
+        // (2026-12-24_050713-sweep-pair3)
+        Assert.True(ThunkFollow.SkipsTouch(blob, "Control", released: false));
+        Assert.False(ThunkFollow.SkipsTouch(blob, "Control", released: true));
+        // the word it waits for is given to a copy in Fall (PassedStates keeps back Launch alone)
+        Assert.False(PassedStates.Passed(blob, "Control", "Land", "Fall"));
+    }
+
     [Fact]
     public void A_copy_let_go_touches_on_its_own() {
         // past the prediction and MaxWait with no update (the host's game stopped, or gone) it flies by itself, and

@@ -17,7 +17,7 @@ internal static class DialogueHooks {
     /// <summary>Sends one message to the other players; null while not connected.</summary>
     public static Action<string>? Send;
 
-    public static Func<string>? Username;
+    public static Func<string?>? Username;
 
     private static (string Sheet, string Key)? _pending;
     private static NPCControlBase? _npc;
@@ -146,7 +146,7 @@ internal static class DialogueHooks {
     /// </summary>
     private static void DescriptionPostfix(FullQuestBase __instance, BasicQuestBase.ReadSource readSource, ref string __result) {
         if (readSource != BasicQuestBase.ReadSource.Inventory || CarrierOf == null) return;
-        if (CarrierOf.Invoke(null, [__instance.name]) is string carrier && carrier != Username?.Invoke()) {
+        if (CarrierOf.Invoke(null, [__instance.name]) is string carrier && Username?.Invoke() is { } me && carrier != me) {
             __result = DialogueShare.CarriedBy(__result, carrier);
         }
     }
@@ -242,7 +242,16 @@ internal static class DialogueHooks {
             GameManager.instance.sceneName, 0f, 0f)));
     }
 
-    private static void BeginPrefix(FullQuestBase __instance, out bool __state) => __state = __instance.IsAccepted && !__instance.IsCompleted;
+    /// <summary>
+    /// (0.7.2) A quest both games' own scripts take at once (Citadel Investigate, both players through the Last Judge's
+    /// gate) shows once: another player's that came first stands for this game's own popup. A full prompt always shows:
+    /// the talk behind it waits for its end.
+    /// </summary>
+    private static void BeginPrefix(FullQuestBase __instance, ref bool showPrompt, out bool __state) {
+        __state = __instance.IsAccepted && !__instance.IsCompleted;
+        if (showPrompt && !Updates.Shows(QuestUpdates.Change(__instance.name, done: false), theirs: false, Time.unscaledTime) &&
+            __instance is MainQuest) showPrompt = false;
+    }
 
     private static void BeginPostfix(FullQuestBase __instance, bool __state) {
         if (!__state && __instance.IsAccepted && !__instance.IsCompleted) Quest(__instance, false);
@@ -251,10 +260,11 @@ internal static class DialogueHooks {
     private static void EndQuestPostfix(FullQuestBase __instance, bool __result) {
         if (!__result) return;
         QuestRewards.HandedIn(__instance.name);
+        Updates.Shows(QuestUpdates.Change(__instance.name, done: true), theirs: false, Time.unscaledTime);
         Quest(__instance, true);
     }
 
-    /// <summary>Which wishes' progress showed here lately (<see cref="QuestUpdates"/>).</summary>
+    /// <summary>Which wishes' progress, taking and finish showed here lately (<see cref="QuestUpdates"/>).</summary>
     public static QuestUpdates Updates = new();
 
     /// <summary>Set while this game shows another player's progress: that is neither sent back nor this game's own.</summary>

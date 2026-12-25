@@ -65,6 +65,22 @@ internal sealed class CutsceneRun {
         return true;
     }
 
+    /// <summary>(0.7.2) This game's hero was taken for a scene its fight started here (<see cref="StartedByFight"/>).</summary>
+    public bool HeroTaken { get; set; }
+
+    /// <summary>
+    /// Whether this game gives its hero back at the release: a following game, one whose hero was taken by hand, or one
+    /// that does not run the room's boss (whose own start would give it back).
+    /// </summary>
+    public bool GivesBack(bool runsBoss) => !Leads || HeroTaken || !runsBoss;
+
+    /// <summary>
+    /// (0.7.2) Whether another player's press set this scene off, though this game's run started on its own: its fight's
+    /// gate started it here (StartGate.FollowOtherStart), so no press took this game's hero. Asked as the other game's
+    /// start arrives, while this one is still in it.
+    /// </summary>
+    public bool StartedByFight(string state, string current) => Leads && state == current && _starts.Contains(state);
+
     /// <summary>
     /// Another game's FSM entered a state, the <paramref name="seq"/>-th its leader told: whether this game's FSM, now in
     /// <paramref name="current"/>, goes there. A leading run follows nobody; before its start only to a start (never into

@@ -770,7 +770,7 @@ internal class ThrownComponent : EntityComponent {
 
         var original = gameObject.Host;
         // (coop, 0.6 enemies B) its Black Thread attack children's spawns (ThreadAttack.SpawnMarker)
-        if (original != null && original.GetComponent<BlackThreadState>() != null) {
+        if (original != null && ThreadAttack.ThrowsByChildren(original.GetComponent<BlackThreadState>() != null, original.name)) {
             Action.FsmActionHooks.RegisterFsmStateActionType(typeof(SpawnObjectFromGlobalPool), OnThreadSpawn);
         }
 
@@ -2825,7 +2825,7 @@ internal class ThrownComponent : EntityComponent {
         var index = target.States[copy.OwnFsm];
         var hostState = index < fsm.FsmStates.Length ? fsm.FsmStates[index].Name : "";
         return OwnStates.Holds(copy.OwnState, Time.time - copy.BouncedAt, hostState, target.Velocity.x,
-            target.Velocity.y, speed.x);
+            target.Velocity.y, speed.x, copy.GameObject.transform.position.y < FloatOf(fsm, "Ground Y") - 0.1f);
     }
 
     /// <summary>

@@ -28,7 +28,7 @@ internal static class SmashRule {
 
     /// <summary>(0.7.1 world, NOTES 3231) The seed a breakable's flung pieces draw by (BreakDraws): its room and path, the same in
     /// every game. Most rooms use the same barrel names, so by the path alone the same few rolls came up everywhere.
-    /// "fire": without a word, one room of three barrels still threw no rock (PieceSeedTests counts them).</summary>
+    /// A lava rock adds the visit's number (DrawNumber).</summary>
     public static int PieceSeed(string room, string path) => Seed("fire " + room + "/" + path);
 
     /// <summary>A break as sent: the broken sprite's index, the post's tilt after (degrees), its path.</summary>

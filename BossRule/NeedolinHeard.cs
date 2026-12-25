@@ -30,6 +30,10 @@ internal static class NeedolinHeard {
     // This room's objects that hear the others (found by name, at most every FindEveryS while others are here)
     private static readonly HashSet<GameObject> Hearers = new();
     private static string? _scene;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _scene = null;
+
     private static float _nextFind;
     private const float FindEveryS = 2f;
 

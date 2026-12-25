@@ -28,4 +28,13 @@ public class PlacedTargetsTests {
     [Fact]
     public void The_Dock_Guard_Slashers_projectile_goes_to_the_hosts_place() => // it lies in the room, not in his hand
         Assert.False(PlacedTargets.OnOwnTarget(hangsOnTarget: false));
+
+    // (0.7.2) the Ant Trapper's leaps: SetPosition (0, -8) in Self, under Boss Scene
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, true, true, false)] // a world place is one already
+    [InlineData(true, false, true, false)] // another object's: the copy's variable may hold the original
+    [InlineData(true, true, false, false)] // a child of the copy, or no enemy: local to the same parent in every game
+    public void An_enemys_own_local_place_goes_as_a_world_place(bool self, bool ownObject, bool hasOwnCopy, bool asWorld) =>
+        Assert.Equal(asWorld, PlacedTargets.AsWorld(self, ownObject, hasOwnCopy));
 }

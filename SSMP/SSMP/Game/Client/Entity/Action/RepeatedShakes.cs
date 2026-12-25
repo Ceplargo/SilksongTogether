@@ -15,6 +15,18 @@ internal static class RepeatedShakes {
     /// <summary>Whether the copy makes another shake, having made that many: while its FSM's object is there.</summary>
     internal static bool Continues(int made, bool objectLive) => objectLive && (made < OldCap || RepeatsPastOldCap());
 
+    /// <summary>
+    /// (0.7.2) Whether a repeating shake that starts ends one that still runs: the same action's earlier one. Its state was
+    /// left and entered again within one frame, of which the copy hears nothing (the host reads its states once a frame):
+    /// each bite of a Swamp Barnacle added a shake to the friend's camera until it let the player go.
+    /// </summary>
+    internal static bool Replaces(object? started, object? running) =>
+        started != null && ReferenceEquals(started, running) && EndsEarlier();
+
+    /// <summary>Not inlined: hit_burst+chew's twin skips it, which gives false: the earlier shakes go on.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool EndsEarlier() => true;
+
     /// <summary>Not inlined: long_rumble's twin skips it, which gives false: the old cap of OldCap shakes.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool RepeatsPastOldCap() => true;

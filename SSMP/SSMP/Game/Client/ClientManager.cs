@@ -16,12 +16,12 @@ using SSMP.Game.Settings;
 using SSMP.Hooks;
 using SSMP.Internals;
 using SSMP.Logging;
+using SSMP.Networking;
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet;
 using SSMP.Networking.Packet.Data;
 using SSMP.Networking.Packet.Update;
 using SSMP.Networking.Transport.Common;
-using SSMP.Networking.Transport.HolePunch;
 using SSMP.Networking.Transport.SteamP2P;
 using SSMP.Networking.Transport.UDP;
 using SSMP.Ui;
@@ -126,11 +126,6 @@ internal class ClientManager : IClientManager {
     /// This is used to determine whether to apply save data from the server to the client and warp them to a bench.
     /// </summary>
     private bool _autoConnect;
-
-    /// <summary>
-    /// Stores the fallback address (IP:Port) of the last connection attempt for automatic retries.
-    /// </summary>
-    private string? _lastFallbackAddress;
 
     /// <summary>
     /// The username that was last used to connect with.
@@ -293,9 +288,9 @@ internal class ClientManager : IClientManager {
 
         // Register handlers for events from UI
         _uiManager.RequestClientConnectEvent +=
-            (address, port, username, transportType, autoConnect, fallbackAddress) => {
+            (address, port, username, transportType, autoConnect, inviteSecret) => {
                 _autoConnect = autoConnect;
-                Connect(address, port, username, transportType, fallbackAddress);
+                Connect(address, port, username, transportType, inviteSecret);
             };
         _uiManager.RequestClientDisconnectEvent += Disconnect;
         _uiManager.RequestServerStartHostEvent += (_, _, _, _, _) => { _saveManager.IsHostingServer = true; };
@@ -379,6 +374,7 @@ internal class ClientManager : IClientManager {
         _commandManager.RegisterCommand(new AddonCommand(_addonManager, _netClient));
         _commandManager.RegisterCommand(new DebugCommand());
         _commandManager.RegisterCommand(new InviteCommand());
+        _commandManager.RegisterCommand(new CodeCommand());
     }
 
     /// <summary>
@@ -487,16 +483,14 @@ internal class ClientManager : IClientManager {
     /// <param name="port">The port of the server.</param>
     /// <param name="username">The username of the client.</param>
     /// <param name="transportType">The transport type to use.</param>
-    /// <param name="fallbackAddress">Optional fallback address for hole punching.</param>
+    /// <param name="inviteSecret">The secret of the invite code we join or host with; null for none.</param>
     private void Connect(
         string address,
         int port,
         string username,
         TransportType transportType,
-        string? fallbackAddress = null
+        string? inviteSecret
     ) {
-        // Store fallback address for potential retry on failure
-        _lastFallbackAddress = fallbackAddress;
         // If we are hosting and using Steam, we need to connect to our own Steam ID
         if (_autoConnect && transportType == TransportType.Steam) {
             address = SteamUser.GetSteamID().ToString();
@@ -506,8 +500,7 @@ internal class ClientManager : IClientManager {
         if (transportType == TransportType.Steam) {
             Logger.Info($"Connecting client via Steam to {address} as {username}");
         } else {
-            var fallbackString = fallbackAddress == null ? "" : $" (Fallback: {fallbackAddress})";
-            Logger.Info($"Connecting client to server: {address}:{port} as {username}{fallbackString}");
+            Logger.Info($"Connecting client to server: {address}:{port} as {username}");
         }
 
         // Stop existing client
@@ -525,11 +518,20 @@ internal class ClientManager : IClientManager {
         IEncryptedTransport transport = transportType switch {
             TransportType.Udp => new UdpEncryptedTransport(),
             TransportType.Steam => new SteamEncryptedTransport(),
-            TransportType.HolePunch => new HolePunchEncryptedTransport(),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(transportType), transportType, "Unsupported transport type"
             )
         };
+
+        // (coop) the game's own version beside the add-ons' (JoinVersions)
+        var addonData = _addonManager.GetNetworkedAddonData();
+        if (GameVersion.Own() is { } gameVersion) {
+            addonData.Add(new AddonData(JoinVersions.Game, gameVersion));
+        }
+
+        if (inviteSecret != null) {
+            addonData.Add(new AddonData(InviteCode.Entry, inviteSecret));
+        }
 
         // Connect the network client
         _netClient.Connect(
@@ -537,7 +539,7 @@ internal class ClientManager : IClientManager {
             port,
             username,
             _modSettings.AuthKey!,
-            _addonManager.GetNetworkedAddonData(),
+            addonData,
             transport,
             _saveManager.HeldForRejoin()
         );
@@ -604,7 +606,7 @@ internal class ClientManager : IClientManager {
     /// </summary>
     /// <param name="result">The result of the failed connection.</param>
     private void OnConnectFailed(ConnectionFailedResult result) {
-        _uiManager.OnFailedConnect(result, _lastFallbackAddress);
+        _uiManager.OnFailedConnect(result);
 
         if (result.Reason != ConnectionFailedReason.InvalidAddons) {
             return;
@@ -692,6 +694,9 @@ internal class ClientManager : IClientManager {
                 // Otherwise, with hosting we already have the save data, or with no full synchronisation, we don't
                 // need it.
                 _saveManager.SetSaveWithData(serverInfo.CurrentSave);
+                // (coop) only now: before the save's values PlayerData is the menu's, and a crest put on from here on is
+                // sent by OnSetEquippedCrest
+                SendCrest();
                 _uiManager.EnterGameFromMultiplayerMenu(serverInfo.CurrentSave.NewForPlayer);
             } else {
                 // This was not an auto-connect and full synchronisation is disabled, so we need to prompt the user
@@ -701,9 +706,7 @@ internal class ClientManager : IClientManager {
                         // the save selection screen, we need to disconnect from the server again, because we are not
                         // entering the world
                         if (saveSelected) {
-                            _netClient.UpdateManager.AddPlayerSettingUpdate(
-                                crestType: CrestTypeExt.FromInternal(PlayerData.instance.CurrentCrestID)
-                            );
+                            SendCrest();
                             return;
                         }
 
@@ -712,9 +715,7 @@ internal class ClientManager : IClientManager {
                 );
             }
         } else {
-            _netClient.UpdateManager.AddPlayerSettingUpdate(
-                crestType: CrestTypeExt.FromInternal(PlayerData.instance.CurrentCrestID)
-            );
+            SendCrest();
         }
 
         // Fill the player data dictionary with the info from the packet
@@ -745,6 +746,14 @@ internal class ClientManager : IClientManager {
             );
         }
     }
+
+    /// <summary>
+    /// (coop) Sends the crest this player joins with: the server has every new player as the Hunter until told.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private void SendCrest() => _netClient.UpdateManager.AddPlayerSettingUpdate(
+        crestType: CrestTypeExt.FromInternal(PlayerData.instance.CurrentCrestID)
+    );
 
     /// <summary>
     /// Callback method for when the HeroController is started so we can add the username to the player object.

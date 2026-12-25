@@ -65,6 +65,15 @@ public class OwnStatesTests {
     }
 
     [Fact]
+    public void A_bell_that_came_out_under_its_ground_line_follows_the_hosts_rising_one() {
+        // (0.7.2, NOTES 3228) made at y 7.28 to 7.31 under its line (7.4), End Pause rang it; kept there, its Air rang it again
+        Assert.False(OwnStates.Holds("End Pause", 0.02f, "Air", 3f, 20f, 3f, underLine: true));
+        Assert.True(OwnStates.Holds("End Pause", 0.02f, "Air", 3f, -12f, 3f, underLine: true)); // the host's still falls
+        Assert.True(OwnStates.Holds("End Pause", 0.02f, "Air", 3f, 20f, 3f)); // over its line: as before
+        Assert.True(OwnStates.Holds("Wall L", 0.05f, "Air", -6f, 2f, 0f, underLine: true)); // the others as they were
+    }
+
+    [Fact]
     public void A_bell_its_own_fsm_set_back_on_the_wall_line_turned_itself() {
         // 2026-12-07_210312 forced, the friend's copy: placed at 37.54 going left, its Wall L set it at 37.8
         Assert.True(OwnStates.JumpedBack(0.26f, -10f));

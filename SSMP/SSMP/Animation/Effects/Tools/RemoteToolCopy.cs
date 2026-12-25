@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -76,6 +78,24 @@ internal class RemoteToolCopy : MonoBehaviour {
         }
     }
 
+    /// <summary>How many copies of a thrower's tool are out here.</summary>
+    public static int Count(GameObject thrower, string tool) =>
+        Live.Count(c => c.Thrower == thrower && c.Tool == tool && !c.Ended);
+
+    private Vector3? _liesAt;
+
+    /// <summary>(0.7.2) A copy of a tool that lies there already: a Sting Shard's first 0.15 s are a throw's, in which one
+    /// put down where it lies fell 0.86 units and stuck there; it sticks at once instead (Update).</summary>
+    public static void Lie(GameObject copy, Vector3 at) {
+        if (copy.TryGetComponent<RemoteToolCopy>(out var mark)) mark._liesAt = at;
+    }
+
+    /// <summary>Puts a copy before the others: its tool was thrown before theirs (KeepNewest ends the oldest).</summary>
+    public static void AsOldest(GameObject copy) {
+        if (!copy.TryGetComponent<RemoteToolCopy>(out var mark) || !Live.Remove(mark)) return;
+        Live.Insert(0, mark);
+    }
+
     /// <summary>
     /// The thrower has this many of a tool left out: the oldest copies over that break (none stays for good), and the
     /// oldest of the rest smoke, as many as the thrower's Cogflies do.
@@ -95,8 +115,18 @@ internal class RemoteToolCopy : MonoBehaviour {
         }
     }
 
+    /// <summary>What a Cogfly asks of its sprite as it bursts: to hide it at the end (ClockworkHatchling.HitLanded).</summary>
+    private static readonly AccessTools.FieldRef<tk2dSpriteAnimator, tk2dSpriteAnimator.AnimationCompletedDelegate?> AtEnd =
+        AccessTools.FieldRefAccess<tk2dSpriteAnimator, tk2dSpriteAnimator.AnimationCompletedDelegate?>("AnimationCompletedEvent");
+
+    /// <summary>(0.7.2) Whether a copy starts without what its last burst left: put away mid-burst (its thrower left the
+    /// room), a Cogfly kept that wish, and the next one from the pool hid at the end of its first animation.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private static bool StartsClean() => true;
+
     private void OnEnable() {
-        (Thrower, Tool, Ended) = (null, null, false);
+        if (StartsClean() && TryGetComponent<ClockworkHatchling>(out var fly) && fly.animator) AtEnd(fly.animator) = null;
+        (Thrower, Tool, Ended, _liesAt) = (null, null, false, null);
         Poisoned = PouchAs ?? false;
         Live.Add(this);
         BaseAttackTool.FixRemoteTool(gameObject);
@@ -106,6 +136,14 @@ internal class RemoteToolCopy : MonoBehaviour {
 
     /// <summary>The thrower left the room or the game, or this player did: in the thrower's game it is gone too.</summary>
     private void Update() {
-        if (Tool != null && !(Thrower && Thrower!.activeInHierarchy)) gameObject.Recycle();
+        if (Tool != null && !(Thrower && Thrower!.activeInHierarchy)) {
+            gameObject.Recycle();
+            return;
+        }
+
+        if (_liesAt is not { } at || !TryGetComponent<PlayMakerFSM>(out var fsm) || fsm.ActiveStateName != "Fly") return;
+        _liesAt = null;
+        transform.position = at;
+        fsm.SendEvent("TERRAIN");
     }
 }

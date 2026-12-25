@@ -20,6 +20,10 @@ internal static class GreetingFollow {
 
     private static bool _own;  // this game's own greeting runs (its hero walked up)
     private static string? _scene;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _scene = null;
+
     private static readonly Dictionary<string, RandomAudioClipTable> Tables = new();
 
     /// <summary>Every frame: a new room ends this game's own greeting.</summary>

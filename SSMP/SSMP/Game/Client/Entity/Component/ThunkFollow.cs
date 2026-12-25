@@ -15,12 +15,14 @@ namespace SSMP.Game.Client.Entity.Component;
 /// (coop, 0.7.1 sounds B) The Ant Queen's Carmelita Sickle too (thrown in her room alone; Collision2dEventLayer's COLLIDE
 /// to Thunk): after a stall in the host's game its copy touched a wall, was placed on the host's path again with its
 /// collider back on, and touched once more: a second hunter_child_sickle_wall_hit (NOTES 2897, 3195).
+/// (coop, 0.7.2) The Roachkeeper Chef's blobs too (Fall's CheckCollisionSide, LAND to Land): a copy burst on the floor's
+/// edge, its hurt box off, where the host's fell on past it (NOTES 3452).
 /// </summary>
 internal static class ThunkFollow {
     /// <summary>Object name prefix and FSM whose touch checks send only the events that lead to Thunk (TERRAIN L, R and
-    /// U, through Terrain L, R and U; a Curve shot's TERRAIN D, from its bottom hit).</summary>
+    /// U, through Terrain L, R and U; a Curve shot's TERRAIN D, from its bottom hit; a blob's LAND, to Land).</summary>
     private static readonly (string Prefix, string Fsm)[] Rows =
-        [("Vampire Gnat Sickle", "Control"), ("Carmelita Sickle", "Control")];
+        [("Vampire Gnat Sickle", "Control"), ("Carmelita Sickle", "Control"), ("Chef Maggot Blob", "Control")];
 
     /// <summary>Whether a followed copy's own touch check is left out: not once it is released (past the
     /// prediction and ThrownPrediction.MaxWait with no update it flies by itself, and its own touch ends its flight,

@@ -248,7 +248,7 @@ internal static class EntityInitializer {
     /// </summary>
     /// <param name="rigidbody">The client rigidbody to configure.</param>
     internal static void ConfigureClientRigidbody(Rigidbody2D rigidbody) {
-        if (IsCorpseRigidbody(rigidbody)) {
+        if (IsCorpseRigidbody(rigidbody) || PickupsFall() && IsPickup(rigidbody)) {
             return;
         }
 
@@ -265,6 +265,19 @@ internal static class EntityInitializer {
     /// <param name="rigidbody">The client rigidbody.</param>
     internal static RigidbodyType2D? OriginalBodyType(Rigidbody2D rigidbody) =>
         OriginalBodyTypes.TryGetValue(rigidbody, out var type) ? (RigidbodyType2D) type : null;
+
+    /// <summary>
+    /// (coop, 0.7.2) Whether an item an enemy carries keeps its own body on the copy. Off only in berry_once+fall.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool PickupsFall() => true;
+
+    /// <summary>
+    /// Whether this is an item its enemy lets fall as it dies (an Aspid Collector's Mossberry: its own FSM collects it).
+    /// It lies hidden under the enemy until then; kinematic, it kept its throw's speed and rose through the ceiling.
+    /// </summary>
+    private static bool IsPickup(Rigidbody2D rigidbody) =>
+        rigidbody.GetComponents<PlayMakerFSM>().Any(f => f.FsmName == "Control" && f.Fsm.GetState("Collect") != null);
 
     /// <summary>
     /// Checks whether a rigidbody belongs to a corpse hierarchy whose native lifecycle requires the original body.

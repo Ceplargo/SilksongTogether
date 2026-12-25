@@ -48,8 +48,8 @@ internal static class WaitRule {
     /// <summary>
     /// The chat line while the fight waits: <c>Waiting for Bob, Carol (1 of 3 in the arena)</c>.
     /// </summary>
-    public static string Message(WaitResult result) =>
-        $"Waiting for {string.Join(", ", result.Missing)} ({result.Present} of {result.Total} in the arena)";
+    public static string Message(WaitResult result, string place = "in the arena") =>
+        $"Waiting for {string.Join(", ", result.Missing)} ({result.Present} of {result.Total} {place})";
 
     /// <summary>(0.7.1 hits, K10) The chat line while a fight waits for a game still loading its boss.</summary>
     public static string LoadMessage(IReadOnlyList<string> names) =>

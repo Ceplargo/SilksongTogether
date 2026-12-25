@@ -84,16 +84,10 @@ internal class HealthManagerComponent : EntityComponent {
     public System.Action? PollBoxes { get; set; }
 
     /// <summary>
-    /// (coop) The corpses that follow the scene host's until they are switched off: a Dock Bomber's rolls on after it
-    /// lands, by each game's own physics, and its gas went off where it stopped, 0.6 to 1.2 units from the host's.
-    /// </summary>
-    private static readonly HashSet<string> FollowedCorpses = ["Corpse Dock Bomber"];
-
-    /// <summary>
     /// (coop) Whether a corpse of this name follows the scene host's (FollowedCorpses).
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static bool FollowsCorpse(string name) => FollowedCorpses.Contains(name.Replace("(Clone)", "").Trim());
+    private static bool FollowsCorpse(string name) => FollowedCorpses.Has(name);
 
     /// <summary>
     /// Boolean indicating whether the health manager of the client entity is allowed to die.
@@ -640,7 +634,8 @@ internal class HealthManagerComponent : EntityComponent {
     /// (a SimulateDeath, which sends it with its action), taken so it is sent once; null for a copy, or when none was
     /// made since.
     /// </summary>
-    internal static GameObject? TakeHostCorpse(GameObject enemy) {
+    internal static GameObject? TakeHostCorpse(GameObject enemy, out byte number) {
+        number = 0;
         var manager = enemy.GetComponent<HealthManager>();
         if (manager == null || !ByManager.TryGetValue(manager.GetInstanceID(), out var c) ||
             c._hostId != manager.GetInstanceID() || c.IsControlled) {
@@ -649,7 +644,27 @@ internal class HealthManagerComponent : EntityComponent {
 
         var corpse = c._hostCorpse;
         c._hostCorpse = null;
-        return corpse != null ? corpse : null;
+        if (corpse == null) {
+            return null;
+        }
+
+        number = c.NumberCorpse(corpse);
+        return corpse;
+    }
+
+    /// <summary>The scene host's game: the thrown component's number for a corpse that is followed, else 0.</summary>
+    private byte NumberCorpse(GameObject corpse) =>
+        FollowsCorpse(corpse.name) ? TrackCorpse?.Invoke(corpse) ?? 0 : (byte) 0;
+
+    /// <summary>
+    /// (0.7.2) The other games: a copied SimulateDeath's corpse follows the scene host's of that number, as a death's
+    /// does; 0 is not followed.
+    /// </summary>
+    internal static void FollowHostCorpse(GameObject enemy, byte number, GameObject corpse) {
+        var manager = enemy.GetComponent<HealthManager>();
+        if (number != 0 && manager != null && ByManager.TryGetValue(manager.GetInstanceID(), out var c)) {
+            c.FollowCorpse?.Invoke(number, corpse);
+        }
     }
 
     /// <summary>
@@ -755,7 +770,7 @@ internal class HealthManagerComponent : EntityComponent {
             data.Packet.Write(corpseRigidbody?.linearVelocity.x ?? 0f);
             data.Packet.Write(corpseRigidbody?.linearVelocity.y ?? 0f);
             // (coop) the thrown component's number for it, 0 when it is not followed
-            data.Packet.Write(FollowsCorpse(_hostCorpse.name) ? (byte) (TrackCorpse?.Invoke(_hostCorpse) ?? 0) : (byte) 0);
+            data.Packet.Write(NumberCorpse(_hostCorpse));
         }
 
         // A scripted death can mark it dead while its native animation still runs.

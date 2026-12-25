@@ -38,6 +38,14 @@ internal static class ArenaPiecesRule {
         ]
     };
 
+    /// <summary>(0.7.2) An arena's start script that also acts on the room itself: its path under its BattleScene, its FSM,
+    /// the state it waits in and the one that acts as the fight starts.</summary>
+    public readonly record struct Script(string Path, string Fsm, string Waits, string Starts);
+
+    /// <summary>The start script to run in the games it did not run in, or null.</summary>
+    public static Script? StartScript(string room) =>
+        room == "Ant_08" ? new Script("BattleStart Inspect Region", "Control", "Idle", "Wave 1 Start") : null;
+
     public static Piece[] Of(string room) => Rooms.TryGetValue(room, out var pieces) ? pieces : [];
 
     /// <summary>The pieces the arena's own start breaks: each game breaks its own as its arena starts, whoever started it

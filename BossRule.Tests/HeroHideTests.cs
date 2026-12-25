@@ -35,6 +35,17 @@ public class HeroHideTests {
         Assert.False(HeroHide.Sends(true, null, false));
     }
 
+    // (0.7.2) the Slab Jailer's spit, NOTES 3366: from the glob's hit to the last button press
+    [Theory]
+    [InlineData("Gooped Start", true)]
+    [InlineData("Struggle Ready", true)]
+    [InlineData("Struggle", true)]
+    [InlineData("Burst Out", false)]
+    [InlineData("Land", false)]
+    [InlineData(null, false)]
+    public void The_spit_holds_from_its_hit_to_the_last_press(string? state, bool holds) =>
+        Assert.Equal(holds, HeroHide.SpitHolds(state));
+
     // under lag a hide then a show 0.1 s apart can come the other way round: the hide, older, is dropped
     [Fact]
     public void An_older_count_is_dropped() => Assert.False(HeroHide.Newer(4, 5));

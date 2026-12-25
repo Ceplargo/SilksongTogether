@@ -1,6 +1,8 @@
 using BepInEx;
+using BepInEx.Bootstrap;
 using SSMP.Hooks;
 using SSMP.Logging;
+using SSMP.Ui;
 using SSMP.Util;
 
 namespace SSMP;
@@ -8,7 +10,8 @@ namespace SSMP;
 /// <summary>
 /// BepInEx Plugin class for SSMP.
 /// </summary>
-[BepInAutoPlugin(id: "ssmp")]
+// (coop) our own id: under the original's, BepInEx ran whichever of the two had the higher version
+[BepInAutoPlugin(id: "silksongtogether")]
 public partial class SSMPPlugin : BaseUnityPlugin {
     /// <summary>
     /// The game manager instance for the mod.
@@ -39,6 +42,13 @@ public partial class SSMPPlugin : BaseUnityPlugin {
         Logging.Logger.Info("Initializing SSMP");
 
         EventHooks.UIManagerUIGoToMainMenu -= Initialize;
+
+        // (coop) two copies would hook the same game and share one save folder: ours stays off, and says so
+        if (Chainloader.PluginInfos.TryGetValue(OriginalSsmpNotice.Id, out var original)) {
+            Logging.Logger.Error($"The original SSMP is installed too ({original.Location}): Silksong Together stays off");
+            gameObject.AddComponent<OriginalSsmpNotice>().Location = original.Location;
+            return;
+        }
 
         // Add the MonoBehaviourUtil to the game object associated with this plugin
         gameObject.AddComponent<MonoBehaviourUtil>();

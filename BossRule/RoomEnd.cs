@@ -23,6 +23,9 @@ internal sealed class RoomEnd {
     private BossEntry? _entry;
     private bool _told;
 
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room, whose end is not told yet.</summary>
+    public void LeftRoom() => _scene = null;
+
     /// <param name="send">Sends that a scene's room (by its boss's flag) reached a state.</param>
     public RoomEnd(Action<string, string, string> send) => _send = send;
 

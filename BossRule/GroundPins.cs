@@ -30,6 +30,10 @@ internal static class GroundPins {
 
     private static List<(Breakable Pin, string Path)> _pins = [];
     private static string? _room;
+
+    /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
+    public static void LeftRoom() => _room = null;
+
     private static float _nextLook;
 
     /// <summary>Once per frame: the scene host's game tells the room each pin that broke; a following game breaks the
@@ -39,8 +43,8 @@ internal static class GroundPins {
         // the room's objects load a moment after its name changes
         if (_pins.Count == 0 && Time.unscaledTime >= _nextLook && Breaks.Looks()) {
             _nextLook = Time.unscaledTime + 0.5f;
-            _pins = Object.FindObjectsByType<Breakable>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                .Where(b => b.name.StartsWith("Ground Pin") && b.gameObject.scene.IsValid())
+            _pins = RoomScan.All<Breakable>(true)
+                .Where(b => b.name.StartsWith("Ground Pin"))
                 .Select(b => (b, PathOf(b.transform))).ToList();
         }
 

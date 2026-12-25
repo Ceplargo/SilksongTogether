@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
+using HutongGames.PlayMaker.Actions;
 using UnityEngine;
 
 namespace BossRule;
@@ -17,6 +18,9 @@ namespace BossRule;
 /// A spawned pickup with such an id: its take goes to the server (<see cref="DropTakes"/>); the first counts, every
 /// other game takes its copy away and keeps the drop's save, as the game alone does after a take; a take that came
 /// second gives its item back here. Spawned pickups without one (random enemy drops, breakables) are each game's own.
+/// (0.7.2) The pickups whose own FSM adds the item go the same way (state Collect): a vine's Mossberry, which a needle hit
+/// drops in each game that sees it (moss_berry_fruit in Tut_01b, Tut_02, Arborium_04 and Weave_03), an Aspid Collector's
+/// Mossberry (a PlayerData bool) and Shellwood's Shell Flowers (Nectar Pickup).
 /// </summary>
 internal static class DropShare {
     /// <summary>Sends this game's take of a drop (scene, id) to the server; null while not connected.</summary>
@@ -31,6 +35,40 @@ internal static class DropShare {
     /// <summary>Whether drops are shared. Not inlined: drop_once's twin switches it off with a patch.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Shares() => true;
+
+    /// <summary>Whether the pickups with their own FSM are shared. Not inlined: berry_once's twin switches it off with a patch.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool SharesPickups() => true;
+
+    /// <summary>After an FSM gave this player an item: a take, if the FSM is a pickup's (not a talk's or a machine's gift).</summary>
+    public static void CollectPostfix(CollectableItemCollect __instance, CollectableItem item) {
+        if (SharesPickups() && __instance.Fsm.FsmComponent is { } pickup && KeyOf(pickup) is { } key) Took(key.Scene, key.Id, item);
+    }
+
+    /// <summary>What remembers that this pickup was taken: a PlayerData bool (no scene), or the saved bool of the fruit it
+    /// fell from or its own; null when the FSM is no such pickup's.</summary>
+    private static (string Scene, string Id)? KeyOf(PlayMakerFSM pickup) {
+        if (pickup.FsmName != "Control" || pickup.Fsm.GetState("Collect") == null) return null;
+        if (pickup.FsmVariables.FindFsmString("PD Bool")?.Value is { Length: > 0 } flag) return ("", flag);
+        var fruit = pickup.FsmVariables.FindFsmGameObject("Fruit Parent")?.Value;
+        return (fruit ? fruit! : pickup.gameObject).TryGetComponent<PersistentBoolItem>(out var saved)
+            ? (saved.ItemData.SceneName, saved.ItemData.ID) : null;
+    }
+
+    /// <summary>Another game took this pickup: the one here goes, off its enemy too, whose death would still drop it; a
+    /// vine whose berry still hangs is as the room loads it with the berry taken.</summary>
+    private static void ClearPickup(string scene, string id) {
+        foreach (var fsm in UnityEngine.Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)) {
+            if (KeyOf(fsm) == (scene, id)) {
+                fsm.transform.SetParent(null);
+                fsm.gameObject.SetActive(false);
+                Debug.Log($"[BossRule] Another game took the pickup {id} {scene}: {fsm.name} here goes");
+            } else if (fsm.name == id && fsm.gameObject.scene.name == scene && fsm.ActiveStateName == "Idle" &&
+                       fsm.FsmVariables.FindFsmGameObject("Fruit") != null) {
+                fsm.SetState("Activated");
+            }
+        }
+    }
 
     /// <summary>After a pickup is given its item: a spawned one is watched for its take.</summary>
     public static void SetItemPostfix(CollectableItemPickup __instance) {
@@ -67,9 +105,14 @@ internal static class DropShare {
             : Spawned.TryGetValue(pickup, out var id) ? id : null;
 
     private static void Took(CollectableItemPickup pickup) {
-        if (!Shares() || Send == null || IdOf(pickup) is not { } id) return;
-        var scene = pickup.gameObject.scene.name;
-        Taken[scene + "/" + id] = Traverse.Create(pickup).Field("item").GetValue<SavedItem>();
+        if (Shares() && IdOf(pickup) is { } id) {
+            Took(pickup.gameObject.scene.name, id, Traverse.Create(pickup).Field("item").GetValue<SavedItem>());
+        }
+    }
+
+    private static void Took(string scene, string id, SavedItem? item) {
+        if (Send == null) return;
+        Taken[scene + "/" + id] = item;
         Debug.Log($"[BossRule] Took the drop {id} in {scene}");
         Send(scene, id);
     }
@@ -98,15 +141,20 @@ internal static class DropShare {
             return;
         }
 
-        SceneData.instance.PersistentBools.SetValue(new PersistentItemData<bool> {
-            ID = packet.Id, SceneName = packet.Scene, Value = true
-        });
+        if (packet.Scene != "") {  // a pickup remembered by a PlayerData bool: SSMP shares that
+            SceneData.instance.PersistentBools.SetValue(new PersistentItemData<bool> {
+                ID = packet.Id, SceneName = packet.Scene, Value = true
+            });
+        }
+
         foreach (var pickup in Spawned.Keys.Where(p => p && p.gameObject.scene.name == packet.Scene && IdOf(p) == packet.Id)
                      .ToList()) {
             Spawned.Remove(pickup);
             pickup.gameObject.Recycle();  // back to the pool it came from, or destroyed
             Debug.Log($"[BossRule] Another game took the drop {packet.Id}: its copy here goes");
         }
+
+        if (SharesPickups()) ClearPickup(packet.Scene, packet.Id);
     }
 
     /// <summary>The counted items a take added: a collectable itself, or a quest's target counters (its Get adds one to

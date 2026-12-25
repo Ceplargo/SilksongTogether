@@ -48,6 +48,11 @@ internal class DashSlashAntic : DamageAnimationEffect {
                 playAudioAction = sprintFsm.GetFirstAction<PlayAudioEvent>("Shaman Antic");
                 AudioUtil.PlayAudio(playAudioAction, playerObject);
                 break;
+            case CrestType.Seafarer:
+            case CrestType.SeafarerV2:
+                playAudioAction = sprintFsm.GetFirstAction<PlayAudioEvent>("SF Antic");
+                AudioUtil.PlayAudio(playAudioAction, playerObject);
+                break;
             default:
                 return;
         }

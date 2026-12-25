@@ -18,4 +18,15 @@ public class DropTakesTests {
         Assert.True(takes.Take("Bone_04", "Rock Roller (1)_item_Rock Rollers"));
         Assert.True(takes.Take("Bone_06", "Rock Roller_item_Rock Rollers"));
     }
+
+    // (0.7.2 story, NOTES 3314) the host's game keeps one server part for its whole life: a second save hosted in it lost
+    // the pickups taken in the first
+    [Fact]
+    public void The_takes_start_empty_again_after_a_clear() {
+        var takes = new DropTakes();
+        Assert.True(takes.Take("Tut_01b", "moss_berry_fruit"));
+        takes.Clear();
+        Assert.True(takes.Take("Tut_01b", "moss_berry_fruit"));
+        Assert.False(takes.Take("Tut_01b", "moss_berry_fruit"));
+    }
 }

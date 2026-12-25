@@ -16,6 +16,9 @@ namespace SSMP.Animation.Effects;
 /// Abstract base class for the animation effect of nail slashes.
 /// </summary>
 internal abstract class SlashBase : ParryableEffect {
+    /// <summary>(coop, 0.7.2) The hero's object of the Seafarer's heavy tear.</summary>
+    private const string HeavyTearName = "Slash Tear Heavy";
+
     /// <inheritdoc/>
     public abstract override void Play(GameObject playerObject, CrestType crestType, byte[]? effectInfo);
 
@@ -28,8 +31,9 @@ internal abstract class SlashBase : ParryableEffect {
     /// Get animation effect info for slashes. Also used by <see cref="NeedleStrike"/>.
     /// </summary>
     /// <param name="repeat">(coop, 0.3.21) The hero's clip started again for the same attack: no new slash.</param>
+    /// <param name="nailArt">(coop, 0.7.2) A needle art, the only one the Salt Satchel's salt shows on.</param>
     /// <returns>A byte array containing effect info.</returns>
-    public static byte[] GetSlashEffectInfo(bool repeat = false) {
+    public static byte[] GetSlashEffectInfo(bool repeat = false, bool nailArt = false) {
         var crestType = CrestTypeExt.FromInternal(PlayerData.instance.CurrentCrestID);
         var slashEffects = new HashSet<SlashEffect>();
         if (crestType == CrestType.Beast && HeroController.instance.warriorState.IsInRageMode) {
@@ -37,11 +41,15 @@ internal abstract class SlashBase : ParryableEffect {
         }
 
         // (coop, 0.7 update) the game's 1.1 build has no CurrentElement; a slash's element, its new Salt mixes with it
-        var currentElement = HeroController.instance.NailImbuement.GetCurrentElement(includeNailArt: false);
+        var currentElement = HeroController.instance.NailImbuement.GetCurrentElement(includeNailArt: nailArt);
         if (currentElement is NailElements.Fire or NailElements.FireSalt) {
             slashEffects.Add(SlashEffect.Flintslate);
         } else if (currentElement is NailElements.Poison or NailElements.PoisonSalt) {
             slashEffects.Add(SlashEffect.FlintslatePollip);
+        }
+
+        if (currentElement is NailElements.Salt or NailElements.FireSalt or NailElements.PoisonSalt) {
+            slashEffects.Add(SlashEffect.Salt);
         }
 
         if (Gameplay.LongNeedleTool.IsEquipped) {
@@ -52,8 +60,25 @@ internal abstract class SlashBase : ParryableEffect {
             slashEffects.Add(SlashEffect.Repeat);
         }
 
+        if (HeroController.instance.IsUsingQuickening) {
+            slashEffects.Add(SlashEffect.Quick);
+        }
+
+        // on when the tear's clip starts only if this tear is the upgraded crest's heavy one (Crest Attacks' Tear Type?)
+        if (crestType.IsSeafarer() && HeroController.instance.transform.Find("Attacks/Seafarer/" + HeavyTearName) is
+                { gameObject.activeSelf: true }) {
+            slashEffects.Add(SlashEffect.HeavyTear);
+        }
+
         var packet = new Packet();
         packet.WriteBitFlag(slashEffects);
+
+        // (coop, 0.7.2) the Shaman's slashes fly further along the hero's own movement (NailSlashTravel.Travel)
+        if (crestType == CrestType.Shaman) {
+            var velocity = HeroController.instance.Body.linearVelocity;
+            packet.Write(velocity.x);
+            packet.Write(velocity.y);
+        }
 
         return packet.ToArray();
     }
@@ -89,8 +114,44 @@ internal abstract class SlashBase : ParryableEffect {
             return;
         }
 
-        Play(playerObject, type, crestType, slashEffects);
+        // the length, not the crest: a crest change can arrive after the slash that follows it
+        Play(playerObject, type, crestType, slashEffects, effectInfo.Length > 1 ? ReadVelocity(packet) : Vector2.zero);
     }
+
+    /// <summary>
+    /// (coop, 0.7.2) Put a copy of one of this player's own flying slashes where the slash starts: copied while their own
+    /// is in the air, it started from there and flew twice as far.
+    /// </summary>
+    internal static void AtItsStart(GameObject copy, GameObject own) {
+        if (own.GetComponent<NailSlashTravel>() is { hasStarted: true } travel) {
+            copy.transform.localPosition = travel.initialLocalPos;
+            copy.transform.localScale = travel.initialLocalScale;
+        }
+    }
+
+    /// <summary>
+    /// (coop, 0.7.2) Speed up the clip a copy of a player just started for this swing, as the game does the hero's own
+    /// under Flea Brew (<see cref="QuickSwing"/>).
+    /// </summary>
+    internal static void SpeedBody(GameObject playerObject, AnimationClip clip, CrestType crestType, byte[]? effectInfo) {
+        if (effectInfo is not { Length: > 0 } ||
+            !AnimationUtil.GetConfigsFromCrestType(crestType, out var configGroup, out _) || configGroup == null) {
+            return;
+        }
+
+        var config = configGroup.Config;
+        var speed = QuickSwing.Of(
+            new Packet(effectInfo).ReadBitFlag<SlashEffect>().Contains(SlashEffect.Quick),
+            QuickSwing.SpeedsBody(clip, config.DownSlashType == HeroControllerConfig.DownSlashTypes.Slash),
+            config.QuickAttackSpeedMult
+        );
+        var animator = playerObject.GetComponent<tk2dSpriteAnimator>();
+        if (speed != 1f && animator.CurrentClip != null) animator.ClipFps = animator.CurrentClip.fps * speed;
+    }
+
+    /// <summary>(coop, 0.7.2) The hero's velocity as it slashed, after the flags in a Shaman's slash.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private static Vector2 ReadVelocity(Packet packet) => new(packet.ReadFloat(), packet.ReadFloat());
 
     /// <summary>
     /// Plays the slash animation for the given player.
@@ -100,8 +161,16 @@ internal abstract class SlashBase : ParryableEffect {
     /// <param name="crestType">The type of crest used by the player.</param>
     /// <param name="slashEffects">Effects for the slash, such as the fire effect from Flintslate or being in bind
     /// mode from the Beast crest.</param>
-    protected void Play(GameObject playerObject, SlashType type, CrestType crestType, ISet<SlashEffect> slashEffects) {
+    protected void Play(
+        GameObject playerObject, SlashType type, CrestType crestType, ISet<SlashEffect> slashEffects,
+        Vector2 heroVelocity = default
+    ) {
         var isInBeastRageMode = slashEffects.Contains(SlashEffect.BeastRageMode);
+
+        if (type >= SlashType.Tear && slashEffects.Contains(SlashEffect.HeavyTear)) {
+            PlayHeavyTear(playerObject, type);
+            return;
+        }
 
         if (!AnimationUtil.GetConfigsFromCrestType(
                 crestType, 
@@ -141,6 +210,7 @@ internal abstract class SlashBase : ParryableEffect {
         // Instantiate the slash gameObject from the given prefab
         // and use the attack gameObject as transform reference
         var slashObj = Object.Instantiate(nailAttackBase.gameObject, slashParent.transform);
+        AtItsStart(slashObj, nailAttackBase.gameObject);
         slashObj.layer = AttackLayer;
         // slashObj.tag = "Nail Beam"; // Add if we want to disable hitting other peoples interactable objects
 
@@ -154,11 +224,12 @@ internal abstract class SlashBase : ParryableEffect {
         
         // Figure out the direction of the slash
         var dir = type switch {
-            SlashType.Dash or SlashType.Normal or SlashType.DashAlt or SlashType.NormalAlt => 
+            SlashType.Dash or SlashType.Normal or SlashType.DashAlt or SlashType.NormalAlt
+                or SlashType.Tear or SlashType.TearAlt or SlashType.TearDash =>
                 playerObject.transform.localScale.x > 0 ? 180f : 0f,
             SlashType.Wall => playerObject.transform.localScale.x > 0 ? 0f : 180f,
-            SlashType.Down or SlashType.DownAlt or SlashType.DownSpike => 270f,
-            SlashType.Up => 90f,
+            SlashType.Down or SlashType.DownAlt or SlashType.DownSpike or SlashType.TearDown => 270f,
+            SlashType.Up or SlashType.TearUp => 90f,
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
         };
 
@@ -166,7 +237,11 @@ internal abstract class SlashBase : ParryableEffect {
 
         string animName;
         Vector3 scale;
+        var speed = 1f;
         if (nailSlash != null) {
+            speed = QuickSwing.Of(
+                slashEffects.Contains(SlashEffect.Quick), nailSlash.isAffectedByQuickening, configGroup.Config.QuickAttackSpeedMult
+            );
             animName = nailSlash.animName;
             scale = nailSlash.scale;
 
@@ -188,6 +263,14 @@ internal abstract class SlashBase : ParryableEffect {
             Object.DestroyImmediate(heroDownAttack);
         }
 
+        // (coop, 0.7.2) the Seafarer's slashes tell their hero of a hit by state machine (hook on, bounce up), and a
+        // copy's would tell this player's own
+        if (crestType.IsSeafarer()) {
+            foreach (var fsm in slashObj.GetComponents<PlayMakerFSM>()) {
+                Object.DestroyImmediate(fsm);
+            }
+        }
+
         slashParent.SetActive(true);
 
         var relAudioSource = AudioUtil.GetAudioSourceObject(playerObject);
@@ -196,7 +279,7 @@ internal abstract class SlashBase : ParryableEffect {
 
         mesh.enabled = true;
 
-        HandleSlashSpriteAnimation(anim, poly, mesh, crestType, slashParent, animName);
+        HandleSlashSpriteAnimation(anim, poly, mesh, crestType, slashParent, animName, speed);
 
         var longclaw = slashEffects.Contains(SlashEffect.Longclaw);
         
@@ -217,7 +300,7 @@ internal abstract class SlashBase : ParryableEffect {
                 }
             }
             
-            PlayNailSlashTravel(slashObj, longclaw, slashParent);
+            PlayNailSlashTravel(slashObj, longclaw, slashParent, heroVelocity);
         } else {
             // This method is in the else for the Shaman crest check, because Shaman crest handles Longclaw differently
             ApplyLongclawMultiplier(longclaw, type, slashObj, scale);
@@ -229,7 +312,36 @@ internal abstract class SlashBase : ParryableEffect {
 
         FixRemoteAttack(slashObj);
 
-        // TODO: nail imbued from NailAttackBase
+        NeedleElement.DrawSlash(slashObj, playerAttacks, slashEffects, dir switch { 90f => -90f, 270f => 45f, _ => 0f });
+    }
+
+    /// <summary>
+    /// (coop, 0.7.2) The upgraded Seafarer crest's heavy tear on the player, as Crest Attacks' Tear Heavy shows it: its own
+    /// object in place of the tear's slash. Without its camera shake, freeze and hit, which are the tearing player's.
+    /// </summary>
+    private static void PlayHeavyTear(GameObject playerObject, SlashType type) {
+        var own = HeroController.instance.transform.Find("Attacks/Seafarer/" + HeavyTearName);
+        var attacks = playerObject.FindGameObjectInChildren("Attacks");
+        if (own == null || attacks == null) {
+            Logger.Warn("Could not find the heavy tear or the player's attacks object");
+            return;
+        }
+
+        // off until its parts are taken off: the hero's own may be on
+        var holder = new GameObject("Slash Parent");
+        holder.SetActive(false);
+        holder.transform.SetParent(attacks.transform, false);
+        var tear = Object.Instantiate(own.gameObject, holder.transform);
+        tear.DestroyComponent<CameraControlAnimationEvents>();
+        tear.DestroyGameObjectInChildren("freezer");
+        tear.DestroyGameObjectInChildren("enemy damager");
+        // Crest Attacks' SF Hook, SF Hook Wall and SF Hook Dash put it at the first place, SF Alt Hook at the second
+        var alt = type is SlashType.TearAlt;
+        tear.transform.localPosition = alt ? new Vector3(1.14f, -0.83f) : new Vector3(0.88f, 0.52f);
+        tear.SetActive(true);
+        holder.SetActive(true);
+        tear.GetComponent<Animator>().Play(alt ? "Regular" : "Alt", 0, 0f);
+        holder.DestroyAfterTime(5f);
     }
 
     /// <summary>
@@ -293,6 +405,9 @@ internal abstract class SlashBase : ParryableEffect {
                         );
                     case CrestType.Shaman:
                         return GetNailSlashInCrestObjectFromName(configGroup, "DownSlash");
+                    case CrestType.Seafarer:
+                    case CrestType.SeafarerV2:
+                        return GetNailSlashInCrestObjectFromName(configGroup, "Downstab");
                 }
 
                 break;
@@ -322,6 +437,10 @@ internal abstract class SlashBase : ParryableEffect {
                     );
                 }
 
+                if (crestType.IsSeafarer()) {
+                    return GetNailSlashInCrestObjectFromName(configGroup, "Dash Stab");
+                }
+
                 return GetPropertyFromConfigGroup<NailAttackBase>(
                     configGroup, 
                     overrideGroup, 
@@ -333,6 +452,16 @@ internal abstract class SlashBase : ParryableEffect {
                     overrideGroup, 
                     group => GetNailAttackBaseComponentFromObject(group.DashStabAlt)
                 );
+            case SlashType.Tear:
+                return GetNailSlashInCrestObjectFromName(configGroup, "Slash Tear");
+            case SlashType.TearAlt:
+                return GetNailSlashInCrestObjectFromName(configGroup, "AltSlash Tear");
+            case SlashType.TearUp:
+                return GetNailSlashInCrestObjectFromName(configGroup, "UpSlash Tear");
+            case SlashType.TearDown:
+                return GetNailSlashInCrestObjectFromName(configGroup, "Downstab Tear");
+            case SlashType.TearDash:
+                return GetNailSlashInCrestObjectFromName(configGroup, "Dash Attack Tear");
             default:
                 Logger.Error($"Cannot play animation for unknown nail slash: {type}");
                 break;
@@ -351,11 +480,19 @@ internal abstract class SlashBase : ParryableEffect {
         MeshRenderer mesh,
         CrestType crestType,
         GameObject slashParent,
-        string animName
+        string animName,
+        float speed
     ) {
+        // (coop, 0.7.2) copied from this game's own hero's slash, whose box may be on right now
+        if (poly && SlashBox.StartsOff()) poly.enabled = false;
+
         var animTriggerCounter = 0;
-        anim.AnimationEventTriggered = (_, _, _) => {
+        anim.AnimationEventTriggered = (_, clip, frame) => {
+            if (!SlashBox.Counts(clip.frames[frame].eventInfo)) return;
+
             ++animTriggerCounter;
+            if (!poly) return; // (coop, 0.7.2) a tear has no box: the game hits the hooked enemy itself
+
             if (animTriggerCounter == 1) {
                 poly.enabled = true;
             }
@@ -365,7 +502,7 @@ internal abstract class SlashBase : ParryableEffect {
             }
         };
         anim.AnimationCompleted = (_, _) => {
-            poly.enabled = false;
+            if (poly) poly.enabled = false;
             mesh.enabled = false;
             anim.AnimationEventTriggered = null;
 
@@ -375,8 +512,7 @@ internal abstract class SlashBase : ParryableEffect {
         };
 
         var clipByName = anim.GetClipByName(animName);
-        // TODO: FPS increase by Quickening from NailSlash
-        anim.Play(clipByName, Mathf.Epsilon, clipByName.fps);
+        anim.Play(clipByName, Mathf.Epsilon, clipByName.fps * speed);
     }
 
     /// <summary>
@@ -405,9 +541,11 @@ internal abstract class SlashBase : ParryableEffect {
     /// </summary>
     /// <param name="slashObj">The base slash object that should have the NailSlashTravel component.</param>
     /// <param name="longclaw">Whether Longclaw is equipped and thus the Nail Slash should travel further.</param>
-    /// <param name="slashParent">The slash parent, so we can destroy it later. Or null, if we should destroy the
-    /// <paramref name="slashObj"/> instead.</param>
-    public static void PlayNailSlashTravel(GameObject slashObj, bool longclaw, GameObject? slashParent = null) {
+    /// <param name="slashParent">The slash parent, so we can destroy it later. Or null, if the caller does.</param>
+    /// <param name="heroVelocity">(coop, 0.7.2) The velocity of the player's hero as it slashed.</param>
+    public static void PlayNailSlashTravel(
+        GameObject slashObj, bool longclaw, GameObject? slashParent = null, Vector2 heroVelocity = default
+    ) {
         MonoBehaviourUtil.Instance.StartCoroutine(Play());
         return;
 
@@ -415,7 +553,8 @@ internal abstract class SlashBase : ParryableEffect {
             var travelComp = slashObj.GetComponent<NailSlashTravel>();
 
             // Remove the callback from the DamageEnemies class, because it causes errors for remote player attacks
-            slashObj.GetComponent<DamageEnemies>().HitResponded -= travelComp.OnDamaged;
+            // (coop, 0.7.2) the travel's own damager: the needle strike's is on a child, so this threw and it stood still
+            if (travelComp.damager) travelComp.damager.HitResponded -= travelComp.OnDamaged;
 
             travelComp.hasStarted = true;
 
@@ -445,6 +584,11 @@ internal abstract class SlashBase : ParryableEffect {
                     self = self.MultiplyElements(Gameplay.LongNeedleMultiplier);
                 }
 
+                var along = self.normalized;
+                if (Vector2.Dot(heroVelocity, along) > 0f) {
+                    self += heroVelocity.MultiplyElements(along.Abs()) * (0.5f * travelComp.travelDuration);
+                }
+
                 var num = travelComp.travelCurve.Evaluate(travelComp.elapsedT);
 
                 transform.SetPosition2D(worldPos + self * num);
@@ -458,12 +602,15 @@ internal abstract class SlashBase : ParryableEffect {
                 yield return null;
             }
 
+            // (coop, 0.7.2) the needle strike goes with its own picture (DisableAfterTime), 0.3 s after its flight
+            if (slashParent == null) yield break;
+
             // TODO: this is a bit of a hack, but we only want to destroy the slash parent once the particles are done
             while (travelComp.particles && travelComp.particles.isPlaying) {
                 yield return new WaitForSeconds(0.5f);
             }
 
-            Object.Destroy(slashParent == null ? slashObj : slashParent);
+            Object.Destroy(slashParent);
         }
     }
 
@@ -560,6 +707,12 @@ internal abstract class SlashBase : ParryableEffect {
         Wall,
         Dash,
         DashAlt,
+        /// <summary>(coop, 0.7.2) From here on the Seafarer's tears on the enemy it hangs on.</summary>
+        Tear,
+        TearAlt,
+        TearUp,
+        TearDown,
+        TearDash,
     }
 
     /// <summary>
@@ -572,5 +725,12 @@ internal abstract class SlashBase : ParryableEffect {
         FlintslatePollip,
         /// <summary>(coop, 0.3.21) The hero's clip started again for the same attack: no new slash.</summary>
         Repeat,
+        /// <summary>(coop, 0.7.2) The Salt Satchel's salt, alone or with Flintslate's fire or poison.</summary>
+        Salt,
+        /// <summary>(coop, 0.7.2) The upgraded Seafarer crest's heavy tear.</summary>
+        HeavyTear,
+        /// <summary>(coop, 0.7.2) Swung while Flea Brew worked (QuickSwing). The eighth: a ninth makes the flags two
+        /// bytes, and Play tells a Shaman's velocity by the length after one.</summary>
+        Quick,
     }
 }

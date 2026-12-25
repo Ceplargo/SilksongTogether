@@ -54,8 +54,10 @@ internal static class OwnStates {
     /// <summary>Whether a flung copy keeps its own motion: its own FSM entered own (a listed state) within
     /// OwnBounce.MaxHold, and the host's update in hand shows neither that state nor the same turn (a wall: its x speed
     /// the copy's way; a bounce: rising). Placed from an update from before the host's own turn, the Widow's bell
-    /// crossed the wall or ground line again and its own position checks rang it again.</summary>
-    public static bool Holds(string own, float sinceOwn, string hostState, float hostVx, float hostVy, float ownVx) {
+    /// crossed the wall or ground line again and its own position checks rang it again. (0.7.2, NOTES 3228) End Pause not
+    /// while the copy is still <paramref name="underLine"/> and the host's bell rises: kept there, its own Air rang it
+    /// again (two bells of 249, 2026-12-22_080959-pair2).</summary>
+    public static bool Holds(string own, float sinceOwn, string hostState, float hostVx, float hostVy, float ownVx, bool underLine = false) {
         if (sinceOwn < 0f || sinceOwn > OwnBounce.MaxHold || hostState == own || !Keeps()) {
             return false;
         }
@@ -68,7 +70,7 @@ internal static class OwnStates {
             return own == "Wall L" ? hostVx < 0f : hostVx > 0f;
         }
 
-        return own != "Bounce" || hostVy < 0f;
+        return own == "Bounce" || underLine ? hostVy < 0f : true;
     }
 
     /// <summary>The least jump against its speed read as its own wall turn: Wall L and Wall R set it on the wall line,
