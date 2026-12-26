@@ -1200,6 +1200,10 @@ internal class SaveManager {
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     private static bool SkipsFriendSaves() => true;
 
+    /// <summary>(coop, 0.7.2.1) Whether a join taken while playing leaves the slot of the save played before it.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // friend_saves' twin switches it off with a patch
+    private static bool LeavesOwnSlot() => true;
+
     /// <summary>
     /// Send a save update, numbered and held for a minute, so one a dropped connection lost goes out again when this
     /// player joins the same host again.
@@ -1890,6 +1894,11 @@ internal class SaveManager {
             Logger.Info("Received current save, but player is hosting, not updating");
             return;
         }
+
+        // (0.7.2.1) A join from the menu is on slot 0. One taken while playing kept the slot of the save played before
+        // it: the quit from the pause menu saves once SSMP has disconnected, and wrote the host's world over that save.
+        // Loading a slot sets it again.
+        if (LeavesOwnSlot()) global::GameManager.instance.profileID = 0;
 
         Logger.Info("Received current save, updating...");
 
