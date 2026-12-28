@@ -26,6 +26,23 @@ public class WaitRuleTests {
         Assert.Equal("Waiting for Bob (1 of 2 in the arena)", WaitRule.Message(r));
     }
 
+    [Theory]
+    [InlineData(false, false, true, true)]    // the friend at the door, the scene host's player in: the friend's arena stays open
+    [InlineData(false, true, false, false)]   // the friend walks in
+    [InlineData(true, false, true, false)]    // the scene host's game starts the fight for the friend inside
+    [InlineData(true, false, false, true)]    // the scene host's game with nobody in the arena
+    public void With_the_rule_off_a_start_waits_for_a_player_in_the_arena(bool sceneHost, bool localIn, bool otherIn, bool waits) =>
+        Assert.Equal(waits, WaitRule.StaysOpen(sceneHost,
+            WaitRule.Evaluate(new[] { P(1, "Ann", true, localIn), P(2, "Bob", true, otherIn) }), localIn));
+
+    [Theory]
+    [InlineData(false, true, "Final Intro NPC", true)]
+    [InlineData(true, true, "Final Intro NPC", false)]
+    [InlineData(false, false, "Final Intro NPC", false)]
+    [InlineData(false, true, "Bay Pirate Boss(Clone)", false)]
+    public void The_hold_moves_to_the_talk_on_the_copy(bool heldOn, bool on, string name, bool moves) =>
+        Assert.Equal(moves, WaitRule.HoldsCopys(heldOn, on, name));
+
     [Fact]
     public void Alone_is_the_normal_game() => Assert.True(WaitRule.Evaluate(new[] { P(1, "Ann", true, true) }).Allowed);
 

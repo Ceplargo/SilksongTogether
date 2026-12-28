@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace BossRule;
 
@@ -24,6 +25,26 @@ internal static class WaitRule {
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
         return new WaitResult(missing.Count == 0, missing, connected.Count - missing.Count, connected.Count);
     }
+
+    /// <summary>
+    /// (0.7.3) Whether the hold moves to this start FSM: the held one is off (<paramref name="heldOn"/>) and this one, on a
+    /// part of SSMP's copy of the boss, is on. The Pirate Captain's talk sits on him, so in a game that does not run him the
+    /// player walks up to his copy: alone at his feet it talked, and saved it, with the other elsewhere in the room. Not for
+    /// a copied body itself (<paramref name="name"/>), whose FSM the scene host's words drive. Not inlined:
+    /// probe_captain+alone skips it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool HoldsCopys(bool heldOn, bool on, string name) =>
+        !heldOn && on && !name.EndsWith("(Clone)", StringComparison.Ordinal);
+
+    /// <summary>
+    /// With the wait rule off, whether this game holds a start that went off with its own player outside the arena: the
+    /// friend's, whose start range hears the scene host's player walk in; (0.7.3) the scene host's too while nobody is in
+    /// it. The last fighter walked out, the game of the player at the door took the room over with a start still held, and
+    /// the boss began a fight with nobody.
+    /// </summary>
+    public static bool StaysOpen(bool sceneHost, WaitResult players, bool localIn) =>
+        !localIn && (!sceneHost || players.Present == 0);
 
     /// <summary>
     /// (coop) An ordinary wave arena's wait (ArenaHold): only the heroes in its room count, so a player elsewhere in the

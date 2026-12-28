@@ -12,6 +12,17 @@ public class ShortBoxTests {
     [InlineData(false)]
     public void A_held_off_needs_no_further_word(bool copyOn) => Assert.True(ShortBox.ReleasesItself(copyOn));
 
+    // 0.7.3: a Bay Prawn back in the water as its slash starts: the slash, held one physics step, turned with its body
+    [Theory]
+    [InlineData(0f, 45f, false, -45f)]
+    [InlineData(0f, 45f, true, 45f)]
+    [InlineData(350f, 20f, false, -30f)]
+    [InlineData(20f, 350f, false, 30f)]
+    [InlineData(30f, 30f, false, 0f)]
+    [InlineData(0f, 359.999f, false, 0f)]
+    public void A_held_box_is_turned_back_by_its_bodys_turn(float then, float now, bool mirrored, float back) =>
+        Assert.Equal(back, ShortBox.TurnBack(then, now, mirrored), 3);
+
     // 0.7.1: the Coral Judge's short swings at lag 50, her child update's off in the frame the box came on: 12 of the 13
     // missing boxes against 5 of 1,594 shown (NOTES 2886)
     [Fact]
@@ -170,4 +181,21 @@ public class ShortBoxTests {
         Assert.True(ShortBox.ComesOn(true, false, true, true));
         Assert.True(ShortBox.HoldsSwitch(true, true, true, false, 10.00f, 10.00f));
     }
+
+    // The pirate Cannon's muzzle flash (0.7.3, NOTES 3674): the shot's message came 0.1 s late, the host's "off" of the
+    // flash's 0.1 s box was in already and its next repeat put the box out before a physics step
+    [Theory]
+    [InlineData(0.1f, 0.15f, 10.1f)]  // its own time from when the flash shows
+    [InlineData(0.1f, 0.6f, 0f)]      // the host's went on over half a second ago: the host's word stands
+    [InlineData(0.11f, 0.1f, 0f)]       // not a very short box
+    [InlineData(0f, 0.1f, 0f)]
+    public void A_box_with_its_own_short_timer_runs_it_from_when_it_shows(float timer, float sinceOn, float until) =>
+        Assert.Equal(until, ShortBox.OwnUntil(10f, timer, sinceOn), 3);
+
+    [Theory]
+    [InlineData(false, 10.02f, true)]
+    [InlineData(false, 10.05f, false)]
+    [InlineData(true, 10.02f, false)]
+    public void Only_an_off_within_that_time_is_left_to_the_timer(bool active, float now, bool leaves) =>
+        Assert.Equal(leaves, ShortBox.LeavesOff(active, now, 10.05f));
 }

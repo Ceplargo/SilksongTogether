@@ -23,4 +23,13 @@ public class ArenaEndTests {
 
     [Fact]
     public void An_arena_that_ended_is_left_alone() => Assert.Equal(ArenaStep.None, ArenaEnd.For(false, true, true));
+
+    // (0.7.3) the town's captain kneels and is not gone yet; his farewell saves it; the player who ran the room left
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    public void A_kneeling_bosss_battle_waits_for_the_save_while_another_game_runs_the_room(bool saved, bool follows, bool waits) =>
+        Assert.Equal(waits, ArenaEnd.WaitsForSave(saved, follows));
 }

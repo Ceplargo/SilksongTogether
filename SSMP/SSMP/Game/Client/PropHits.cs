@@ -128,6 +128,96 @@ internal static class PropHits {
         begun.Send(begun.Data);
     }
 
+    /// <summary>(coop, 0.7.3) The scene host: a needle's clang on its followed ball (the game has shown it), offset from
+    /// the ball; sent as kind 6, shown on the ball's copy in the other games (StruckClangs).</summary>
+    internal static void SendClang(Component ball, Vector2 offset, float angle) {
+        if (Begin(ball, 6, ball) is not { } begun) return;
+        begun.Data.Packet.Write(offset.x);
+        begun.Data.Packet.Write(offset.y);
+        begun.Data.Packet.Write(angle);
+        begun.Send(begun.Data);
+    }
+
+    /// <summary>(coop, 0.7.3) Another game: a needle's clang on its copy of the scene host's ball of that number, sent as
+    /// kind 6 to the scene host and any third player (the server passes it on to the room).</summary>
+    internal static void SendCopyClang(byte number, Component ball, Vector2 offset, float angle, Action<EntityNetworkData> send) {
+        var at = ball.transform.position;
+        var data = new EntityNetworkData { Type = EntityComponentType.PropHit };
+        data.Packet.Write(number);
+        data.Packet.Write(byte.MaxValue);
+        data.Packet.Write((byte) 6);
+        data.Packet.Write(ball.gameObject.name);
+        data.Packet.Write(at.x);
+        data.Packet.Write(at.y);
+        data.Packet.Write(offset.x);
+        data.Packet.Write(offset.y);
+        data.Packet.Write(angle);
+        send(data);
+    }
+
+    /// <summary>(coop, 0.7.3) Another game: its own player's touch on one of Grand Mother Silk's floors of that number, sent
+    /// as kind 7 to the scene host (SilkSpikes), with the last update of the host's this game had (seen) and a number of
+    /// its own; a third player's game passes it by.</summary>
+    internal static void SendSpikes(byte number, Component floor, string sent, ushort seen, Action<EntityNetworkData> send) {
+        if (SilkSpikes.NumberOf(sent) is not { } which) return;
+        var at = floor.transform.position;
+        var data = new EntityNetworkData { Type = EntityComponentType.PropHit };
+        data.Packet.Write(number);
+        data.Packet.Write(byte.MaxValue);
+        data.Packet.Write((byte) 7);
+        data.Packet.Write(floor.gameObject.name);
+        data.Packet.Write(at.x);
+        data.Packet.Write(at.y);
+        data.Packet.Write(which);
+        data.Packet.Write(seen);
+        data.Packet.Write(UnityEngine.Random.Range(int.MinValue, int.MaxValue));
+        send(data);
+    }
+
+    /// <summary>(coop, 0.7.3) Any game: its own player broke that pustule of the Blue Whale's vine of that number, sent as
+    /// kind 8 to every other game (VinePustules), with the last update of the scene host's this game had, or sends next
+    /// (seen).</summary>
+    internal static void SendPustule(byte number, Component pustule, byte index, ushort seen, Action<EntityNetworkData> send) {
+        var at = pustule.transform.position;
+        var data = new EntityNetworkData { Type = EntityComponentType.PropHit };
+        data.Packet.Write(number);
+        data.Packet.Write(byte.MaxValue);
+        data.Packet.Write((byte) 8);
+        data.Packet.Write(pustule.gameObject.name);
+        data.Packet.Write(at.x);
+        data.Packet.Write(at.y);
+        data.Packet.Write(index);
+        data.Packet.Write(seen);
+        send(data);
+    }
+
+    /// <summary>(coop, 0.7.3) The scene host: another game's word on one of its own throws, a clang on its ball (kind 6),
+    /// a player's touch on Silk's floor (kind 7) or a vine's pustule a player broke (kind 8) alone; a former scene host's late prop hit is passed by.</summary>
+    internal static void ApplyToOriginal(EntityNetworkData data, Func<byte, GameObject?> original,
+        Action<byte, byte, ushort, int>? spikes, Action<byte, byte, ushort>? pustule) {
+        var number = data.Packet.ReadByte();
+        if (number == 0) return;
+        data.Packet.ReadByte();
+        var kind = data.Packet.ReadByte();
+        if (kind != 7 && kind != 8 && (kind != 6 || !StruckClangs.Shares())) return;
+        data.Packet.ReadString();
+        data.Packet.ReadFloat();
+        data.Packet.ReadFloat();
+        if (kind == 7) {
+            spikes?.Invoke(number, data.Packet.ReadByte(), data.Packet.ReadUShort(), data.Packet.ReadInt());
+            return;
+        }
+
+        if (kind == 8) {
+            pustule?.Invoke(number, data.Packet.ReadByte(), data.Packet.ReadUShort());
+            return;
+        }
+
+        var offset = new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat());
+        var angle = data.Packet.ReadFloat();
+        if (original(number) is { } ball && ball != null) ThrownComponent.ShowClang(ball, offset, angle);
+    }
+
     /// <summary>
     /// (coop, 0.7 looks, fix 4(b)) The scene host: a room FSM's collision event moved it out of from (GamePatcher's hooks on
     /// Collision2dEvent and Collision2dEventLayer), the body an original's of this game: sent as kind 5, the FSM's owner
@@ -266,7 +356,8 @@ internal static class PropHits {
     /// Other games: the sent hit, given to the same prop here from the copy of the damager that hit it (the enemy's copy
     /// client, or a throw's copy from thrownCopy(number, index)).
     /// </summary>
-    internal static void Apply(EntityNetworkData data, GameObject? client, Func<byte, byte, GameObject?> thrownCopy) {
+    internal static void Apply(EntityNetworkData data, GameObject? client, Func<byte, byte, GameObject?> thrownCopy,
+        Action<byte, byte, ushort>? pustule) {
         var number = data.Packet.ReadByte();
         GameObject? source;
         if (number == 0) {
@@ -294,6 +385,22 @@ internal static class PropHits {
         if (kind == 4) {
             // (coop, 0.7 sounds B) the scene host's rock bounced: its copy here plays the bounce (RockBounces)
             if (RockBounces.Shares() && source != null) ThrownComponent.PlayBounce(source);
+            return;
+        }
+
+        if (kind == 7) return; // (coop, 0.7.3) a third player's touch on Silk's floor: the scene host's word brings it
+
+        if (kind == 8) {
+            // (coop, 0.7.3) a pustule of the Blue Whale's vine, broken by another player (VinePustules)
+            pustule?.Invoke(number, data.Packet.ReadByte(), data.Packet.ReadUShort());
+            return;
+        }
+
+        if (kind == 6) {
+            // (coop, 0.7.3) a needle clanged on this ball in another game: its copy here shows it (StruckClangs)
+            var offset = new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat());
+            var angle = data.Packet.ReadFloat();
+            if (StruckClangs.Shares() && source != null) ThrownComponent.ShowClang(source, offset, angle);
             return;
         }
 

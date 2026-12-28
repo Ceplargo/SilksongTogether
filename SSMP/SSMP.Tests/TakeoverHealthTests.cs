@@ -25,6 +25,15 @@ public class TakeoverHealthTests {
     public void No_other_enemy_dies_at_a_takeover(bool killPending, int hp, bool originalDead, bool originalOut) =>
         Assert.False(TakeoverHealth.Dies(killPending, hp, originalDead, originalOut));
 
+    // (0.7.3) Bay_05's Blade Spider: last hurt at epoch 0, the friend out and back in at the room's 1; its killing hit,
+    // sent at 0, was dropped
+    [Theory]
+    [InlineData(1u, 0u, 1u)]
+    [InlineData(2u, 2u, 2u)] // no change of runner since the last hit
+    [InlineData(2u, 3u, 3u)] // hurt under a newer runner than this game knows yet
+    public void A_health_kept_from_before_a_takeover_does_not_take_the_rooms_epoch_back(uint room, uint snapshot, uint expected) =>
+        Assert.Equal(expected, TakeoverHealth.SnapshotEpoch(room, snapshot));
+
     // (0.7.1 hits) the friend's poison on its copy: the pouch's two ticks, one left when the host walked out
     [Fact]
     public void A_poison_with_hits_left_moves_to_the_original() => Assert.True(TakeoverHealth.MovesTag(1));

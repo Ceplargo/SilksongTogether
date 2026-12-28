@@ -14,6 +14,8 @@ public class CopiedSoundsTests {
     [InlineData("HEAVY SENTRY LAND", true)] // Hang_04's Song Heavy Sentry lands: the hanging lamp drops a step
     [InlineData("HERO DAMAGED", false)] // about the local hero: the scene host's alone
     [InlineData("SUMMON", false)]
+    [InlineData("START CRUMBLE", true)] // (0.7.3) the Blue Angel's third phase: her cave's rumble and falling rocks
+    [InlineData("END CRUMBLE", true)]
     [InlineData("FLOOR SMASH", true)] // (0.7.2) the Roachkeeper Chef's slams bounce his arena's floor (NOTES 3450)
     [InlineData(null, false)]
     public void A_stage_register_event_goes_on_to_the_other_games(string? name, bool passes) =>

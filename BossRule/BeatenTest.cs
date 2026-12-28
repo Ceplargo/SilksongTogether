@@ -16,8 +16,10 @@ internal static class BeatenTest {
         (b.Saved?.Split(new[] { '/' }, 2) is [var scene, var id] && SceneData.instance != null &&
          SceneData.instance.PersistentBools.TryGetValue(scene, id, out var value) && value.Value);
 
-    /// <summary>Whether the fight is won as the win report sees it (Spectate): saved, or its BattleScene ended.</summary>
+    /// <summary>Whether the fight is won as the win report sees it (Spectate): saved, its BattleScene ended, or its FSM in its last state.</summary>
     public static bool Ended(BossBeaten b) =>
         Saved(b) || (b.Battle != null && GameObject.Find(b.Battle) is { } go && go.GetComponent<BattleScene>() is { } battle &&
-                     Traverse.Create(battle).Field("completed").GetValue<bool>());
+                     Traverse.Create(battle).Field("completed").GetValue<bool>()) ||
+        (b.State?.Split('|') is [var name, var fsm, var state] &&
+         SceneObjects.Named(name).SelectMany(o => o.GetComponents<PlayMakerFSM>()).Any(f => f.FsmName == fsm && f.ActiveStateName == state));
 }

@@ -51,6 +51,57 @@ internal static partial class EntityFsmActions {
 
     #endregion
 
+    #region SetCorpsePrefab, SetGeoDrop, SetShardDrop
+
+    /// <summary>(coop, 0.7.3) Whether the action's enemy is one whose corpse and drops are copied (CopiedDrops).</summary>
+    private static bool CopiesDrops(FsmStateAction action) =>
+        action.Fsm?.GameObject is { } owner &&
+        EntityRegistry.TryGetEntry(Entity.OriginalOf(owner) ?? owner, out var entry) && CopiedDrops.Copies(entry.Type);
+
+    /// <summary>Builds network data from the FSM action: its values are its own, so the copy's action has them.</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, SetCorpsePrefab action) => CopiesDrops(action);
+
+    /// <summary>Applies network data to the FSM action. An init state's replay (no data) comes here for every kind.</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, SetCorpsePrefab action) {
+        if (CopiesDrops(action)) action.OnEnter();
+    }
+
+    /// <summary>Builds network data from the FSM action.</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, SetGeoDrop action) => CopiesDrops(action);
+
+    /// <summary>Applies network data to the FSM action.</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, SetGeoDrop action) {
+        if (CopiesDrops(action)) action.OnEnter();
+    }
+
+    /// <summary>Builds network data from the FSM action.</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, SetShardDrop action) => CopiesDrops(action);
+
+    /// <summary>Applies network data to the FSM action.</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, SetShardDrop action) {
+        if (CopiesDrops(action)) action.OnEnter();
+    }
+
+    #endregion
+
+    #region SetCorpsePrefabV2
+
+    // (coop, 0.7.3) A pirate its boss calls again and again (Summon Init) has a special death: it leaves a corpse of a
+    // pool (SimulateDeathV2) and is ready for the next call. Its copy never took the pool's corpse as its own, so it left
+    // none. Only the Bay's flying pirates use SetCorpsePrefabV2. Never sent: Summon Init is over before the second player is
+    // in the room, so each game runs it itself (TakeoverStates.ReadiesCalled). Its AddPersonalObjectPool has no copy here:
+    // it adds nothing in the scene host's game, whose pools are made by then, so both games have the one corpse the first
+    // death makes and each death takes it again. Given its two, the copy's game left a corpse, and a second blast, where
+    // the scene host's had taken it.
+
+    /// <summary>Builds network data from the FSM action: none, each game runs it itself.</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, SetCorpsePrefabV2 action) => false;
+
+    /// <summary>Applies network data to the FSM action.</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, SetCorpsePrefabV2 action) => action.OnEnter();
+
+    #endregion
+
     #region ActivateAllChildren
 
     /// <summary>Builds network data from the FSM action.</summary>

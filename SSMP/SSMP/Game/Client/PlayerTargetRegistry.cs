@@ -10,6 +10,9 @@ internal static class PlayerTargetRegistry {
     private static readonly HashSet<GameObject> RemotePlayerObjects = [];
     private static readonly List<GameObject> TrackedPlayersCache = [];
 
+    /// <summary>(coop) The other players' objects in this room, whether or not enemies may target them now.</summary>
+    public static IReadOnlyCollection<GameObject> RemotePlayers => RemotePlayerObjects;
+
     /// <summary>
     /// Remote player objects that enemies may not target (players watching a boss fight).
     /// </summary>

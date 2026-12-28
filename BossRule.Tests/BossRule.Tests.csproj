@@ -9,8 +9,16 @@
     <!-- BossRule's Unity-free files, compiled here without the game. -->
     <ItemGroup>
         <Compile Include="..\BossRule\WaitRule.cs" Link="WaitRule.cs"/>
+        <Compile Include="..\BossRule\RisingSea.cs" Link="RisingSea.cs"/>
+        <Compile Include="..\BossRule\SkyPicks.cs" Link="SkyPicks.cs"/>
+        <Compile Include="..\BossRule\OwnSeenRule.cs" Link="OwnSeenRule.cs"/>
+        <Compile Include="..\BossRule\TripRule.cs" Link="TripRule.cs"/>
+        <Compile Include="..\BossRule\MansionBoardRule.cs" Link="MansionBoardRule.cs"/>
+        <Compile Include="..\BossRule\NpcPlaceRule.cs" Link="NpcPlaceRule.cs"/>
+        <Compile Include="..\SSMP\SSMP\Game\OwnScenes.cs" Link="OwnScenes.cs"/>
         <Compile Include="..\BossRule\LogKeeper\OldLogs.cs" Link="OldLogs.cs"/>
         <Compile Include="..\BossRule\ReviveRule.cs" Link="ReviveRule.cs"/>
+        <Compile Include="..\BossRule\AngelGrab.cs" Link="AngelGrab.cs"/>
         <Compile Include="..\BossRule\FriendWay.cs" Link="FriendWay.cs"/>
         <EmbeddedResource Include="..\BossRule\doors.txt" LogicalName="doors.txt"/>
         <Compile Include="..\BossRule\TauntHearing.cs" Link="TauntHearing.cs"/>
@@ -23,6 +31,7 @@
         <Compile Include="..\BossRule\LaceLiftRule.cs" Link="LaceLiftRule.cs"/>
         <Compile Include="..\BossRule\RoomAgainRule.cs" Link="RoomAgainRule.cs"/>
         <Compile Include="..\BossRule\LilyTraps.cs" Link="LilyTraps.cs"/>
+        <Compile Include="..\BossRule\SporeRule.cs" Link="SporeRule.cs"/>
         <Compile Include="..\BossRule\SmashRule.cs" Link="SmashRule.cs"/>
         <Compile Include="..\BossRule\DrawNumber.cs" Link="DrawNumber.cs"/>
         <Compile Include="..\BossRule\DeathCount.cs" Link="DeathCount.cs"/>
@@ -32,17 +41,20 @@
         <Compile Include="..\BossRule\HiddenArea.cs" Link="HiddenArea.cs"/>
         <Compile Include="..\BossRule\DropRule.cs" Link="DropRule.cs"/>
         <Compile Include="..\BossRule\CaravanRule.cs" Link="CaravanRule.cs"/>
+        <Compile Include="..\BossRule\GalleonBenchRule.cs" Link="GalleonBenchRule.cs"/>
         <Compile Include="..\BossRule\TollRule.cs" Link="TollRule.cs"/>
         <Compile Include="..\BossRule\ArenaWave.cs" Link="ArenaWave.cs"/>
         <Compile Include="..\BossRule\ArenaLeft.cs" Link="ArenaLeft.cs"/>
         <Compile Include="..\BossRule\ArenaPiecesRule.cs" Link="ArenaPiecesRule.cs"/>
         <Compile Include="..\BossRule\ArenaStart.cs" Link="ArenaStart.cs"/>
         <Compile Include="..\BossRule\ArenaGate.cs" Link="ArenaGate.cs"/>
+        <Compile Include="..\BossRule\WayIn.cs" Link="WayIn.cs"/>
         <Compile Include="..\BossRule\LavaDoor.cs" Link="LavaDoor.cs"/>
         <Compile Include="..\BossRule\LavaPicture.cs" Link="LavaPicture.cs"/>
         <Compile Include="..\BossRule\LiftPicture.cs" Link="LiftPicture.cs"/>
         <Compile Include="..\BossRule\FleaPicture.cs" Link="FleaPicture.cs"/>
         <Compile Include="..\BossRule\HeroHide.cs" Link="HeroHide.cs"/>
+        <Compile Include="..\BossRule\SpitPicture.cs" Link="SpitPicture.cs"/>
         <Compile Include="..\BossRule\ReadyWait.cs" Link="ReadyWait.cs"/>
         <Compile Include="..\BossRule\KnownPlayer.cs" Link="KnownPlayer.cs"/>
         <Compile Include="..\BossRule\FilmHold.cs" Link="FilmHold.cs"/>
@@ -67,6 +79,7 @@
         <Compile Include="..\BossRule\LocalTraps.cs" Link="LocalTraps.cs"/>
         <Compile Include="..\BossRule\MiteTraps.cs" Link="MiteTraps.cs"/>
         <Compile Include="..\BossRule\JailerCatch.cs" Link="JailerCatch.cs"/>
+        <Compile Include="..\BossRule\ClamGrab.cs" Link="ClamGrab.cs"/>
         <Compile Include="..\BossRule\PlateClears.cs" Link="PlateClears.cs"/>
         <Compile Include="..\BossRule\TrapdoorWords.cs" Link="TrapdoorWords.cs"/>
         <Compile Include="..\BossRule\BenchBellRule.cs" Link="BenchBellRule.cs"/>
@@ -87,6 +100,8 @@
         <Compile Include="..\BossRule\FollowedStart.cs" Link="FollowedStart.cs"/>
         <Compile Include="..\BossRule\BrokenNews.cs" Link="BrokenNews.cs"/>
         <Compile Include="..\BossRule\BrokenPropsRule.cs" Link="BrokenPropsRule.cs"/>
+        <Compile Include="..\BossRule\VineDraws.cs" Link="VineDraws.cs"/>
+        <Compile Include="..\BossRule\SubLeaveRule.cs" Link="SubLeaveRule.cs"/>
     </ItemGroup>
 
     <ItemGroup>

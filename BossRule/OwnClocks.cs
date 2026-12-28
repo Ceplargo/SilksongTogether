@@ -44,11 +44,14 @@ internal static class OwnClocks {
     private const float AskForS = 5f;
     private const int PongsWanted = 3;
 
-    public enum Kind { None, Animator, Loop, Burst }
+    public enum Kind { None, Animator, Loop, Burst, Ticker }
 
     // (object name prefix, kind, the FSM a loop runs on)
     private static readonly (string Name, Kind Kind, string Fsm)[] Kinds = [
         ("Greymoor_windmill_cog", Kind.Animator, ""),
+        // (0.7.3, NOTES 3794) the submarines' guns behind the town's attack: one loop of about 25 s, begun at a random
+        // place in each game (PlayFromRandomFrameMecanim); 3 of 30 shots fell together
+        ("pirate_ship_bg_cannon", Kind.Animator, ""),
         ("Lava_Waterfall Set", Kind.Loop, "Control"),
         // each set's ActivateGameObject turns one on; its Animator plays the fall and DeactivateAfterDelay turns it off
         // 2.4 or 2.5 s later, so one already falling when a loop's phase is taken keeps its own time (probe_own_clock)
@@ -65,6 +68,14 @@ internal static class OwnClocks {
         // Song_10's steam (0.5 World A, CITY_OF_SONG walk: the columns' Damagers up to 29 units apart, both orders):
         // Organ_01's shape, its timer's Control loop sending STEAM ON and OFF to the columns ("Steam Column Timer" too)
         ("Steam Column", Kind.Loop, "Control"),
+        // (0.7.3) Bay_Ship_07's flame vents: each sequence's TimedTicker lights its vents, one after another at set delays;
+        // its Control only plays their sounds
+        ("flame vent sequence", Kind.Ticker, ""),
+        // (0.7.3) the Bay's sea, with its boats and decks on it: one looped 12 s curve (CurveOffsetAnimation) from each
+        // game's own entry. The storm island's rising sea is SeaFollow's: the first match counts
+        ("Ocean Parent Hazard", Kind.None, ""),
+        ("Ocean Parent", Kind.Ticker, ""),
+        ("Ocean Set Parent", Kind.Ticker, ""),  // in it, with the boat: 0.2 more on a curve of its own
     ];
 
     /// <summary>Which kind of own-clock hazard an object is (a loop by its FSM's name), or None.</summary>
@@ -122,6 +133,22 @@ internal static class OwnClocks {
     public static bool LoopApart(string mineState, float? mine, string theirState, float theirs) =>
         mine is null ? mineState != theirState : Apart(Kind.Loop, mineState, mine.Value, theirState, theirs);
 
+    /// <summary>(0.7.3) Whether a followed ticker's place between two ticks (seconds since the last, a tick every delay
+    /// seconds) is more than LoopNearS off the scene host's.</summary>
+    public static bool TickApart(float mine, float theirs, float delay) {
+        var off = Math.Abs(mine - theirs) % delay;
+        return Math.Min(off, delay - off) > LoopNearS;
+    }
+
+    /// <summary>(0.7.3) How far an airship's shown time goes on in dt seconds, to come to the room's: its loop is a way to and
+    /// fro, so the nearer way round it, at half to one and a half its own speed. One that jumps is there at once.</summary>
+    public static float ShipStep(float time, float shown, float loop, float dt, bool jumps) {
+        var gap = (time - shown) % loop;
+        if (gap > loop / 2f) gap -= loop;
+        else if (gap < -loop / 2f) gap += loop;
+        return jumps ? dt + gap : dt * (1f + Math.Min(Math.Max(gap * 2f, -0.5f), 0.5f));
+    }
+
     /// <summary>(0.7.1 looks, S30) How long a game that is not the scene host waits, from a word age old, to start its
     /// metronome platforms' next swing. The word says the scene host's platforms just went in or out; a platform does
     /// that halfway through a swing one tick (delay) long. From the platforms' own changes, not their ticker: each swing
@@ -178,8 +205,9 @@ internal static class OwnClocks {
     public static bool NoAnswer(int pongs, float sinceEntry) => !Answered(pongs) && sinceEntry > AskForS;
 
     /// <summary>(0.7 looks, NOTES 2091) Whether a pong's round trip is quicker than the one the clock offset came from (and
-    /// is a pong to an ask from this room): a slow first pong's offset is kept only until a quicker one comes.</summary>
-    public static bool Quicker(float roundTrip, float best) => roundTrip >= 0f && roundTrip < best;
+    /// is a pong to an ask from this room): a slow first pong's offset is kept only until a quicker one comes. One of 0 was asked and
+    /// answered inside one long frame, whose clock stands still: it tells nothing (0.7.3's gate, NOTES 3933: 0.24 s off).</summary>
+    public static bool Quicker(float roundTrip, float best) => roundTrip > 0f && roundTrip < best;
 
     /// <summary>A burst's mirroring (RandomlyFlipScale flips one at random as it comes on, in each game alone): 1 when
     /// its x scale is below 0, plus 2 when its y scale is.</summary>
@@ -189,7 +217,7 @@ internal static class OwnClocks {
     /// cycle, a loop's wait by lead, a burst's fall by lead/its length and its off-timer back by lead). Compared and
     /// taken this way: compared as sent, a hazard one lead behind read as near (own_clock under 50 ms lag).</summary>
     public static (string State, float Value) Ahead(Kind kind, string state, float value, float lead, float cycleLength) {
-        if (kind == Kind.Loop) return (state, value + lead);
+        if (kind is Kind.Loop or Kind.Ticker) return (state, value + lead);
         if (kind == Kind.Animator) return (state, value + (cycleLength > 0f ? lead / cycleLength : 0f));
         if (kind != Kind.Burst || !TryBurst(state, out var hash, out var left, out var flip, out var length)) return (state, value);
         return (BurstState(true, hash, left - lead, flip, length), value + (length > 0f ? lead / length : 0f));

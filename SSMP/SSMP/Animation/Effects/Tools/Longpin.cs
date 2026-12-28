@@ -41,7 +41,7 @@ internal class Longpin : BaseAttackTool {
         var key = playerObject.GetInstanceID();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        var lastFireTime = PlayerLastFireTime.GetValueOrDefault(key, now);
+        var lastFireTime = PlayerLastFireTime.GetValueOrDefault(key);
 
         PlayerLastFireTime[key] = now;
 

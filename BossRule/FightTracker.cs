@@ -7,6 +7,8 @@ namespace BossRule;
 /// What happens to players of a boss fight: they watch (one went down while others fight on), come back (the boss
 /// was beaten) or die normally (everyone is down, or the last fighter left). (0.7.2) Outside a listed fight: they lie
 /// down (a friend stands in the room) or die after all. In both, a friend revives them (Players: who, then by whom).
+/// (0.7.3) On, Off: whether the room's fight is on, to a player who comes in; Off to the whole room when the last fighter
+/// walks out with nobody watching.
 /// </summary>
 internal enum OutcomeKind {
     Watch,
@@ -14,10 +16,14 @@ internal enum OutcomeKind {
     Wiped,
     Down,
     Revived,
-    Died
+    Died,
+    On,
+    Off
 }
 
-internal record FightOutcome(OutcomeKind Kind, IReadOnlyList<ushort> Players);
+/// <summary>Word (0.7.3): for On, Off and a fight's end, the count of that room's starts and ends so far, so a game can
+/// tell an old word that was lost and sent again from the newest one.</summary>
+internal record FightOutcome(OutcomeKind Kind, IReadOnlyList<ushort> Players, ushort Word = 0);
 
 /// <summary>A connected player and the room they are in, as the server knows it.</summary>
 internal record PlayerAt(ushort Id, string Scene);
@@ -57,6 +63,8 @@ internal sealed class FightTracker {
 
     public string Flag { get; private set; } = "";
 
+    public ushort Word { get; private set; }
+
     public IReadOnlyCollection<ushort> Watchers => _watchers;
 
     public bool Watches(ushort id) => _watchers.Contains(id);
@@ -74,7 +82,8 @@ internal sealed class FightTracker {
         _watchers.Clear();
         foreach (var id in fighters) (down?.Contains(id) == true ? _watchers : _up).Add(id);
         Active = _up.Count > 0;
-        if (!Active) _watchers.Clear();  // all of them lie down: no fight to watch, their wait goes on
+        if (Active) Word++;
+        else _watchers.Clear();  // all of them lie down: no fight to watch, their wait goes on
         return true;
     }
 
@@ -101,7 +110,7 @@ internal sealed class FightTracker {
     }
 
     /// <summary>
-    /// A player left the room or the game. Once nobody fights, the watchers die normally.
+    /// A player left the room or the game. Once nobody fights, the watchers die normally; (0.7.3) with none, the fight is off.
     /// </summary>
     public FightOutcome? Left(ushort id) {
         if (!Active) return null;
@@ -110,9 +119,7 @@ internal sealed class FightTracker {
         _watchers.Remove(id);
         if (_up.Count > 0) return null;
 
-        var watchers = _watchers.ToList();
-        var end = End(OutcomeKind.Wiped, watchers);
-        return watchers.Count > 0 ? end : null;
+        return End(_watchers.Count > 0 ? OutcomeKind.Wiped : OutcomeKind.Off, _watchers.ToList());
     }
 
     /// <summary>
@@ -122,9 +129,10 @@ internal sealed class FightTracker {
 
     private FightOutcome End(OutcomeKind kind, IReadOnlyList<ushort> players) {
         Active = false;
+        Word++;
         _up.Clear();
         _watchers.Clear();
-        return new FightOutcome(kind, players);
+        return new FightOutcome(kind, players, Word);
     }
 }
 
@@ -132,16 +140,19 @@ internal sealed class FightTracker {
 /// The listed boss fight as one player's own game holds it, from the server's word of its start to its end. Unity-free.
 /// </summary>
 internal sealed class OwnFight {
+    private readonly Dictionary<string, (bool On, ushort Word)> _news = new();  // by room, as the server last said
+
     public string? Scene { get; private set; }
 
     public ushort Self { get; set; }
 
     public HashSet<ushort> Fighters { get; private set; } = new();
 
-    public void Start(string scene, ushort self, IEnumerable<ushort> fighters) {
+    public void Start(string scene, ushort self, IEnumerable<ushort> fighters, ushort word) {
         Scene = scene;
         Self = self;
         Fighters = new HashSet<ushort>(fighters);
+        News(scene, true, word);
     }
 
     /// <summary>
@@ -155,8 +166,34 @@ internal sealed class OwnFight {
     }
 
     public void End() {
+        if (Scene != null && _news.TryGetValue(Scene, out var known)) _news[Scene] = (false, known.Word);
         Scene = null;
         Fighters.Clear();
+    }
+
+    /// <summary>(0.7.3) Whether a fight is on in that room, this player in it or not.</summary>
+    public bool On(string room) => _news.TryGetValue(room, out var known) && known.On;
+
+    /// <summary>
+    /// (0.7.3) The server's word on a room's fight: to one who comes in, and "off" as its last fighter walks out, which
+    /// ends it for one who lies there too. Not inlined: revive_fight's twin +news skips it.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public void Told(string room, bool on, ushort word) {
+        if (News(room, on, word) && !on && room == Scene) End();
+    }
+
+    /// <summary>(0.7.3) The connection ended: the next server counts its words from the start.</summary>
+    public void Forget() {
+        End();
+        _news.Clear();
+    }
+
+    /// <summary>False for a word older than the room's last: it was lost and sent again.</summary>
+    private bool News(string room, bool on, ushort word) {
+        if (_news.TryGetValue(room, out var known) && word < known.Word) return false;
+        _news[room] = (on, word);
+        return true;
     }
 
     /// <summary>Whether this player, in that room now, fights there.</summary>
@@ -175,10 +212,12 @@ internal sealed class FightRooms {
     /// <summary>
     /// A fight starts in a room with these fighters. False, and nothing changes, while that room's fight is on.
     /// </summary>
-    public bool Start(string scene, string flag, IEnumerable<ushort> fighters) {
+    public bool Start(string scene, string flag, IEnumerable<ushort> fighters, out ushort word) {
         lock (_fights) {
             if (!_fights.TryGetValue(scene, out var fight)) _fights[scene] = fight = new FightTracker();
-            if (!fight.Start(scene, flag, fighters, _down.Keys)) return false;
+            var starts = fight.Start(scene, flag, fighters, _down.Keys);
+            word = fight.Word;
+            if (!starts) return false;
             // (0.7.2) one who lay there as the fight began watches it: no more limit on their wait
             foreach (var id in _down.Where(d => d.Value == scene && fight.Watches(d.Key)).Select(d => d.Key).ToList()) _down.Remove(id);
             return true;
@@ -239,6 +278,15 @@ internal sealed class FightRooms {
         }
     }
 
+    /// <summary>(0.7.3) Whether this room's fight is on, for a player who comes in. Null where none has been: no word.</summary>
+    public FightOutcome? News(string scene) {
+        lock (_fights) {
+            return _fights.TryGetValue(scene, out var fight)
+                ? new FightOutcome(fight.Active ? OutcomeKind.On : OutcomeKind.Off, [], fight.Word)
+                : null;
+        }
+    }
+
     public FightOutcome? BossDefeated(string scene) {
         lock (_fights) return Fight(scene)?.BossDefeated() is { } won ? WithLying(scene, won) : null;
     }
@@ -261,7 +309,8 @@ internal sealed class FightRooms {
 
     /// <summary>A fight's end is the end too for one who lay in its room without being one of its fighters.</summary>
     private FightOutcome WithLying(string scene, FightOutcome outcome) {
-        var lying = outcome.Kind == OutcomeKind.Watch ? [] : _down.Where(d => d.Value == scene).Select(d => d.Key).ToArray();
+        // a boss left alive (Off) ends no wait: a friend may come back to them
+        var lying = outcome.Kind is OutcomeKind.Watch or OutcomeKind.Off ? [] : _down.Where(d => d.Value == scene).Select(d => d.Key).ToArray();
         foreach (var id in lying) _down.Remove(id);
         return lying.Length == 0 ? outcome : outcome with { Players = outcome.Players.Concat(lying).ToArray() };
     }

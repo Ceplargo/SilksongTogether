@@ -160,5 +160,8 @@ internal enum EntityComponentType : ushort {
     BodyType,
 
     /// <summary>(coop, 0.7.1 hits) A beat of the Cogwork Dancers' arena (<see cref="DanceBeatComponent"/>).</summary>
-    DanceBeat
+    DanceBeat,
+
+    /// <summary>(coop, 0.7.3) Another game's copy hurt that game's player (<see cref="HeroHits"/>).</summary>
+    HeroHit
 }

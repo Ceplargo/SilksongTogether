@@ -36,6 +36,9 @@ internal static class RoomAgain {
         LilyTrapFollow.LeftRoom();
         MazeFollow.LeftRoom();
         NeedolinHeard.LeftRoom();
+        NpcPlaces.LeftRoom();
+        SeaFollow.LeftRoom();
+        SkyFollow.LeftRoom();
         StateEcho.LeftRoom();
         StepFollow.LeftRoom();
         TollFollow.LeftRoom();

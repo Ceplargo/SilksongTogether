@@ -16,11 +16,12 @@ namespace BossRule;
 /// </summary>
 internal sealed class CutsceneFollower {
     private readonly IReadOnlyList<CutsceneEntry> _catalog;
-    private readonly Action<string, string, string, ushort> _send;
+    private readonly Action<string, string, string, ushort, string> _send;
     private readonly Func<bool> _runsBoss;
     private readonly List<Watched> _watched = new();
     private string? _scene;
     private float _nextFind;
+    private static bool _partLoaded;
 
     // Set while this game's FSM goes to a state another game's entered, so that state is not sent back
     private static bool _following;
@@ -50,13 +51,16 @@ internal sealed class CutsceneFollower {
     private sealed class Watched {
         public CutsceneEntry Entry = null!;
         public PlayMakerFSM? Fsm;
+        public PlayMakerFSM? Other;  // (0.7.3) the same scene on the boss, or on SSMP's copy of it: the one that is off
+        public PlayMakerFSM? Freed;  // the one whose waits for the copy's clips were left out (LeaveOutWaits)
         public CutsceneRun Run = null!;
         public Action<FsmState>? Handler;
     }
 
-    /// <param name="send">Sends that this room's cutscene (scene, name) entered a state, the run's how-manyth told.</param>
+    /// <param name="send">Sends that this room's cutscene (scene, name) entered a state, the run's how-manyth told, and a
+    /// trip's place.</param>
     /// <param name="runsBoss">Whether this game runs the room's enemies and boss (SSMP's scene host).</param>
-    public CutsceneFollower(IReadOnlyList<CutsceneEntry> catalog, Action<string, string, string, ushort> send,
+    public CutsceneFollower(IReadOnlyList<CutsceneEntry> catalog, Action<string, string, string, ushort, string> send,
         Func<bool> runsBoss) {
         _catalog = catalog;
         _send = send;
@@ -87,24 +91,31 @@ internal sealed class CutsceneFollower {
                 HoldReward(heart, HeartGrants.Me);
             }
             foreach (var entry in CutsceneCatalog.InRoom(_catalog, scene).Where(e => e.Follow && (!e.KeepsHero || FollowsRides())
-                         && (!e.OneChoice || FollowsChoices()))) {
+                         && (!e.OneChoice || FollowsChoices()) && (!e.Trip || Trip.TakesAlong()))) {
                 _watched.Add(new Watched {
                     Entry = entry, Run = new CutsceneRun(entry.Start, entry.Skip, entry.BossTells, entry.OneChoice)
                 });
             }
         }
 
-        // a room's look for its cutscene FSMs reads every FSM loaded: at most twice a second until all are found
-        if (Time.unscaledTime < _nextFind || _watched.All(w => w.Fsm != null)) return;
+        // a room's look for its cutscene FSMs reads every FSM loaded: at most twice a second until all are found, and at
+        // once when a part of the room has loaded (PartLoaded)
+        TakeLiveOnes();
+        if ((Time.unscaledTime < _nextFind && !_partLoaded) || _watched.All(Found)) return;
+        _partLoaded = false;
         _nextFind = Time.unscaledTime + 0.5f;
-        foreach (var w in _watched.Where(w => w.Fsm == null)) {
-            if (Find(w.Entry) is not { } fsm) continue;
+        foreach (var w in _watched.Where(w => !Found(w))) {
+            var at = Find(w.Entry);
+            var live = w.Fsm != null ? w.Fsm : at.FirstOrDefault();
+            w.Other = at.FirstOrDefault(f => f != live);
+            if (w.Fsm != null || at.Count == 0) continue;
+            var fsm = at[0];
             w.Fsm = fsm;
             Debug.Log($"[BossRule] The cutscene {w.Entry.Name} is watched ({fsm.ActiveStateName}, its run " +
                       $"{(w.Run.Started ? w.Run.Leads ? "leading" : "following" : "not started")})");
             w.Handler = state => {
                 if (w.Run.Entered(state.Name, _following, _runsBoss() && TellsBossMoves())) {
-                    _send(_scene!, w.Entry.Name, state.Name, w.Run.Sent);
+                    _send(_scene!, w.Entry.Name, state.Name, w.Run.Sent, w.Entry.Trip ? Trip.Place(fsm) : "");
                     // (0.7 sounds B, NOTES 2154) this game leads a heart's run: its +1 is asked of the server too
                     if (w.Run.Sent == 1 && w.Run.Leads) HoldReward(w.Entry, HeartGrants.Me);
                 }
@@ -124,6 +135,39 @@ internal sealed class CutsceneFollower {
             fsm.Fsm.StateChanged += w.Handler;
         }
     }
+
+    /// <summary>(0.7.3, NOTES 3767) SceneManager.sceneLoaded: a scene that starts right as its part of the room loads was
+    /// over its start by the next look, so this game told nobody of it.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // probe_part_loaded's red switches it off with a patch
+    public static void PartLoaded() => _partLoaded = true;
+
+    /// <summary>Whether all of a scene's FSMs in this room are found: one, or for one on a boss SSMP copies both the
+    /// boss's own and the copy's.</summary>
+    private static bool Found(Watched w) => w.Fsm != null && (w.Other != null || !w.Entry.OnCopy || !LooksOnCopies());
+
+    /// <summary>(0.7.3) A scene on a boss is watched on whichever of the boss and SSMP's copy is on in this game now: the
+    /// copy is made after the room, and the two change places when another game takes the room over. Its waits for the
+    /// copy's clips go once it is on: a machine that never ran loads its actions anew as it wakes.</summary>
+    private void TakeLiveOnes() {
+        foreach (var w in _watched) {
+            if (w.Entry.OnCopy && w.Fsm != null && w.Fsm != w.Freed && w.Fsm.gameObject.activeInHierarchy) {
+                w.Freed = w.Fsm;
+                StartleFollow.LeaveOutWaits(w.Fsm);
+            }
+
+            if (w.Other == null || w.Fsm == null || w.Fsm.gameObject.activeInHierarchy ||
+                !w.Other.gameObject.activeInHierarchy) continue;
+            w.Fsm.Fsm.StateChanged -= w.Handler;
+            w.Other.Fsm.StateChanged += w.Handler;
+            (w.Fsm, w.Other) = (w.Other, w.Fsm);
+            StartleFollow.LeaveOutWaits(w.Freed = w.Fsm);
+            Debug.Log($"[BossRule] The cutscene {w.Entry.Name} is watched on {PathOf(w.Fsm.transform)} now");
+        }
+    }
+
+    /// <summary>(0.7.3) Whether a boss's scenes are found on SSMP's copy of the boss (CutsceneEntry.OnCopy).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // probe_captain's twin switches it off with a patch (it then reads false)
+    public static bool LooksOnCopies() => true;
 
     /// <summary>(0.7.2) What a scene cut off (a talk's reward) gives the hero back behind the scene's film: taken again
     /// before <see cref="Safe"/> sees it, so that player stays safe too (FilmHold).</summary>
@@ -160,7 +204,7 @@ internal sealed class CutsceneFollower {
     }
 
     /// <summary>Another game in this room sent that its cutscene (by name) entered a state, its run's seq-th told.</summary>
-    public void Received(string scene, string name, string state, ushort seq, ushort from = 0) {
+    public void Received(string scene, string name, string state, ushort seq, ushort from = 0, string to = "") {
         if (scene != _scene) {
             // (0.5.1 world B) her ending, chosen in another game, while this game's player is elsewhere
             if (EndingRule.Elsewhere(name, state) is { } ending && EndingRule.Plays(_scene, scene, ending) && PlaysEndingElsewhere()) {
@@ -171,7 +215,7 @@ internal sealed class CutsceneFollower {
             return;
         }
         if (_watched.FirstOrDefault(w => w.Entry.Name == name && w.Fsm != null) is { } watched) {
-            Follow(watched.Fsm!, watched.Run, seq, state, watched.Entry, _runsBoss(), from);
+            Follow(watched.Fsm!, watched.Run, seq, state, watched.Entry, _runsBoss(), from, to);
         }
     }
 
@@ -181,7 +225,7 @@ internal sealed class CutsceneFollower {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     public static void Follow(PlayMakerFSM fsm, CutsceneRun run, ushort seq, string state, CutsceneEntry? entry = null,
-        bool runsBoss = false, ushort leader = 0) {
+        bool runsBoss = false, ushort leader = 0, string to = "") {
         // an FSM off in this game (the opening's, once this game's values say it played) never runs on to its end, so its
         // follow would hold this game's hero for good
         if (!fsm.isActiveAndEnabled) {
@@ -214,6 +258,13 @@ internal sealed class CutsceneFollower {
             return;
         }
 
+        // (0.7.3) a trip under way here goes on by its own timers; two picked at once: this game's gives way, or stays
+        if (entry?.Trip == true && run.Started) {
+            run.Follows(seq, state, fsm.ActiveStateName, runsBoss);
+            if (!run.Leads) Trip.SetPlace(fsm, to);
+            return;
+        }
+
         if (!run.Follows(seq, state, fsm.ActiveStateName, runsBoss)) {
             // a choice made here in the same moment as the scene host's, already past its start: it gave way, held now
             if (run.HoldsInput) Held.Add(fsm.Fsm);
@@ -232,6 +283,12 @@ internal sealed class CutsceneFollower {
         }
 
         var starting = !run.Started;
+        if (starting && OwnSeen.Saw(entry)) {
+            Debug.Log($"[BossRule] The cutscene {fsm.gameObject.name} ({fsm.FsmName}): this player has seen it, " +
+                      $"{state} not followed");
+            return;
+        }
+
         if (starting && Down()) {
             Debug.Log($"[BossRule] The cutscene {fsm.gameObject.name} ({fsm.FsmName}) finds this player down: " +
                       $"{state} not followed");
@@ -241,6 +298,11 @@ internal sealed class CutsceneFollower {
         if (entry?.ByDoor == true) {
             LeaveByDoor(fsm);
             return;
+        }
+
+        if (entry?.Trip == true) {
+            Trip.SetPlace(fsm, to);
+            state = TripRule.OwnState(state);
         }
 
         var keepsHero = entry?.KeepsHero == true;  // a ride is its rider's: this game's hero stays its player's
@@ -314,19 +376,30 @@ internal sealed class CutsceneFollower {
     /// <summary>
     /// (0.7.2) This game's hero, elsewhere in the room, brought to where the cutscene plays: onto the ground under the
     /// middle of the region its FSM itself looks for a hero in (<paramref name="region"/>: that variable's name).
+    /// (0.7.3) Or to the room's object of that name, a place without a region: only a player not near it.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     public static void GatherAt(PlayMakerFSM fsm, string region) {
         if (HeroController.SilentInstance is not { } hero) return;
+        var here = (Vector2) hero.transform.position;
         var at = fsm.FsmVariables.FindFsmGameObject(region)?.Value;
+        if (at == null && GameObject.Find(region) is { } place) {
+            var off = here - (Vector2) place.transform.position;
+            if (Mathf.Abs(off.x) > 20 || Mathf.Abs(off.y) > 6) Bring(hero, here, place.transform.position);
+            return;
+        }
+
         if (at == null || !at.TryGetComponent<Collider2D>(out var box)) {
             Debug.LogWarning($"[BossRule] No region {region} in {fsm.gameObject.name}: this player stays where they are");
             return;
         }
 
-        var here = (Vector2) hero.transform.position;
         if (at.TryGetComponent<TrackTriggerObjects>(out var inside) ? inside.IsInside : box.OverlapPoint(here)) return;
-        hero.transform.SetPosition2D(hero.FindGroundPoint(box.bounds.center, useExtended: true));
+        Bring(hero, here, box.bounds.center);
+    }
+
+    private static void Bring(HeroController hero, Vector2 here, Vector2 to) {
+        hero.transform.SetPosition2D(hero.FindGroundPoint(to, useExtended: true));
         if (GameCameras.SilentInstance is { } cameras) cameras.cameraController.PositionToHeroInstant(forceDirect: false);
         Debug.Log($"[BossRule] This player was brought from {here} to {(Vector2) hero.transform.position} for the cutscene");
     }
@@ -575,13 +648,14 @@ internal sealed class CutsceneFollower {
         if (HeroController.SilentInstance is { } hero) hero.RemoveInputBlocker(script);
     }
 
-    /// <summary>The entry's FSM on the object at its path in this room, an active one first.</summary>
-    private static PlayMakerFSM? Find(CutsceneEntry entry) {
+    /// <summary>The entry's FSMs on the object at its path in this room (CutsceneCatalog.IsAt), an active one first.</summary>
+    private static List<PlayMakerFSM> Find(CutsceneEntry entry) {
+        if (entry.OnCopy && !LooksOnCopies()) entry = entry with { OnCopy = false };
         var name = entry.Object.Substring(entry.Object.LastIndexOf('/') + 1);
         return RoomScan.All<PlayMakerFSM>(true)
-            .Where(f => f.FsmName == entry.Fsm && f.gameObject.name == name && PathOf(f.transform) == entry.Object)
+            .Where(f => f.FsmName == entry.Fsm && f.gameObject.name == name && CutsceneCatalog.IsAt(entry, PathOf(f.transform)))
             .OrderByDescending(f => f.gameObject.activeInHierarchy)
-            .FirstOrDefault();
+            .ToList();
     }
 
     private static string PathOf(Transform t) => t.parent == null ? t.name : PathOf(t.parent) + "/" + t.name;

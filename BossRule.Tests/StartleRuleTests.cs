@@ -14,6 +14,7 @@ public class StartleRuleTests {
     [Theory]
     [InlineData("Garmond Fighter(Clone)", "Tk2dPlayAnimationWait", true)]
     [InlineData("Garmond Fighter(Clone)", "Tk2dPlayAnimationWithEvents", true)]
+    [InlineData("Bay Pirate Boss(Clone)", "Tk2dPlayAnimationWait", true)]  // the Pirate Captain's talks (0.7.3)
     [InlineData("Garmond Fighter(Clone)", "Wait", false)]
     [InlineData("Garmond Fighter", "Tk2dPlayAnimationWait", false)]
     [InlineData(null, "Tk2dPlayAnimationWait", false)]

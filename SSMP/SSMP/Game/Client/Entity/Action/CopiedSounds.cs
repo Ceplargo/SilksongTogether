@@ -30,7 +30,9 @@ internal static class CopiedSounds {
         // (0.7 sounds A) Bonetown's Skull King's Appear and Invading Idle: the room's invasion crowd and cowering residents
         "NPC COWER START",
         // (0.7.2) the Roachkeeper Chef's stomps, swipes and dives: his arena's floor dips and splashes, its cauldrons bob
-        "FLOOR SMASH"
+        "FLOOR SMASH",
+        // (0.7.3) the Blue Angel's P3 Roar starts and ends her cave's rumble and falling rocks, and her Roar ends the intro's
+        "START CRUMBLE", "END CRUMBLE"
     ];
 
     /// <summary>

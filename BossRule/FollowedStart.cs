@@ -51,6 +51,16 @@ internal static class FollowedStart {
     [MethodImpl(MethodImplOptions.NoInlining)] // start_elsewhere+held's twin switches it off with a patch
     internal static bool KeepsHeld() => true;
 
+    /// <summary>
+    /// (0.7.3) Whether a followed start leaves out this clip of the local hero: the pose of picking something up belongs
+    /// to the player who did. The kelp crew's fight starts at a pickup, and the other player's hero struck the pose too.
+    /// </summary>
+    internal static bool LeavesOut(string? clip) => clip?.StartsWith("Collect", StringComparison.Ordinal) == true && KeepsPose();
+
+    /// <summary>Whether the pose stays the starter's own (false: both heroes strike it, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // probe_kelp+pose's twin switches it off with a patch
+    internal static bool KeepsPose() => true;
+
     /// <summary>The other players a start reports as fighting: those this game sees in the arena, and the starter.</summary>
     internal static ushort[] Others(IEnumerable<ushort> seenIn, ushort? starter) {
         var others = seenIn.ToList();

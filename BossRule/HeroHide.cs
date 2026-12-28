@@ -62,6 +62,9 @@ internal sealed class HiddenCopies {
         return (name, shown);
     }
 
+    /// <summary>Whether that player's copy is hidden.</summary>
+    public bool Hides(string name) => _hidden.Contains(name);
+
     /// <summary>That player's copy set shown or hidden.</summary>
     public void Set(string name, bool shown) {
         if (shown) _hidden.Remove(name);

@@ -16,7 +16,8 @@ namespace BossRule;
 /// ends theirs (ArenaWins). So a hero whose game does not run the room, walking in alone, started its arena there alone:
 /// its gates shut, the room's runner never started its own, nobody could win it, and that hero stayed shut in until the
 /// other walked in too (Room_CrowCourt's lever row, probe_cc_lever, b-cc-before-hostff-p4.log, 2026-11-20). The held
-/// start shuts no gate, so the first hero in can walk out again while it waits; the boss wait line shows. Only heroes in
+/// start leaves the hero's way in open, so the first hero in can walk out again while it waits, and shuts the gates ahead
+/// of it (0.7.3, ArenaAhead); the boss wait line shows. Only heroes in
 /// the arena's room count (WaitRule.EvaluateRoom). 2026-11-20: the wait lasts WaitRule.RoomWaitS at most, then the fight
 /// starts for all (ArenaStarts) and a hero still outside keeps its gates open until it walks in (ArenaGates).
 /// Only a start by a hero walking into the arena's own collider is held (BattleScene.OnTriggerEnter2D): an arena its
@@ -123,6 +124,11 @@ internal static class ArenaHold {
         if (_held == null) return;
         if (!_held || !_held.isActiveAndEnabled || StartGate.BattleStarted(_held) || StartGate.BattleCompleted(_held) ||
             _range != null && _range.ActiveStateName != "Idle" || !InSession() || Client is not { } client) {
+            // no fight: what the wait shut ahead opens again (ArenaAhead); one that starts shuts them itself
+            if (_held && !StartGate.BattleStarted(_held) && (_range == null || _range.ActiveStateName == "Idle")) {
+                ArenaAhead.Open("the wait ended with no fight");
+            }
+
             Clear();
             return;
         }
@@ -137,7 +143,10 @@ internal static class ArenaHold {
             SendStatus?.Invoke(_scene, message);
         }
 
-        if (!go) return;
+        if (!go) {
+            if (ArenaGates.HeroInside(area)) ArenaAhead.Shut(_held, area[0]);
+            return;
+        }
 
         var battle = _held;
         var range = _range;
@@ -145,6 +154,8 @@ internal static class ArenaHold {
             ? $"[BossRule] Everyone in {_scene} is inside the arena {battle.name}: it starts after {heldS:F1} s"
             : $"[BossRule] The arena {battle.name} in {_scene} waited {WaitRule.RoomWaitS:F0} s: it starts for all " +
               $"({string.Join(", ", result.Missing)} still outside)");
+        // a range can shut the gates itself, seconds before the fight (Bay_Ship_06's crew): not on a hero outside
+        var open = range != null && !ArenaGates.HeroInside(area) ? ArenaAhead.OpenDoors(battle) : null;
         Clear();
         _letting = true;
         try {
@@ -153,6 +164,8 @@ internal static class ArenaHold {
         } finally {
             _letting = false;
         }
+
+        if (open != null) ArenaAhead.OpenAgain(open);
     }
 
     /// <summary>In a session (ArenaWins' scene host tests are true only then): the game alone holds nothing.</summary>

@@ -106,9 +106,10 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     private readonly LatestThrows _latestThrows = new();
 
     /// <summary>
-    /// The last received sequence number.
+    /// The last received sequence number. (coop, 0.7.3) Before any came it is the one before 0: as 0 it answered the
+    /// other side's first update before that one had come, which read as a ping near 0.
     /// </summary>
-    private ushort _remoteSequence;
+    private ushort _remoteSequence = ReceivedWindow.NoneYet;
 
     /// <summary>
     /// Whether this update manager is actually updating and sending packets.
@@ -531,7 +532,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             _receivedSequences?.Clear();
             _window.Clear();
             _localSequence = 0;
-            _remoteSequence = 0;
+            _remoteSequence = ReceivedWindow.NoneYet;
             Array.Clear(_arrived, 0, _arrived.Length);
             _latestThrows.Clear();
             CurrentUpdatePacket = new TOutgoing();

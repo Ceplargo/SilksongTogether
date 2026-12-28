@@ -22,7 +22,7 @@ public class CatchSpheresTests {
 
     [Fact]
     public void A_sphere_s_kind_goes_through_its_effect_info() =>
-        Assert.Equal(2, CatchSpheres.Read(CatchSpheres.Info(2, 5)));
+        Assert.Equal(2, CatchSpheres.Read(CatchSpheres.Info(2)));
 
     [Fact]
     public void A_wrong_effect_info_is_no_sphere() {

@@ -161,7 +161,7 @@ internal static class FightFollow {
     private static void Quiet() {
         if (_fight!.GetComponent<PlayMakerNPC>() is not { } npc) return;
         if (npc.IsRunningDialogue) {
-            DialogueYesNoBox.ForceClose();
+            OpenScreens.AnswerNo();
             npc.ForceEndDialogue();
             Talk()?.SetState("Idle");
             Debug.Log("[BossRule] Shakra's talk here gives way to another player's spar");

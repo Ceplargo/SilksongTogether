@@ -42,6 +42,31 @@ public class EntitySpawnRulesTests {
     public void Only_the_buddy_itself_goes_as_a_lightbearer_spawn(string type, string name, bool expected) =>
         Assert.Equal(expected, EntitySpawnRules.SpawnsObject(Enum.Parse<EntityType>(type), name));
 
+    // (0.7.3 network) Dust_Maze_08: the maze itself makes the Mist's Wraiths, each game its own number (NOTES 3576)
+    [Fact]
+    public void TheMistsWraithsAreTheScenesHosts() {
+        Assert.Equal("Wraith", EntitySpawnRules.PrefabName(EntityType.Wraith));
+        Assert.True(EntitySpawnRules.WaitsForSceneRole(EntityType.Wraith, false));
+        Assert.False(EntitySpawnRules.WaitsForSceneRole(EntityType.Wraith, true));
+        Assert.True(EntitySpawnRules.Instantiates(EntityType.Wraith));
+        Assert.True(EntitySpawnRules.SpawnsObject(EntityType.Wraith, "Wraith(Clone)"));
+        Assert.False(EntitySpawnRules.SpawnsObject(EntityType.Wraith, "Wraith"));
+        Assert.True(EntitySpawnRules.MadeByRoom(EntityType.Wraith));
+        Assert.False(EntitySpawnRules.MadeByRoom(EntityType.Clawmaiden));
+    }
+
+    // (0.7.3 network) Hang_02: each game had its own three of the Maestro's Tinies, the first in three more (NOTES 3624)
+    [Fact]
+    public void A_maestros_tinies_are_the_scenes_hosts() {
+        Assert.Equal("Song Automaton Tiny", EntitySpawnRules.PrefabName(EntityType.SongAutomatonTiny));
+        Assert.True(EntitySpawnRules.WaitsForSceneRole(EntityType.SongAutomatonTiny, false));
+        Assert.False(EntitySpawnRules.WaitsForSceneRole(EntityType.SongAutomatonTiny, true));
+        Assert.True(EntitySpawnRules.Instantiates(EntityType.SongAutomatonTiny));
+        Assert.True(EntitySpawnRules.OnlyRunnerMakes("Song Automaton Tiny"));
+        Assert.False(EntitySpawnRules.OnlyRunnerMakes("Song Handmaiden"));
+        Assert.False(EntitySpawnRules.OnlyRunnerMakes(null));
+    }
+
     // (0.7.1 hits) Song_03's called Song Handmaiden: missing in the game of a player who came in after she was made
     [Fact]
     public void A_called_handmaiden_is_a_song_handmaiden_spawn_held_for_the_room_role() {

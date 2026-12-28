@@ -238,7 +238,7 @@ internal static class CopyTalk {
         _talking = false;
         _offered = null;
         if (_npc == null) return;
-        DialogueYesNoBox.ForceClose();
+        OpenScreens.AnswerNo();
         _npc.ForceEndDialogue();
         _npc.Deactivate(false);
         if (_fsm != null) _fsm.enabled = false;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SSMP.Game.Client.Save;
 
@@ -61,6 +62,31 @@ internal static class SaveSyncRules {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool PutsAwayByItem(string? playerDataBool, bool persistent, bool item, bool canGetMore, bool taking) =>
         string.IsNullOrEmpty(playerDataBool) && !persistent && item && !canGetMore && !taking;
+
+    /// <summary>
+    /// (0.7.3 saves) The synced player values a join's snapshot leaves out: a friend's part of a mod save written before
+    /// they were listed. A join accepted while playing starts them over, or the friend's own save would set them.
+    /// </summary>
+    public static IEnumerable<string> LeftOut(IEnumerable<string> synced, Func<string, bool> arrived) =>
+        synced.Where(name => name != Loadout.FieldName && !arrived(name)); // the loadout has its own fresh start
+
+    /// <summary>
+    /// (0.7.3 saves) Whether a join accepted while playing leaves the save it was playing behind, as a join from the
+    /// menu does (SaveManager.LeaveOwnWorld). Skipped (CoopQA skip) by own_world_join's twin.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool LeavesOwnWorld() => true;
+
+    /// <summary>
+    /// (0.7.3) Whether a join compiles the checks of the synced PlayerData fields (SaveManager.ChangedCheck). Once a
+    /// run: every join did, and a join taken while playing did twice (LeaveOwnWorld), 2 to 8 s of one frame late in a
+    /// long session.
+    /// </summary>
+    public static bool CompilesChecks(int made, int fields) => made != fields || !KeepsChecks();
+
+    /// <summary>Skipped (CoopQA skip), every join compiles them again, as before.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool KeepsChecks() => true;
 
     /// <summary>Its twin's switch: skipped (CoopQA skip), the join's snapshot looks into the rooms again.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

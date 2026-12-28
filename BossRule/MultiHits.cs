@@ -27,7 +27,6 @@ internal static class MultiHits {
     public const string Prefix = "Multi Hit: ";
     private const string Connect = "MULTI HIT CONNECT";
     private const string Hero = "Hero";
-    private static readonly HashSet<string> Wounders = ["hornet_multi_wounder", "Multihitter"];
 
     /// <summary>Sends a catch to the room's other players; set by the client add-on.</summary>
     public static Action<string>? Send;
@@ -66,7 +65,7 @@ internal static class MultiHits {
         var path = __instance.Fsm.GameObject != null ? PathOf(__instance.Fsm.GameObject.transform) : "none";
         var toOwner = __instance.eventTarget is { target: FsmEventTarget.EventTarget.GameObject } t &&
                       t.gameObject?.OwnerOption == OwnerDefaultOption.UseOwner;
-        var wounder = Wounders.Contains(__instance.Fsm.Name);
+        var wounder = __instance.Fsm.GameObject != null && MultiHitPath.IsWounder(__instance.Fsm.Name, __instance.Fsm.GameObject.name);
         var tells = wounder && toOwner && Tells();
         var sent = tells && MultiHitPath.IsCopy(path);
         // (coop, 0.4 enemies Task 7 Step 2) the slash of the scene host's box the copy's box came out with
@@ -118,7 +117,7 @@ internal static class MultiHits {
 
         var at = PlayerObject?.Invoke(player);
         var box = Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None).FirstOrDefault(f =>
-            Wounders.Contains(f.FsmName) && f.isActiveAndEnabled && MultiHitPath.Names(PathOf(f.transform), named));
+            MultiHitPath.IsWounder(f.FsmName, f.name) && f.isActiveAndEnabled && MultiHitPath.Names(PathOf(f.transform), named));
         if (at != null && box == null && HonoursLate() && Late.For(named, Time.unscaledTime, TakesConnects(), grace) is
             { } moves) {
             // (coop) her move's box went here just before the catch came: she goes where the box would have taken her
@@ -198,7 +197,7 @@ internal static class MultiHits {
             _boxesScene = scene;
             Boxes.Clear();
             Boxes.AddRange(Object.FindObjectsByType<PlayMakerFSM>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                .Where(f => Wounders.Contains(f.FsmName)));
+                .Where(f => MultiHitPath.IsWounder(f.FsmName, f.name)));
         }
 
         OutNow.RemoveWhere(b => b == null);

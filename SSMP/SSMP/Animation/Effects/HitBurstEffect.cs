@@ -22,6 +22,8 @@ internal class HitBurstEffect : AnimationEffect {
 
     /// <summary>Whether a camera shake's source is one of a copy's hit prefabs in its first frames.</summary>
     internal static bool IsCopysShake(Object? source) {
+        // (coop, 0.7.3) one the game has destroyed by then: the switch below still matches it, and its transform throws
+        if (source == null) return false;
         var at = source switch { GameObject go => go.transform, Component c => c.transform, _ => null };
         for (; at != null; at = at.parent) {
             if (Spawned.TryGetValue(at.gameObject.GetInstanceID(), out var frame) &&
@@ -56,7 +58,7 @@ internal class HitBurstEffect : AnimationEffect {
         if (hero == null) return;
         var at = playerObject.transform.position;
         if (HitBurst.ReadDeath(effectInfo) is var (death, angle, flipped) && HitBurst.ShowsDeaths()) {
-            Death(hero, death, angle, flipped, at);
+            Death(hero, playerObject, death, angle, flipped, at);
         }
         if (kinds.HasFlag(HitBurst.Kinds.Single)) Spawn(hero.takeHitSingleEffectPrefab, at);
         if (kinds.HasFlag(HitBurst.Kinds.Double)) Spawn(hero.takeHitDoubleEffectPrefab, at);
@@ -100,11 +102,12 @@ internal class HitBurstEffect : AnimationEffect {
 
     /// <summary>A hazard death at the copy, as DieFromHazard places it: spikes turned by the hazard's angle, all facing
     /// the way the hero faced. An object of its own, not the pool's, which this game's own deaths use whole.</summary>
-    private static void Death(HeroController hero, byte death, float angle, bool flipped, Vector3 at) {
+    private static void Death(HeroController hero, GameObject playerObject, byte death, float angle, bool flipped, Vector3 at) {
         var prefabs = Deaths(hero);
         if (death > prefabs.Length || prefabs[death - 1] is not { } prefab) return;
         var obj = Mark(Own(prefab, at))!;
         if (HitBurst.KeepsActsHome()) Quiet(obj, hero.gameObject);  // its FSM starts in its first Start, after this
+        Dress.PutAs(obj, playerObject);
         Object.Destroy(obj, HitBurst.DeathShows(death));
         if (death <= 2) {
             FSMUtility.SetFloat(obj.GetComponent<PlayMakerFSM>(), "Spike Direction", angle * 57.29578f);

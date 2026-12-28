@@ -92,7 +92,7 @@ internal class SaveManager {
 
     /// <summary>
     /// For each of <see cref="_playerDataSimpleSyncFields"/>, a compiled check whether it differs between the current
-    /// and the last PlayerData, or null for a field compared by reflection; built when connecting.
+    /// and the last PlayerData, or null for a field compared by reflection; built at the first connect.
     /// </summary>
     private Func<PlayerData, PlayerData, bool>?[] _playerDataChanged = [];
 
@@ -372,7 +372,9 @@ internal class SaveManager {
         var pd = PlayerData.instance;
 
         _lastPlayerData = new PlayerData();
-        _playerDataChanged = _playerDataSimpleSyncFields.Select(ChangedCheck).ToArray();
+        if (SaveSyncRules.CompilesChecks(_playerDataChanged.Length, _playerDataSimpleSyncFields.Count)) {
+            _playerDataChanged = _playerDataSimpleSyncFields.Select(ChangedCheck).ToArray();
+        }
 
         foreach (var field in _playerDataSimpleSyncFields) {
             var value = field.GetValue(pd);
@@ -754,8 +756,10 @@ internal class SaveManager {
                     return true;
                 }
 
-                // (coop, 0.4) how many live bools here save under its id (Under_27's two Twig Wall (1)s share one)
-                int SameKey() => _persistentFsmData.Count(d => d is { IsInt: false } && d.PersistentItemKey.Equals(persistentItemData));
+                // (coop, 0.4) how many live bools here save under its id (Under_27's two Twig Wall (1)s share one); (0.7.3) not
+                // those that only read it: Bay_Island_Twins' Masked Squid Control reads its Breakable Wall's, which then
+                // never broke in the other game
+                int SameKey() => _persistentFsmData.Count(d => d is { IsInt: false, ReadsOnly: false } && d.PersistentItemKey.Equals(persistentItemData));
 
                 // (coop, 0.4) one that arrives mid-hit is tried each frame till its state takes it, RetryS at most
                 // (Belltown_basement_03's One Way Wall (4) under lag 50 stayed standing in the host's game)
@@ -1013,6 +1017,7 @@ internal class SaveManager {
                 PersistentItemKey = persistentItemData,
                 Owner = persistentBoolItem,
                 Semi = persistentBoolItem.GetIsSemiPersistent(),
+                ReadsOnly = persistentBoolItem.dontSave,
                 Enemies = itemObject.GetComponent<HealthManager>()
                     ? EnemiesWithId(persistentItemData.Id, persistentItemData.SceneName, once
                         ? allItems ??= Object.FindObjectsByType<PersistentBoolItem>(FindObjectsInactive.Include, FindObjectsSortMode.None)
@@ -1071,6 +1076,12 @@ internal class SaveManager {
                     // (0.3.21) a live RosaryCache with fewer hits is owed the doer's (PersistentApply.ForCache)
                     if (cache && PersistentApply.ForCache(value, RosaryHits.State(cache!), cache!.isActiveAndEnabled)) {
                         RosaryHits.Owe(cache!, value);
+                        return;
+                    }
+
+                    // (0.7.3) a live one that already took those hits loads nothing (a holder saves its hits left)
+                    if (holder && PersistentApply.HasHits(-value, -HolderHits.Left(holder), holder.isActiveAndEnabled) ||
+                        cache && PersistentApply.HasHits(value, RosaryHits.State(cache!), cache!.isActiveAndEnabled)) {
                         return;
                     }
 
@@ -1307,7 +1318,7 @@ internal class SaveManager {
                 var key = new PersistentItemKey { Id = item.ID, SceneName = item.SceneName };
                 if (item.IsSemiPersistent && SaveDataMapping.PersistentIntVarProperties.TryGetValue(key, out var props) &&
                     props.Sync && SaveDataMapping.PersistentIntIndices.TryGetValue(key, out var index)) {
-                    resets.Add((index, SemiPersistence.ResetOf((byte) item.Value)));
+                    resets.Add((index, SemiPersistence.ResetOf(item.Value)));
                 }
             });
             foreach (var (index, value) in resets) {
@@ -1612,7 +1623,7 @@ internal class SaveManager {
                     Logger.Info($"Sending persistent int ({itemData.Id}, {itemData.SceneName}) as save update");
 
                     SendSaveUpdate(
-                        index, SemiPersistence.Encode((byte) value, persistentFsmData.Semi && SemiPersistence.AsAlone()),
+                        index, SemiPersistence.Encode(value, persistentFsmData.Semi && SemiPersistence.AsAlone()),
                         ClaimHooks.MarkerFor(null, false, $"{itemData.SceneName}:{itemData.Id}")
                     );
                 } else {
@@ -1902,9 +1913,17 @@ internal class SaveManager {
 
         Logger.Info("Received current save, updating...");
 
-        // The per-frame check that drops them is off while not connected, so objects of the room left on the way to
-        // the main menu are still listed, and setting one threw and stopped the join before it entered the game
-        DropDestroyedPersistents();
+        // The objects still watched are of rooms this game was in before the join, destroyed ones too: setting one threw
+        // and stopped the join before it entered the game. Forgotten unsent (0.7.3 saves): dropped as the frame's check
+        // drops one, a chest the friend had opened alone went out as a change and opened in the host's world
+        _persistentFsmData.Clear();
+        _persistentRoom = null; // nor is the join's room a reload of the one left (SendReloaded)
+
+        try {
+            if (RoomLoaded() && SaveSyncRules.LeavesOwnWorld()) LeaveOwnWorld(currentSave);
+        } catch (Exception e) {
+            Logger.Error($"Could not leave the save played before the join:\n{e}");
+        }
 
         // (0.3.22) One value that can't be applied is skipped, not the whole join (SaveSyncRules.ApplyEach)
         // and logged as an error: CoopQA's error log keeps only Error and Fatal, so a Warn would pass every check unseen
@@ -1946,6 +1965,35 @@ internal class SaveManager {
         } catch (Exception e) {
             Logger.Error($"Could not put on the kept loadout, it stays in the host's save as it is:\n{e}");
         }
+    }
+
+    /// <summary>
+    /// (0.7.3 saves) A join accepted while playing (a Steam invite or a friend's-list join) starts from nothing, as one
+    /// from the menu does, where the game's quit has cleared both (QuitToMenu): this player's own broken walls, pulled
+    /// levers and taken things stood in the host's world, as the host's save says nothing of a thing nobody touched.
+    /// The room being left would save its objects once more as the continue leaves it, so they no longer do.
+    /// </summary>
+    private void LeaveOwnWorld(CurrentSave joined) {
+        SceneData.instance.Reset();
+        var gm = global::GameManager.instance;
+        var saves = (Action?) HarmonyLib.AccessTools.Field(typeof(global::GameManager), nameof(gm.SavePersistentObjects))
+            .GetValue(gm);
+        foreach (var save in saves?.GetInvocationList() ?? []) {
+            if (save.Target is MonoBehaviour) gm.SavePersistentObjects -= (Action) save; // not SaveManager's own
+        }
+
+        var fresh = new PlayerData();
+        var left = SaveSyncRules.LeftOut(
+            SaveDataMapping.PlayerDataVarProperties.Where(v => v.Value.Sync).Select(v => v.Key),
+            name => SaveDataMapping.PlayerDataIndices.TryGetValue(name, out var index) && joined.SaveData.ContainsKey(index)
+        ).ToList();
+        foreach (var name in left) {
+            var field = typeof(PlayerData).GetField(name);
+            field?.SetValue(PlayerData.instance, field.GetValue(fresh));
+        }
+        ResetLastPlayerData(); // OnConnect read the old values: starting over is no change to send
+
+        Logger.Info($"(coop) Left the save played before the join; {left.Count} values the host's save has not start over");
     }
 
     /// <summary>
@@ -2177,7 +2225,7 @@ internal class SaveManager {
             foreach (var persistentFsmData in _persistentFsmData) {
                 var existingItemData = persistentFsmData.PersistentItemKey;
 
-                if (existingItemData.Id == itemData.Id && existingItemData.SceneName == itemData.SceneName) {
+                if (PersistentApply.Takes(existingItemData.Equals(itemData), persistentFsmData.IsInt, false)) {
                     Logger.Debug($"Setting last bool value for {existingItemData} to {value}");
                     persistentFsmData.SetCurrentBool.Invoke(value);
                     // What the object shows now: if it ignored the value, that must not go back out as a change
@@ -2202,13 +2250,7 @@ internal class SaveManager {
                 return;
             }
 
-            var value = (int) encodedValue[0];
-            // Add a special case for the -1 value that some persistent ints might have
-            // 255 is never used in the byte space, so we use it for compact networking
-            if (value == 255) {
-                value = -1;
-            }
-
+            var value = SemiPersistence.IntOf(encodedValue);
             var kind = SemiPersistence.KindOf(encodedValue);
 
             Logger.Info($"Received persistent int save update: {itemData.Id}, {itemData.SceneName}, {value} (kind {kind})");
@@ -2235,7 +2277,7 @@ internal class SaveManager {
             foreach (var persistentFsmData in _persistentFsmData) {
                 var existingItemData = persistentFsmData.PersistentItemKey;
 
-                if (existingItemData.Id == itemData.Id && existingItemData.SceneName == itemData.SceneName) {
+                if (PersistentApply.Takes(existingItemData.Equals(itemData), persistentFsmData.IsInt, true)) {
                     persistentFsmData.SetCurrentInt.Invoke(value);
                     persistentFsmData.LastIntValue = persistentFsmData.GetCurrentInt.Invoke();
                 }
@@ -2402,25 +2444,14 @@ internal class SaveManager {
                 : fieldInfo.GetValue(pd)
         );
 
-        // AddToSaveData(
-        //     sd.geoRocks,
-        //     geoRock => new PersistentItemKey {
-        //         Id = geoRock.id,
-        //         SceneName = geoRock.sceneName
-        //     },
-        //     SaveDataMapping.GeoRockBools,
-        //     SaveDataMapping.GeoRockIndices,
-        //     geoRock => geoRock.hitsLeft
-        // );
-
         if (server) {
-            // World objects the host's game has saved (walls, levers, pickups, ...), in the one byte they travel as
+            // World objects the host's game has saved (walls, levers, pickups, ...), as they travel
             void AddWorldObject(
                 string sceneName,
                 string id,
                 Dictionary<PersistentItemKey, SaveDataMapping.VarProperties> varProperties,
                 BiLookup<PersistentItemKey, ushort> indices,
-                byte value,
+                int value,
                 bool semi
             ) {
                 var key = new PersistentItemKey { Id = id, SceneName = sceneName };
@@ -2433,11 +2464,17 @@ internal class SaveManager {
                 item.SceneName, item.ID, SaveDataMapping.PersistentBoolVarProperties,
                 SaveDataMapping.PersistentBoolIndices, (byte) (item.Value ? 1 : 0), item.IsSemiPersistent
             ));
-            // -1 travels as 255
             SceneData.instance.PersistentInts.Mutate(item => AddWorldObject(
                 item.SceneName, item.ID, SaveDataMapping.PersistentIntVarProperties,
-                SaveDataMapping.PersistentIntIndices, (byte) item.Value, item.IsSemiPersistent
+                SaveDataMapping.PersistentIntIndices, item.Value, item.IsSemiPersistent
             ));
+            // (0.7.3) the hits left of each geo rock: one broken while the host played alone stood whole for a friend
+            SceneData.instance.geoRocks.Mutate(rock => {
+                var key = new PersistentItemKey { Id = rock.ID, SceneName = rock.SceneName };
+                if (SaveDataMapping.GeoRockBools.TryGetValue(key, out var sync) && sync) {
+                    saveData[SaveDataMapping.GeoRockIndices[key]] = [(byte) rock.Value];
+                }
+            });
         }
 
         return saveData;

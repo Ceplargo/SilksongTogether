@@ -15,4 +15,14 @@ internal static class CopySaves {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool Ignored() => true;
+
+    /// <summary>
+    /// (coop, 0.7.3) Whether the game's own enemy ignores its saved death too: one anywhere inside a battle's wave.
+    /// BattleWave sets it on its direct children only, and Bay_Fort_04's pirates sleep in hammocks, the wave's children.
+    /// The game alone forgets such a death as the save is loaded again; in co-op the shared save held it when a friend
+    /// quit in the fight, and the battle, fought again without that pirate, never ended. A death the game keeps for good
+    /// (not semi-persistent) stays. Not inlined: probe_battle_again's twin skips it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool IgnoredInWave(bool semi, bool inWave) => semi && inWave;
 }

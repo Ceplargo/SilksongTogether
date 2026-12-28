@@ -43,6 +43,12 @@ internal static class OpenScreens {
         InteractManager.BlockingInteractable = null;
     }
 
+    /// <summary>A talk's yes/no question answered no. The game's own DialogueYesNoBox.ForceClose gives the last answer
+    /// that box had, a yes too.</summary>
+    public static void AnswerNo() {
+        foreach (var box in UnityEngine.Object.FindObjectsByType<DialogueYesNoBox>(FindObjectsSortMode.None)) box.SelectNo();
+    }
+
     /// <summary>The inventory closed, as a room change closes it.</summary>
     public static void CloseInventory() {
         if (PlayerData.instance is { isInventoryOpen: true }) GameManager.instance.inventoryFSM.SendEvent("INVENTORY CANCEL");

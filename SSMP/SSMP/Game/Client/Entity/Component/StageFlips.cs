@@ -8,11 +8,12 @@ namespace SSMP.Game.Client.Entity.Component;
 /// Trapper's barb at random as it is thrown (RandomlyFlipScale): its place and turn were followed, its flip was not, so
 /// 31 of 69 barbs lay mirrored on the other players' screens, their boxes 0.23 units off. A neighbour's blast then reached
 /// one in one game only: it went off there 2.7 s before the host's, and again with it
-/// (2026-12-17_103645-sweep-pair2, Intro Barb RA). Unity-free, so SSMP.Tests tests it.
+/// (2026-12-17_103645-sweep-pair2, Intro Barb RA). (0.7.3) The Blue Whale's vines are flipped so too, and the
+/// spikes of Grand Mother Silk's floors (Art). Unity-free, so SSMP.Tests tests it.
 /// </summary>
 internal static class StageFlips {
     /// <summary>The starts of the names of the objects whose FSM flips them at random.</summary>
-    private static readonly string[] Names = ["Trapper Barb Trap", "Intro Barb"];
+    private static readonly string[] Names = ["Trapper Barb Trap", "Intro Barb", "Lifeblood Vines Parent", "Art"];
 
     /// <summary>The copy's x scale, with the sign of the scene host's object's.</summary>
     public static float ScaleX(string name, float x, bool hostFlipped) {

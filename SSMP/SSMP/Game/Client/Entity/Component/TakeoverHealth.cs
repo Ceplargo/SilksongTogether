@@ -24,6 +24,16 @@ internal static class TakeoverHealth {
     /// the copy.</summary>
     public static bool MovesTag(int hitsLeft) => hitsLeft > 0;
 
+    /// <summary>(0.7.3) The health epoch of a game that comes into a room, once it has the enemy's health the server kept
+    /// (its last change): the room's own, which that change can be older than. Taken from the change, a player who came
+    /// back after the room had changed hands hit a wounded enemy for nothing: the other game dropped each hit as older,
+    /// until that player hit it too (Bay_05's Blade Spider, dead in the friend's game alone).</summary>
+    public static uint SnapshotEpoch(uint room, uint snapshot) => SnapshotKeepsEpoch() ? System.Math.Max(room, snapshot) : snapshot;
+
+    /// <summary>Not inlined: takeover_health+return skips it, which gives false (the kept change's epoch, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool SnapshotKeepsEpoch() => true;
+
     /// <summary>Not inlined: takeover_health's twin skips it, which gives false (the original keeps its own, as before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool TakesCopysDrop() => true;

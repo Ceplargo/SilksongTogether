@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace BossRule;
 
@@ -12,8 +13,17 @@ internal static class BrokenPropsRule {
     /// <summary>A prop's place is where it stood as the room loaded, the same in every game: this far apart at most.</summary>
     public const float Reach = 0.5f;
 
+    /// <summary>An airship bobs: its wheel, listed again as the ship is made anew (ShipsBack), was up to 0.59 off the place
+    /// it had as the room loaded, and the other games knew no wheel there (0.7.3, NOTES 3669). It keeps the first one's.</summary>
+    public const float Bob = 1.5f;
+
     /// <summary>One message's text holds this many characters of props at most (a packet takes 1400 bytes).</summary>
     public const int Longest = 700;
+
+    /// <summary>(0.7.3, NOTES 3768) Whether a thing flung out of a broken prop is a piece of it alone, by all the scripts on
+    /// it: it bounces, spins or rolls, and nobody can take it or be hurt by it.</summary>
+    public static bool Debris(IEnumerable<string> scripts) =>
+        scripts.All(s => s is "NonBouncer" or "ObjectBounce" or "SpinSelf" or "CogRollThenFallOver");
 
     /// <summary>The answer to a player's ask, in as many messages as it needs: the asker, then each prop after a tab as
     /// x|y|name. One with no prop when none is broken, so the asking game asks no more.</summary>
@@ -42,14 +52,18 @@ internal static class BrokenPropsRule {
         return (parts[0], broken);
     }
 
-    /// <summary>Which prop here a sent one is: the nearest of its name within Reach, or -1.</summary>
-    public static int Pick(IReadOnlyList<(string Name, float X, float Y)> here, (string Name, float X, float Y) sent) {
-        var (best, nearest) = (-1, Reach * Reach);
+    /// <summary>Which prop here a sent one is: the nearest of its name within reach, or -1. shows: which props can be
+    /// shown broken; one that can't is taken only when no other is there (an airship's hidden original has its wheel in the
+    /// same place, 0.7.3, NOTES 3667).</summary>
+    public static int Pick(IReadOnlyList<(string Name, float X, float Y)> here, (string Name, float X, float Y) sent,
+        Func<int, bool>? shows = null, float reach = Reach) {
+        var (best, nearest, shown) = (-1, reach * reach, false);
         for (var i = 0; i < here.Count; i++) {
             if (here[i].Name != sent.Name) continue;
             var (dx, dy) = (here[i].X - sent.X, here[i].Y - sent.Y);
-            if (dx * dx + dy * dy > nearest) continue;
-            (best, nearest) = (i, dx * dx + dy * dy);
+            var (far, can) = (dx * dx + dy * dy, shows?.Invoke(i) != false);
+            if (far > reach * reach || shown && !can || shown == can && far > nearest) continue;
+            (best, nearest, shown) = (i, far, can);
         }
 
         return best;

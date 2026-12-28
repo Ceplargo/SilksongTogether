@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace BossRule;
 
 /// <summary>
@@ -12,7 +14,8 @@ internal static class StartleRule {
         body is Body or Copy && npc is ("Defeated NPC" or "Victory NPC");
 
     /// <summary>Whether a copy's script leaves this action out: it waits for a clip it plays on the body, and a copy's
-    /// body plays only what the room's game sends, so that wait never ended (his talk stayed off for good).</summary>
+    /// body plays only what the room's game sends, so that wait never ended (his talk stayed off for good; the Pirate Captain's too, 0.7.3).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]  // probe_captain+waits skips it
     public static bool LeavesOut(string? body, string action) =>
-        body == Copy && action is ("Tk2dPlayAnimationWait" or "Tk2dPlayAnimationWithEvents");
+        body != null && body.EndsWith("(Clone)") && action is ("Tk2dPlayAnimationWait" or "Tk2dPlayAnimationWithEvents");
 }

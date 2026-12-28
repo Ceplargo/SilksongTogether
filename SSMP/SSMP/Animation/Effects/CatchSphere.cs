@@ -14,9 +14,6 @@ internal class CatchSphere : AnimationEffect {
     /// <summary>The two sphere prefabs, found once in this game's hero's wound FSM.</summary>
     private static GameObject? _small, _large;
 
-    /// <summary>(0.7 looks) The spheres shown at each copy, by number (CatchSpheres.Seen).</summary>
-    private static readonly CatchSpheres.Seen Shown = new();
-
     /// <inheritdoc/>
     public override byte[]? GetEffectInfo() => null;
 
@@ -24,8 +21,6 @@ internal class CatchSphere : AnimationEffect {
     public override void Play(GameObject playerObject, CrestType crestType, byte[]? effectInfo) {
         var kind = CatchSpheres.Read(effectInfo);
         if (kind == 0) return;
-        // (0.7 looks) a repeat of a sphere this copy already showed (SphereRepeats)
-        if (!Shown.First(playerObject.GetInstanceID(), CatchSpheres.Number(effectInfo), Time.unscaledTimeAsDouble)) return;
         var prefab = Prefab(kind);
         if (prefab) prefab!.Spawn(playerObject.transform.position, Quaternion.identity);
     }

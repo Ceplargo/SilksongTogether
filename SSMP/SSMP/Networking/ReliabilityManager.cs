@@ -91,7 +91,9 @@ internal class ReliabilityManager<TOutgoing, TPacketId>(
             tracked.Lost = true;
             if (tracked.Missed) _byAcks++;
             else _byTimer++;
-            rttTracker.StopTracking(key);
+            // (coop, 0.7.3) still tracked: a late answer measures the ping, so a slow link's limit can rise to it; the send
+            // rate leaves it out, or one second without answers slowed the sending for 20 s (NOTES 3797)
+            rttTracker.OnLost(key);
             if (tracked.Packet.ContainsReliableData) {
                 updateManager.ResendReliableData(tracked.Packet);
             }

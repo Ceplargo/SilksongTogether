@@ -13,6 +13,15 @@ public class GivenStatesTests {
     }
 
     [Fact]
+    public void A_dead_pirates_falling_cannon_blows_up_where_the_hosts_does() {
+        // Bay_Armada, 2026-12-26_062050: its copy, 0.07 s behind in the fall, blew 2.4 units above
+        Assert.True(GivenStates.PlacesFirst("Cannon", "Control", "Explode"));
+        Assert.True(GivenStates.PlacesFirst("Cannonball", "Control", "Explode"));
+        Assert.False(GivenStates.PlacesFirst("Cannon", "Control", "Air"));
+        Assert.False(GivenStates.PlacesFirst("Bay Pirate Cannonball(Clone)", "Control", "Explode"));
+    }
+
+    [Fact]
     public void The_Bell_Beasts_bells_bounce_at_the_hosts_place() {
         // (0.7 sounds B) frozen as it fell, the copy went through First Bounce under the ground and its own In Air
         // landed it again at once (an extra Bounce impact)

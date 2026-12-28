@@ -27,6 +27,9 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     private readonly Dictionary<(ClientUpdatePacketId PacketId, ushort EntityId), BaseEntityUpdate>
         _entityUpdatesById = new();
 
+    /// <summary>(coop, 0.7.3) Each player's settings as last sent to this one, and this one's own.</summary>
+    private readonly LatestSettings<(bool Self, ushort Id)> _latestSettings = new();
+
     /// <inheritdoc />
     public override void ResendReliableData(ClientUpdatePacket lostPacket) {
         // Transports with built-in reliability (e.g., Steam P2P) don't need app-level resending
@@ -35,6 +38,15 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
         }
 
         lock (Lock) {
+            if (lostPacket.TryGetSendingPacketData(ClientUpdatePacketId.PlayerSetting, out var settings)) {
+                foreach (var data in ((PacketDataCollection<ClientPlayerSettingUpdate>) settings).DataInstances) {
+                    var lost = (ClientPlayerSettingUpdate) data;
+                    var again = _latestSettings.Again((lost.Self, lost.Id), lost.UpdateTypes);
+                    if (lost.Self) AddPlayerSettingUpdateData(again.Team, again.Skin);
+                    else AddOtherPlayerSettingUpdateData(lost.Id, again.Team, again.Skin, again.Crest, again.Targetable);
+                }
+            }
+
             CurrentUpdatePacket.SetLostReliableData(lostPacket, Arrived, OldThrows);
         }
     }
@@ -146,10 +158,12 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// </summary>
     /// <param name="id">The ID of the player connecting.</param>
     /// <param name="username">The username of the player connecting.</param>
-    public void AddPlayerConnectData(ushort id, string username) {
+    /// <param name="dress">The colour of the player's dress.</param>
+    public void AddPlayerConnectData(ushort id, string username, byte dress) {
         lock (Lock) {
             var playerConnect = FindOrCreatePacketData<PlayerConnect>(id, ClientUpdatePacketId.PlayerConnect);
             playerConnect.Username = username;
+            playerConnect.Dress = dress;
         }
     }
 
@@ -172,11 +186,13 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// Add player enter scene data to the current packet.
     /// </summary>
     /// <param name="id">The ID of the player.</param>
+    /// <param name="sceneName">The room the player entered.</param>
     /// <param name="position">The position of the player.</param>
     /// <param name="scale">The scale of the player.</param>
     /// <param name="animationClipId">The ID of the animation clip of the player.</param>
     public void AddPlayerEnterSceneData(
         ushort id,
+        string sceneName,
         Vector2 position,
         bool scale,
         ushort animationClipId
@@ -184,6 +200,7 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
         lock (Lock) {
             var playerEnterScene =
                 FindOrCreatePacketData<ClientPlayerEnterScene>(id, ClientUpdatePacketId.PlayerEnterScene);
+            playerEnterScene.SceneName = sceneName;
             playerEnterScene.Position = position;
             playerEnterScene.Scale = scale;
             playerEnterScene.AnimationClipId = animationClipId;
@@ -292,17 +309,28 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     /// <param name="clipId">The ID of the animation clip.</param>
     /// <param name="frame">The frame of the animation.</param>
     /// <param name="effectInfo">Byte array containing effect info.</param>
-    public void UpdatePlayerAnimation(ushort id, ushort clipId, byte frame, byte[]? effectInfo) {
+    /// <param name="number">(coop, 0.7.3) The player's number for the move (MoveRepeats).</param>
+    /// <param name="age">(coop, 0.7.3) How many ms after its first send the move came to the server.</param>
+    public void UpdatePlayerAnimation(ushort id, ushort clipId, byte frame, byte[]? effectInfo, ushort number, byte age) {
         lock (Lock) {
-            var playerUpdate = FindOrCreatePacketData<PlayerUpdate>(id, ClientUpdatePacketId.PlayerUpdate);
-            playerUpdate.UpdateTypes.Add(PlayerUpdateType.Animation);
-            playerUpdate.AnimationInfos.Add(
-                new AnimationInfo {
-                    ClipId = clipId,
-                    Frame = frame,
-                    EffectInfo = effectInfo
-                }
-            );
+            // written at the send (BeforeSend), in this one and the next two
+            _moveRepeats.Note(id, new AnimationInfo {
+                ClipId = clipId,
+                Frame = frame,
+                EffectInfo = effectInfo,
+                Number = number,
+                Age = age
+            });
+        }
+    }
+
+    /// <summary>(coop, 0.7.3) Each other player's moves in this send and its next ones (MoveRepeats).</summary>
+    private readonly MoveRepeats _moveRepeats = new();
+
+    /// <summary>(coop, 0.7.3) Ends the repeats of the moves of a player who left this player's room.</summary>
+    public void EndMoveRepeats(ushort id) {
+        lock (Lock) {
+            _moveRepeats.EndRepeats(id);
         }
     }
 
@@ -368,7 +396,11 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
     public void FlushRelay() => Sends.Flush();
 
     /// <inheritdoc />
-    protected override void OnReset() => Sends.Clear();
+    protected override void OnReset() {
+        Sends.Clear();
+        _moveRepeats.Clear();
+        _latestSettings.Clear();
+    }
 
     private void Apply(EntitySend send) {
         switch (send.Kind) {
@@ -480,6 +512,7 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
         lock (Lock) {
             _animationRepeats.Clear();
             _scaleRepeats.Clear();
+            _moveRepeats.EndRepeats();
         }
     }
 
@@ -491,6 +524,12 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
 
     /// <inheritdoc />
     protected override void BeforeSend() {
+        foreach (var (id, move) in _moveRepeats.Due(MoveRepeats.NowMs)) {
+            var playerUpdate = FindOrCreatePacketData<PlayerUpdate>(id, ClientUpdatePacketId.PlayerUpdate);
+            playerUpdate.UpdateTypes.Add(PlayerUpdateType.Animation);
+            playerUpdate.AnimationInfos.Add(move);
+        }
+
         foreach (var (id, scale) in _scaleRepeats.Due()) ApplyEntityScale(id, scale.Copy());
 
         foreach (var clip in _animationRepeats.Due()) {
@@ -610,6 +649,7 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
         }
 
         lock (Lock) {
+            _latestSettings.Note((true, 0), new(team, skinId, null, null));
             var playerSettingUpdate = FindOrCreatePacketData(
                 ClientUpdatePacketId.PlayerSetting,
                 packetData => packetData.Self,
@@ -650,6 +690,7 @@ internal class ServerUpdateManager : UpdateManager<ClientUpdatePacket, ClientUpd
         }
 
         lock (Lock) {
+            _latestSettings.Note((false, id), new(team, skinId, crestType, targetable));
             var playerSettingUpdate = FindOrCreatePacketData(
                 ClientUpdatePacketId.PlayerSetting,
                 packetData => packetData.Id == id && !packetData.Self,

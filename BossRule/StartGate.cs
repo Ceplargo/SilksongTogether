@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using HutongGames.PlayMaker;
+using HutongGames.PlayMaker.Actions;
 using SSMP.Api.Client;
 using UnityEngine;
 
@@ -86,6 +87,19 @@ internal sealed class StartGate {
     public BossEntry? Entry => _entry;
 
     /// <summary>
+    /// (0.7.3) The start this gate holds is the one on SSMP's copy once the original is off (WaitRule.HoldsCopys). The
+    /// kelp hulk carries his own pickup: the other game's start went to the original's, which is off, so the copy's kept
+    /// its white glint through the whole fight and could still be pressed.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private void HoldLive() {
+        if (_fsm == null || _entry == null || FindFsm(_entry.Start) is not { } live || live == _fsm ||
+            !WaitRule.HoldsCopys(_fsm.gameObject.activeInHierarchy, live.gameObject.activeInHierarchy, live.gameObject.name)) return;
+        _fsm = live;
+        Debug.Log($"[BossRule] The start of {_entry.Boss} is held on {live.transform.root.name}'s {live.gameObject.name} now");
+    }
+
+    /// <summary>
     /// Hold this entry's fight start: its FSM events (fsm entries) or its battle (battleScene entries).
     /// </summary>
     public void Arm(BossEntry entry, PlayMakerFSM? fsm, BattleScene? battle) {
@@ -128,7 +142,9 @@ internal sealed class StartGate {
             _followedScene = scene;
             _battle.StartBattle();
         } else {
+            HoldLive();
             if (_fsm != null && _entry.WaitingIn(_fsm.ActiveStateName, _refights)?.FirstEvent is { } start) {
+                LeaveOutPose(_fsm);
                 Send(_fsm, start, Then(start));
             }
 
@@ -160,6 +176,8 @@ internal sealed class StartGate {
         if (_entry == null || _entry.Scene != scene || _entry.Flag != flag) return;
         Debug.Log($"[BossRule] The fight with {_entry.Boss} ({flag}) started in another player's game: it starts here" +
                   (starter is { } by ? $" (started by {by})" : ""));
+        HoldLive();
+        if (_fsm != null) LeaveOutPose(_fsm);
         if (_fsm != null && _entry.WaitingIn(_fsm.ActiveStateName, _refights)?.FirstEvent is { } start) {
             Send(_fsm, start, Then(start));
         }
@@ -216,9 +234,10 @@ internal sealed class StartGate {
     /// and so does any other wave arena of the room still fighting here (Bone_East_25's starts from its boss's own FSM).
     /// Their waves count SSMP's hidden originals of the enemies, which never leave, so they never ended by themselves
     /// and kept the friend shut in after the fight.
+    /// (0.7.3) savedBy: BossCatalog.EndsWhenSaved's flag. The battle then stays on until EndWaiting ends it.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
-    public void EndFollowed(string scene) {
+    public void EndFollowed(string scene, string? savedBy) {
         var followed = _followedScene == scene ? _followedBattle : null;
         _followedBattle = null;
         _followsOnceIn = false;
@@ -228,6 +247,12 @@ internal sealed class StartGate {
         var battles = UnityEngine.Object.FindObjectsByType<BattleScene>(FindObjectsSortMode.None)
             .Where(b => b == followed || InRoom(b, scene)).ToList();
         var ended = battles.Where(b => (b == followed || BattleStarted(b) || ArenaWaves.Started(b)) && !BattleCompleted(b)).ToList();
+        if (savedBy != null && WaitsForFarewell()) {
+            _waiting = (ended, savedBy);
+            Debug.Log($"[BossRule] The fight in {scene} was won: {ended.Count} wave arenas here wait for {savedBy}");
+            return;
+        }
+
         foreach (var battle in ended) battle.DoEndBattle();
         foreach (var battle in battles.Except(ended).Where(b => b.isActiveAndEnabled && b.openGatesOnEnd)) {
             battle.StartCoroutine(OpenWhenCompleted(battle));
@@ -235,6 +260,27 @@ internal sealed class StartGate {
 
         Debug.Log($"[BossRule] The fight in {scene} was won: {ended.Count} wave arenas here end with the scene host's");
     }
+
+    private static (List<BattleScene> Battles, string Flag)? _waiting;
+
+    /// <summary>
+    /// (0.7.3) Once per frame, before ArenaWaves takes a room over: the battles EndFollowed left on end once their boss's
+    /// farewell is saved, or at once when this game runs the room or is alone (ArenaEnd.WaitsForSave). One the farewell
+    /// ended here itself, or whose room is gone, is left alone.
+    /// </summary>
+    public static void EndWaiting() {
+        if (_waiting is not var (battles, flag)) return;
+        battles.RemoveAll(b => b == null || BattleCompleted(b));
+        var saved = PlayerData.instance?.GetBool(flag) == true;
+        if (battles.Count > 0 && ArenaEnd.WaitsForSave(saved, ArenaWins.NotSceneHost?.Invoke() == true)) return;
+        _waiting = null;
+        foreach (var battle in battles) battle.DoEndBattle();
+        Debug.Log($"[BossRule] {battles.Count} wave arenas that waited for {flag} end here now (saved: {saved})");
+    }
+
+    /// <summary>probe_captain+kneels' switch: off, the town's battle ends in the other player's game as the captain kneels.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool WaitsForFarewell() => true;
 
     /// <summary>
     /// A wave arena the shared save completes here (the scene host's end, synced) sends only the BG QUICK OPEN of a room
@@ -398,12 +444,19 @@ internal sealed class StartGate {
         fsm.SendEvent(then);
     }
 
+    /// <summary>(0.7.3) A start another player's game made: this hero doesn't strike its pickup's pose.</summary>
+    private static void LeaveOutPose(PlayMakerFSM fsm) {
+        foreach (var play in fsm.FsmStates.SelectMany(s => s.Actions).OfType<Tk2dPlayAnimation>()) {
+            if (FollowedStart.LeavesOut(play.clipName?.Value)) play.Enabled = false;
+        }
+    }
+
     private bool WaitRuleOn => _client.ServerSettings.BossWaitRule;
 
     private bool MayStart() => MayStart(Evaluate());
 
     private bool MayStart(WaitResult result) {
-        if (!(WaitRuleOn ? result.Allowed : !KeepsOutsideOpen())) {
+        if (!(WaitRuleOn ? result.Allowed : !KeepsOutsideOpen(result))) {
             Loaded.Restart();
             return false;
         }
@@ -462,10 +515,10 @@ internal sealed class StartGate {
     /// With the wait rule off, a game that does not run the boss keeps its arena open while its player is outside it,
     /// and lets the held start go once the player walks in: an arena's own start-range check also went off in the
     /// friend's game when the scene host's player walked in (the Savage Beastfly's), so its gates shut the friend out.
-    /// The scene host's game starts as before, since the boss fights from there.
+    /// The scene host's game starts it, since the boss fights from there, once anyone is in (WaitRule.StaysOpen).
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
-    public bool KeepsOutsideOpen() => !_client.IsSceneHost && LocalOutside();
+    public bool KeepsOutsideOpen(WaitResult result) => WaitRule.StaysOpen(_client.IsSceneHost, result, !LocalOutside());
 
     private WaitResult Evaluate() {
         if (_area.Any(c => c == null)) _area = Presence.AreaColliders(_entry!);
@@ -512,7 +565,7 @@ internal sealed class StartGate {
 
         var most = 1f;
         foreach (var body in entry.Boss.Split('|').SelectMany(SceneObjects.Named)
-                     .Where(go => !go.name.EndsWith("(Clone)")).Select(go => go.GetComponent<HealthManager>()).Where(h => h != null)) {
+                     .Where(go => !go.name.EndsWith("(Clone)")).Select(HealthOf).Where(h => h != null)) {
             var threaded = ThreadedBy(body);
             body.hp = BossScaling.BodyHp(entry.BaseHp(body.gameObject.name), multiplier, threaded);
             most = Math.Max(most, threaded);
@@ -522,6 +575,10 @@ internal sealed class StartGate {
         Debug.Log($"[BossRule] {entry.Boss}: health x{multiplier} for {players} players" +
                   (most > 1f ? $", x{most} void-taken" : ""));
     }
+
+    /// <summary>A body's health: its own, else the one inside it (0.7.3: the Blue Whale's is on her Head).</summary>
+    private static HealthManager HealthOf(GameObject body) =>
+        body.TryGetComponent<HealthManager>(out var own) ? own : body.GetComponentInChildren<HealthManager>(true);
 
     /// <summary>
     /// (0.7.2) What the game has multiplied this body's health by for the void (BossScaling.ThreadedMultiplier). A body
@@ -622,8 +679,14 @@ internal sealed class StartGate {
     /// </summary>
     public static bool ProcessEventPrefix(Fsm __instance, FsmEvent fsmEvent) {
         var gate = Armed ?? (Unarmed == null ? null : ArmOnStart(__instance, fsmEvent, null));
-        if (gate?._fsm == null || fsmEvent == null || __instance != gate._fsm.Fsm) return true;
+        if (gate?._fsm == null || fsmEvent == null || __instance != gate._fsm.Fsm && __instance.Name != gate._fsm.FsmName) return true;
         if (!gate._entry!.Holds(__instance.ActiveStateName, fsmEvent.Name, gate._refights)) return true;
+        if (__instance != gate._fsm.Fsm) {
+            if (__instance.Owner is not PlayMakerFSM live || live.gameObject.name != gate._fsm.gameObject.name ||
+                !WaitRule.HoldsCopys(gate._fsm.gameObject.activeInHierarchy, live.gameObject.activeInHierarchy, live.gameObject.name)) return true;
+            gate._fsm = live;
+            Debug.Log($"[BossRule] The start of {gate._entry.Boss} is held on {live.transform.root.name}'s {live.gameObject.name} now");
+        }
 
         if (gate.MayStart()) {
             gate.Started();

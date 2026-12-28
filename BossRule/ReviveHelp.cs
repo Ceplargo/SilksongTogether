@@ -6,7 +6,7 @@ namespace BossRule;
 
 /// <summary>
 /// (0.7.2) The friend's side of a revive: standing beside a downed player, Up held for ReviveRule.ReviveS asks the server
-/// to get them up. A hit, letting go or walking away starts it again. The silk goes when the server says yes.
+/// to get them up; (0.7.3) swimming beside one who floats too. A hit, letting go or walking away starts it again. The silk goes when the server says yes.
 /// </summary>
 internal sealed class ReviveHelp(Action<string, ushort> send) {
     private const float AnswerS = 2f;  // no new hold while the server's answer to the last one is on its way
@@ -31,7 +31,7 @@ internal sealed class ReviveHelp(Action<string, ushort> send) {
         // Up beside them is the revive's: no bench or door under them takes it
         if (pays) InteractManager.SetEnabledDelay(0.1f);
         var up = GameManager.instance.inputHandler.inputActions.Up.IsPressed;
-        if (_hold.Step(ReviveRule.GetsUp() && pays && up && !hit && hero.CanInteract(), Time.deltaTime)) {
+        if (_hold.Step(ReviveRule.GetsUp() && pays && up && !hit && (hero.CanInteract() || hero.cState.swimming), Time.deltaTime)) {
             _askedUntil = Time.unscaledTime + AnswerS;
             send(scene, friend.Id);
         }

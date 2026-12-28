@@ -47,6 +47,42 @@ public class SemiPersistenceTests {
         Assert.Equal(new byte[] { 1 }, SemiPersistence.Normalize(1, new byte[] { 1 }));
     }
 
+    // 0.7.3: Bay_02's rosary piles, 5 drawn of 13, are saved as one number with a bit for each: the host sent 1561, the
+    // friend got 25, so two of the five piles stood in the host's game only
+    [Theory]
+    [InlineData(1561, false)]
+    [InlineData(1561, true)]
+    [InlineData(255, false)]
+    [InlineData(256, true)]
+    [InlineData(-2, false)]
+    [InlineData(-1, true)]
+    [InlineData(254, true)]
+    [InlineData(0, false)]
+    public void A_number_arrives_whole(int value, bool semi) {
+        var sent = SemiPersistence.Encode(value, semi);
+        var stored = SemiPersistence.Normalize(SemiPersistence.IntOf(sent), sent);  // the server's check
+        Assert.Equal(value, SemiPersistence.IntOf(stored));
+        Assert.Equal(semi ? SemiPersistence.Semi : SemiPersistence.Plain, SemiPersistence.KindOf(stored));
+        Assert.Equal(SemiPersistence.Reset, SemiPersistence.KindOf(SemiPersistence.ResetOf(value)));
+    }
+
+    [Fact]
+    public void A_small_number_travels_as_before() {
+        Assert.Equal(new byte[] { 5 }, SemiPersistence.Encode(5, false));
+        Assert.Equal(new byte[] { 255 }, SemiPersistence.Encode(-1, false));
+    }
+
+    // the mod's save file gives a number back in four bytes; 0.7.2 wrote a -1 there as 255
+    [Theory]
+    [InlineData(1561, 1561)]
+    [InlineData(300, 300)]
+    [InlineData(255, -1)]
+    public void A_number_from_the_mods_save_is_read_whole(int kept, int expected) {
+        var encoded = System.BitConverter.GetBytes(kept);
+        Assert.Equal(expected, SemiPersistence.IntOf(encoded));
+        Assert.Equal(SemiPersistence.Plain, SemiPersistence.KindOf(encoded));
+    }
+
     // a 0.3.20 mod save held the friend's killed Pilgrims; the host's save, which never keeps them, is the world's record
     [Fact]
     public void The_mod_saves_world_objects_give_way_to_the_host_save() {

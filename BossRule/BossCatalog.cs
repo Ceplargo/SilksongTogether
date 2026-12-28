@@ -155,9 +155,11 @@ internal record BossEntry(
 /// (coop, 0.5.1) How a row whose win sets no PlayerData bool is won (its key is no PlayerData field): Quest, a quest
 /// accepted (the Summoned Saviour's "Steel Sentinel Pt2", which begins at his talk after the fight); Saved, a scene's
 /// saved bool true, "scene/id" (the Moss Mother pair's Weave_03 "Boss Scene", their BattleScene's own); Battle, a
-/// BattleScene whose end the win report (Spectate) takes as the win too (the Saviour's quest comes only with his talk).
+/// BattleScene whose end the win report (Spectate) takes as the win too (the Saviour's quest comes only with his talk);
+/// State (0.7.3), "object|fsm|state", an FSM whose state the win report takes as the win (the Blue Whale's death saves
+/// nothing: her arena's Control stands in End).
 /// </summary>
-internal record BossBeaten(string? Quest, string? Saved, string? Battle);
+internal record BossBeaten(string? Quest, string? Saved, string? Battle, string? State = null);
 
 /// <summary>
 /// (coop) What of a room its fight's start shuts that a held fight shuts too (its path's end), and the doors from which
@@ -189,9 +191,13 @@ internal static class BossCatalog {
             .OrderByDescending(e => e.Needs.Count).ToList();
 
     /// <summary>(coop, 0.5.1) Whether a row is won: its flag true, or, for a row whose win sets no PlayerData bool, its
-    /// "beaten" test (beaten: the game's read of it; null reads the flag).</summary>
+    /// "beaten" test (beaten: the game's read of it; null reads the flag).
+    /// (0.7.3) A row with both is won by either: the Pirate Captain kneels before the talk that saves his flag. A key of our
+    /// own ("coop...") is no flag.</summary>
     public static bool Won(BossEntry e, Func<string, bool> playerData, Func<BossBeaten, bool>? beaten = null) =>
-        e.Beaten is { } b && beaten != null ? beaten(b) : playerData(e.Flag);
+        e.Beaten is { } b && beaten != null
+            ? beaten(b) || !e.Flag.StartsWith("coop", StringComparison.Ordinal) && playerData(e.Flag)
+            : playerData(e.Flag);
 
     /// <summary>
     /// (0.7.1 looks) Whether a fight is won by its arena's end: the arena saves the boss's flag itself (its
@@ -211,6 +217,16 @@ internal static class BossCatalog {
     public static bool WinWaitsForArena(bool arenaOpen, float sinceFlagS) => arenaOpen && sinceFlagS < ArenaWaitS;
 
     public const float ArenaWaitS = 15f;
+
+    /// <summary>
+    /// (0.7.3) The flag whose save ends a boss room's battle in the games that don't run the room, null where the boss's
+    /// defeat does: a fight that starts as a battle and counts as won by its boss's state, before the game saves it. The
+    /// town's Pirate Captain counts as beaten as he kneels, so that a player who is down comes back for his farewell, and
+    /// the farewell's last step ends the battle: the other player's camera was let go about 2 s after he knelt (NOTES 3935).
+    /// </summary>
+    public static string? EndsWhenSaved(IEnumerable<BossEntry> bosses, string scene) =>
+        bosses.FirstOrDefault(e => e.Scene == scene && e.Start.Kind == "battleScene" && e.Beaten?.State != null &&
+                                   !e.Flag.StartsWith("coop", StringComparison.Ordinal))?.Flag;
 
     private static BossEntry Entry(JToken e) {
         var flag = (string?) e["flag"] ?? "?";
@@ -251,7 +267,8 @@ internal static class BossCatalog {
             (e["refights"] as JArray)?.Select(r => new BossStart((string) start["kind"]!, (string?) start["object"],
                 (string?) start["fsm"], (string?) r["state"], (string?) r["event"])).ToList() ?? new List<BossStart>(),
             e["beaten"] is JObject beaten
-                ? new BossBeaten((string?) beaten["quest"], (string?) beaten["saved"], (string?) beaten["battle"])
+                ? new BossBeaten((string?) beaten["quest"], (string?) beaten["saved"], (string?) beaten["battle"],
+                    (string?) beaten["state"])
                 : null,
             (bool?) e["ordinaryArenas"] ?? false
         );

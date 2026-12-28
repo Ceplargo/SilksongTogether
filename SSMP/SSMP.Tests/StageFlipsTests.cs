@@ -7,6 +7,7 @@ public class StageFlipsTests {
     [Theory]
     [InlineData("Trapper Barb Trap (13)")]
     [InlineData("Intro Barb RA")]
+    [InlineData("Art")]  // (0.7.3) the spikes of Silk's floors
     public void A_barb_is_the_way_round_the_hosts_is(string name) {
         // (0.7 sounds B) each game flipped it at random: 31 of 69 lay mirrored in the friend's game
         Assert.Equal(-1.2f, StageFlips.ScaleX(name, 1.2f, true));

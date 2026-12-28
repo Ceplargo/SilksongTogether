@@ -26,6 +26,14 @@ public class SpecialDeathTests {
     // (0.4 enemies, CRAWLSPACE) The Crypt Worm (Gromling): its scripted death flies, rolls and lands with its damaging
     // body still on in the scene host's game; its copy follows it, or the friend's screen ended the box at the kill
     [Fact]
+    public void The_mists_wraith_comes_back_so_its_copy_lives_on() =>  // (0.7.3 network)
+        Assert.False(SpecialDeath.UsesRegularPath(true, true, false, SpecialDeath.KindRespawns(EntityType.Wraith)));
+
+    // (0.7.3 network) the Maestro calls a dead Tiny back, with its health (its Dead, Swoop In, Activate)
+    [Fact]
+    public void A_maestros_tiny_comes_back() => Assert.True(SpecialDeath.KindRespawns(EntityType.SongAutomatonTiny));
+
+    [Fact]
     public void The_crypt_worm_follows_its_scripted_death() => Assert.True(SpecialDeath.KindFollows(EntityType.Gromling));
 
     // (0.5 enemies B, PEAK E2) The Peaks Drifter's Die marks it dead, hides it and its own Respawn brings it back: its

@@ -13,7 +13,7 @@ public class AckLossTests {
     private static List<int> Lost(int ack, params int[] came) {
         var field = new bool[64];
         foreach (var n in came) field[ack - 1 - n] = true;
-        return Enumerable.Range(AckLoss.From(field), Math.Max(0, 64 - AckLoss.From(field)))
+        return Enumerable.Range(AckLoss.From(field), System.Math.Max(0, 64 - AckLoss.From(field)))
             .Where(i => !field[i]).Select(i => ack - 1 - i).Where(n => n >= 90).OrderBy(n => n).ToList();
     }
 

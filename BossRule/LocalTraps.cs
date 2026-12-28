@@ -211,12 +211,17 @@ internal static class LocalTraps {
     /// <summary>The Skull King's: they drop on his attack, which his fight's own follow sends (StageFollowed).</summary>
     private const string BossBoulders = "Bone_Boulder SK";
 
+    /// <summary>(0.7.3) The Blue Whale's, from the pool: her fight's follow sends them (ThrownComponent). The ones that
+    /// fall on the way out ("Bone_Boulder BlueWhale Escape") stand in the room and stay the room's.</summary>
+    private const string WhaleBoulders = "Bone_Boulder BlueWhale(";
+
     /// <summary>(0.7) The Lava Challenge's platform under its own game's respawned hero (LAVA DEATH): another FSM with
     /// some of the lava platforms' state names.</summary>
     private const string RespawnPlat = "lava_crumble_plat respawn";
 
     /// <summary>Whether an object named as a kind is no trap of the room's.</summary>
     private static bool Own(string name) => name.StartsWith(BossBoulders, StringComparison.Ordinal) ||
+                                            name.StartsWith(WhaleBoulders, StringComparison.Ordinal) ||
                                             name.StartsWith(RespawnPlat, StringComparison.Ordinal);
 
     private static (string Fsm, string Name, string[] Waits, (string State, string Event)[] Sets)? Kind(string fsm,

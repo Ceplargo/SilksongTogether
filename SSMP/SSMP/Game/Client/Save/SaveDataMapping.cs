@@ -141,6 +141,14 @@ internal class SaveDataMapping {
     private readonly List<KeyValuePair<PersistentItemKey, VarProperties>> _laterIntsDataValues;
 #pragma warning restore 0649
 
+    /// <summary>
+    /// (coop, 0.7.3) Deserialized keys of the Black Thread rolls listed after 0.7.2 (the Sea of Sorrow's), numbered last.
+    /// </summary>
+#pragma warning disable 0649
+    [JsonProperty("laterBlackThreadRolls")]
+    private readonly List<PersistentItemKey> _laterBlackThreadRolls;
+#pragma warning restore 0649
+
     /// <summary>(coop, 0.6) The Black Thread roll keys, also in the persistent bool lookups.</summary>
     [JsonIgnore]
     public HashSet<PersistentItemKey> BlackThreadRolls { get; private set; }
@@ -201,8 +209,8 @@ internal class SaveDataMapping {
         
         PlayerDataIndices = new BiLookup<string?, ushort>();
         ushort index = 0;
-        foreach (var playerDataBool in PlayerDataVarProperties.Keys) {
-            PlayerDataIndices.Add(playerDataBool, index++);
+        foreach (var playerDataBool in PlayerDataVarProperties.Where(kv => !kv.Value.AfterRelease072)) {
+            PlayerDataIndices.Add(playerDataBool.Key, index++);
         }
 
         GeoRockBools = _geoRockDataValues.ToDictionary(kv => kv.Key, kv => kv.Value);
@@ -225,8 +233,20 @@ internal class SaveDataMapping {
 
         // (coop, 0.6) after the scene ints: a 0.5.1 save's and server's numbers keep their meaning
         BlackThreadRolls = new HashSet<PersistentItemKey>();
-        if (_blackThreadRolls != null) {
-            foreach (var roll in _blackThreadRolls) {
+        AddRolls(_blackThreadRolls);
+        // (coop, 0.6) scene bools, then ints, listed after 0.5.1: numbered last, as the rolls
+        AddLater(false);
+
+        // (coop, 0.7.3) the keys listed after 0.7.2, every kind of them, numbered after all of 0.7.2's
+        foreach (var playerDataBool in PlayerDataVarProperties.Where(kv => kv.Value.AfterRelease072)) {
+            PlayerDataIndices.Add(playerDataBool.Key, index++);
+        }
+
+        AddLater(true);
+        AddRolls(_laterBlackThreadRolls);
+
+        void AddRolls(List<PersistentItemKey>? rolls) {
+            foreach (var roll in rolls ?? []) {
                 if (PersistentBoolIndices.ContainsFirst(roll)) continue;
                 PersistentBoolVarProperties[roll] = new VarProperties {
                     Sync = true, SyncType = SyncType.Server, IgnoreSceneHost = false, VarType = "System.Boolean"
@@ -236,17 +256,13 @@ internal class SaveDataMapping {
             }
         }
 
-        // (coop, 0.6) scene bools listed after 0.5.1: numbered last, as the rolls
-        if (_laterBoolsDataValues != null) {
-            foreach (var later in _laterBoolsDataValues) {
+        void AddLater(bool after072) {
+            foreach (var later in (_laterBoolsDataValues ?? []).Where(kv => kv.Value.AfterRelease072 == after072)) {
                 PersistentBoolVarProperties[later.Key] = later.Value;
                 PersistentBoolIndices.Add(later.Key, index++);
             }
-        }
 
-        // (coop, 0.6) scene ints listed after 0.5.1: numbered last
-        if (_laterIntsDataValues != null) {
-            foreach (var later in _laterIntsDataValues) {
+            foreach (var later in (_laterIntsDataValues ?? []).Where(kv => kv.Value.AfterRelease072 == after072)) {
                 PersistentIntVarProperties[later.Key] = later.Value;
                 PersistentIntIndices.Add(later.Key, index++);
             }
@@ -302,6 +318,11 @@ internal class SaveDataMapping {
         /// <see cref="SyncType"/>.
         /// </summary>
         public SaveKind? Kind { get; set; }
+        /// <summary>
+        /// (coop, 0.7.3) Whether the value was listed after 0.7.2: it is numbered after every key 0.7.2 has, so an older
+        /// game or server still means the same value by each number.
+        /// </summary>
+        public bool AfterRelease072 { get; set; }
     }
 
     /// <summary>

@@ -63,6 +63,11 @@ internal class ServerInfo : IPacketData {
     /// </summary>
     public ulong RunId { get; set; }
 
+    /// <summary>
+    /// (coop, 0.7.3) The colour of the joining player's own dress (<see cref="DressColours"/>).
+    /// </summary>
+    public byte Dress { get; set; }
+
     /// <inheritdoc />
     public void WriteData(IPacket packet) {
         packet.Write((byte) ConnectionResult);
@@ -89,6 +94,7 @@ internal class ServerInfo : IPacketData {
             }
 
             packet.Write(RunId);
+            packet.Write(Dress);
 
             return;
         }
@@ -139,6 +145,7 @@ internal class ServerInfo : IPacketData {
             }
 
             RunId = packet.ReadULong();
+            Dress = packet.ReadByte();
 
             return;
         }
@@ -194,6 +201,11 @@ internal class ServerInfo : IPacketData {
         /// </summary>
         public required CrestType CrestType { get; init; }
 
+        /// <summary>
+        /// (coop, 0.7.3) The colour of the player's dress (<see cref="DressColours"/>).
+        /// </summary>
+        public required byte Dress { get; init; }
+
         /// <inheritdoc cref="IPacketData.WriteData" />
         public void WriteData(IPacket packet) {
             packet.Write(Id);
@@ -201,6 +213,7 @@ internal class ServerInfo : IPacketData {
             packet.Write((byte) Team);
             packet.Write(SkinId);
             packet.Write((byte) CrestType);
+            packet.Write(Dress);
         }
 
         /// <summary>
@@ -214,7 +227,8 @@ internal class ServerInfo : IPacketData {
                 Username = packet.ReadString(),
                 Team = (Team) packet.ReadByte(),
                 SkinId = packet.ReadByte(),
-                CrestType = (CrestType) packet.ReadByte()
+                CrestType = (CrestType) packet.ReadByte(),
+                Dress = packet.ReadByte()
             };
         }
     }

@@ -1,3 +1,4 @@
+using HutongGames.PlayMaker.Actions;
 using SSMP.Internals;
 using SSMP.Networking.Packet;
 using SSMP.Util;
@@ -115,6 +116,17 @@ internal class DashSlash : SlashBase {
             FixRemoteAttack(slashObj);
 
             NeedleElement.DrawSlash(slashObj, playerAttacks, slashEffects);
+
+            // (coop, 0.7.3) the swing's own sound, which the game plays in Attack Dash Start from its variable Clip: the
+            // clip that Witch? or, for the Witch and the Cursed, Set Audio Witch puts there
+            var witch = crestType is CrestType.Witch or CrestType.Cursed;
+            var clips = sprintFsm.GetFirstAction<BoolTestToObject>(witch ? "Set Audio Witch" : "Witch?");
+            var clip = (witch ? _dashSlashType == DashSlashType.Witch2 : crestType == CrestType.Cloakless)
+                ? clips.TrueObject
+                : clips.FalseObject;
+            AudioUtil.PlayAudio(
+                sprintFsm.GetFirstAction<PlayAudioEvent>("Attack Dash Start"), (AudioClip) clip.Value, playerObject
+            );
 
             // Activate game object in ActivateGameObject action in "Witch?" state
 

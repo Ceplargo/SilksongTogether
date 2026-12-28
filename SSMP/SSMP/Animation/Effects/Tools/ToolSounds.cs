@@ -193,25 +193,6 @@ internal class ToolSounds : BaseAttackTool {
         if (loops.TryGetValue(original.name, out var copy) && copy) return copy;
         if (!make) return null;
 
-        var made = new GameObject($"{original.name} SSMP Copy");
-        made.transform.SetParent(playerObject.transform, false);
-        copy = made.AddComponent<AudioSource>();
-        copy.playOnAwake = false;
-        copy.clip = source.clip;
-        copy.loop = source.loop;
-        copy.pitch = source.pitch;
-        copy.outputAudioMixerGroup = source.outputAudioMixerGroup;
-        if (GlobalSettings.Audio.DefaultAudioSourcePrefab is { } heard) {
-            copy.spatialBlend = heard.spatialBlend;
-            copy.rolloffMode = heard.rolloffMode;
-            copy.minDistance = heard.minDistance;
-            copy.maxDistance = heard.maxDistance;
-            copy.dopplerLevel = heard.dopplerLevel;
-            copy.spread = heard.spread;
-            if (heard.rolloffMode == AudioRolloffMode.Custom) {
-                copy.SetCustomCurve(AudioSourceCurveType.CustomRolloff, heard.GetCustomCurve(AudioSourceCurveType.CustomRolloff));
-            }
-        }
-        return loops[original.name] = copy;
+        return loops[original.name] = AudioUtil.HeardFrom(source, playerObject);
     }
 }

@@ -14,8 +14,10 @@ namespace SSMP.Game.Client.Entity.Component;
 /// Unity-free, so SSMP.Tests tests it.
 /// </summary>
 internal static class GivenStates {
-    /// <summary>Whether the copy is put at the scene host's place before the state is entered.</summary>
-    public static bool PlacesFirst(string name, string fsm, string state) => Places() && ThrownSends.AtOnce(name, fsm, state);
+    /// <summary>Whether the copy is put at the scene host's place before the state is entered. (0.7.3) So is a dead pirate's
+    /// loose piece as it blows up: a falling one is about 0.07 s behind, 2.4 units.</summary>
+    public static bool PlacesFirst(string name, string fsm, string state) => Places() &&
+        (ThrownSends.AtOnce(name, fsm, state) || FollowedCorpses.IsPiece(name) && state == FollowedCorpses.Blown);
 
     /// <summary>Whether the FSM is marked Started once given the state (it was not yet).</summary>
     public static bool MarksStarted(string name, string fsm, string state, bool started) => !started && Starts() && ThrownSends.AtOnce(name, fsm, state);
@@ -29,7 +31,10 @@ internal static class GivenStates {
     /// </summary>
     private static readonly (string Prefix, string Fsm, string State)[] PlaceRows = [
         ("BoneBeast AtkBell", "Control", "First Bounce"),
-        ("BoneBeast AtkBell", "Control", "Bounce")
+        ("BoneBeast AtkBell", "Control", "Bounce"),
+        // (0.7.3) the Blue Whale's vines: which one grows is drawn by the place, the same in every game (BossRule's VineDraws)
+        ("Lifeblood Vines Parent", "Control", "Grow Regular"),
+        ("Lifeblood Vines Parent", "Control", "Grow Alt")
     ];
 
     /// <summary>Whether the copy is put at the scene host's place before it enters this state (given or gone

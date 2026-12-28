@@ -24,7 +24,7 @@ internal static partial class EntityFsmActions {
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, SetScale action) {
         var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
-        if (gameObject == action.Fsm.GameObject) {
+        if (gameObject == null || gameObject == action.Fsm.GameObject) {
             return false;
         }
 

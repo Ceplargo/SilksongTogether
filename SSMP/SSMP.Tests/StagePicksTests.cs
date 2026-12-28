@@ -35,9 +35,9 @@ public class StagePicksTests {
         Assert.Equal([("Flare Glitter", "Control", true), ("Trapdoor Bursts", "Control", true)], StagePicks.Senders[enemy]);
 
     [Fact]
-    public void The_Skull_Kings_picker_is_held_whole_and_no_other_enemy_has_one() {
+    public void The_Skull_Kings_picker_is_held_whole_and_these_enemies_have_one() {
         Assert.Equal([("Boulders Battle", "Drop", false)], StagePicks.Senders["Skull King"]);
-        Assert.Equal(["Clover Dancer A", "Clover Dancer B", "Dancer A", "Skull King", "Tormented Trobbio", "Trobbio"],
+        Assert.Equal(["Blue Angel", "Blue Whale Boss", "Clover Dancer A", "Clover Dancer B", "Dancer A", "Skull King", "Tormented Trobbio", "Trobbio"],
             StagePicks.Senders.Keys.Order());
     }
 }

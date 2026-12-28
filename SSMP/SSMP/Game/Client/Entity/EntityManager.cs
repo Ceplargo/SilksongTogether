@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using SSMP.Util;
+using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using SSMP.Game.Client.Entity.Action;
 using SSMP.Game.Client.Entity.Component;
@@ -113,6 +114,9 @@ internal class EntityManager {
         MusicComponent.RegisterHooks();
         // (coop, 0.3.23) a room's random child pick leaves out SSMP's copies (Crawl_03's Crypt Worms)
         RandomChildPicks.Register();
+        CopyParents.Register();
+        OffscreenCrew.Register();
+        CrewRebuild.Register();
         // (coop, 0.7 looks) Silk Boss's Rubble Fields drop their boulders alike in every game
         SilkRubble.Register();
 
@@ -137,6 +141,9 @@ internal class EntityManager {
         FsmActionHooks.DeregisterHooks();
         MusicComponent.DeregisterHooks();
         RandomChildPicks.Deregister();
+        CopyParents.Deregister();
+        OffscreenCrew.Deregister();
+        CrewRebuild.Deregister();
         SilkRubble.Deregister();
 
         EntityFsmActions.EntitySpawnEvent -= OnGameObjectSpawned;
@@ -201,9 +208,44 @@ internal class EntityManager {
             }
         }
 
+        WireTinies();
+
         // Immediately refresh targeting fields for all active enemies
         GamePatcher.ForceImmediateRetarget();
         RaiseSceneHostChanged();
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) Gives each Maestro of a room taken over his three Tinies (MaestroTinies): his Fly 1 to 3, then his own
+    /// Init's steps that link them, which are no copied actions. One he has from an earlier run of the room stays his.
+    /// </summary>
+    private void WireTinies() {
+        if (!MaestroTinies.Wires()) return;
+        PlayMakerFSM? Control(Entity e) => e.Object.Host != null ? FSMUtility.LocateMyFSM(e.Object.Host, "Control") : null;
+        (float, float) Place(PlayMakerFSM f) => (f.transform.position.x, f.transform.position.y);
+        FsmGameObject Fly(PlayMakerFSM maestro, int i) => maestro.FsmVariables.FindFsmGameObject($"Fly {i + 1}");
+
+        var maestros = _entities.Values.Where(e => e.Type == EntityType.Maestro).Select(Control)
+            .Where(f => f != null && !f.GetComponent<HealthManager>().isDead && Fly(f, 0).Value == null).ToList();
+        if (maestros.Count == 0) return;
+        // one a dead Maestro left behind flies off
+        var tinies = _entities.Values.Where(e => e.Type == EntityType.SongAutomatonTiny).Select(Control)
+            .Where(f => f != null && f.FsmVariables.FindFsmGameObject("Maestro").Value == null &&
+                        !f.FsmVariables.FindFsmBool("Maestro Dead").Value).ToList();
+        var dealt = MaestroTinies.Deal(maestros.Select(f => Place(f!)).ToList(), tinies.Select(f => Place(f!)).ToList());
+        for (var m = 0; m < maestros.Count; m++) {
+            var maestro = maestros[m]!;
+            var his = tinies.Where((_, t) => dealt[t] == m).ToList();
+            for (var i = 0; i < his.Count; i++) Fly(maestro, i).Value = his[i]!.gameObject;
+            foreach (var step in maestro.FsmStates.First(s => s.Name == "Init").Actions) {
+                if (step.Enabled && (step is CreateEmptyObject or SetFsmGameObject or SetFsmFloat or SetFsmVector3 ||
+                                     step is SetParent { gameObject.GameObject.Name: { } name } && name.StartsWith("Fly "))) step.OnEnter();
+            }
+
+            var dead = maestro.FsmVariables.FindFsmGameObject("Dead Flies").Value.transform;
+            foreach (var tiny in his.Where(f => MaestroTinies.WaitsDead(f!.ActiveStateName))) tiny!.transform.SetParent(dead);
+            Logger.Info($"(coop) takeover of {maestro.name}: {his.Count} Tinies his, {dead.childCount} of them dead");
+        }
     }
 
     private void RaiseSceneHostChanged() {
@@ -227,7 +269,11 @@ internal class EntityManager {
 
         // Any entity of the same type works as a template - FSMs and components are identical across instances.
         var templateEntity = _entities.Values.FirstOrDefault(e => e.Type == spawningType);
-        if (templateEntity == null) {
+        var room = EntitySpawnRules.MadeByRoom(spawnedType)
+            ? Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None)
+                .FirstOrDefault(f => f.FsmName == EntitySpawnRules.MazeFsm)
+            : null;
+        if (templateEntity == null && room == null) {
             Logger.Warn("Could not find entity with same type for spawning");
             return;
         }
@@ -235,9 +281,11 @@ internal class EntityManager {
         var spawnedObject = EntitySpawner.SpawnEntityGameObject(
             spawningType,
             spawnedType,
-            templateEntity.Object.Client,
-            templateEntity.GetClientFsms()
+            room != null ? room.gameObject : templateEntity!.Object.Client,
+            room != null ? [] : templateEntity!.GetClientFsms()
         );
+        // as the maze's own Set Wraiths does: a Wraith finds its places, and whether it comes back, by its parent
+        if (room != null) spawnedObject.transform.SetParent(room.transform);
 
         var processor = new EntityProcessor {
             GameObject = spawnedObject,
@@ -396,6 +444,27 @@ internal class EntityManager {
         _sceneRoleDetermined = false;
         FindEntitiesInScene(newScene, lateLoad: false);
         DrainPendingUpdates();
+        // after FsmActionHooks' own scene change, which forgets every callback
+        if (newScene.name.StartsWith("Dust_Maze_")) {
+            FsmActionHooks.RegisterFsmStateActionType(typeof(CreateObject), OnMazeCreated);
+        }
+    }
+
+    /// <summary>(coop, 0.7.3) The maze made a Wraith (EntitySpawnRules.SpawnsMazeWraiths).</summary>
+    private void OnMazeCreated(FsmStateAction action) {
+        if (action.Fsm?.Name != EntitySpawnRules.MazeFsm || !EntitySpawnRules.SpawnsMazeWraiths() ||
+            ((CreateObject) action).storeObject?.Value is not { } made ||
+            !EntitySpawnRules.SpawnsObject(EntityType.Wraith, made.name)) return;
+        if (_sceneRoleDetermined && !IsSceneHost) {
+            Object.Destroy(made);  // the scene host's come as spawns
+            return;
+        }
+
+        OnGameObjectSpawned(new EntitySpawnDetails {
+            Type = EntitySpawnType.FsmAction,
+            Action = action,
+            GameObject = made
+        });
     }
 
     /// <summary>
@@ -618,16 +687,21 @@ internal class EntityManager {
             return false;
         }
 
-        if (!EntityRegistry.TryGetEntry(spawningGameObject, out var entry)) {
+        var topLevel = processor.Entities[0];
+        EntityType spawningType;
+        if (EntityRegistry.TryGetEntry(spawningGameObject, out var entry)) {
+            spawningType = entry.Type;
+        } else if (EntitySpawnRules.MadeByRoom(topLevel.Type)) {
+            spawningType = topLevel.Type;
+        } else {
             Logger.Warn("Could not find registry entry for spawning type of object");
             return false;
         }
 
-        var topLevel = processor.Entities[0];
         Logger.Info(
-            $"Notifying server of entity ({spawningGameObject.name}, {entry.Type}) spawning entity ({details.GameObject.name}, {topLevel.Type}) with ID {topLevel.Id}"
+            $"Notifying server of entity ({spawningGameObject.name}, {spawningType}) spawning entity ({details.GameObject.name}, {topLevel.Type}) with ID {topLevel.Id}"
         );
-        _netClient.UpdateManager.SetEntitySpawn(topLevel.Id, entry.Type, topLevel.Type);
+        _netClient.UpdateManager.SetEntitySpawn(topLevel.Id, spawningType, topLevel.Type);
         if (letOut) {
             topLevel.LetOut = true;
             topLevel.SendsFsmWhole();  // its FSM ran before this registration

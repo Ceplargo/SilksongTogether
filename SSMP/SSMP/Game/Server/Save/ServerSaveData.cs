@@ -48,6 +48,9 @@ internal class ServerSaveData {
     /// <summary>The save data index of <see cref="Collectables"/>, or null when it is not mapped.</summary>
     public static readonly ushort? CollectablesIndex;
 
+    /// <summary>(0.7.3) The save data index of each player's own story scenes (OwnScenes), or null when not mapped.</summary>
+    private static readonly ushort? OwnScenesIndex;
+
     /// <summary>
     /// The global save data for the server. E.g. broken walls, open doors, etc.
     /// </summary>
@@ -84,6 +87,10 @@ internal class ServerSaveData {
             CollectablesIndex = collectablesIndex;
         }
 
+        if (SaveDataMapping.Instance.PlayerDataIndices.TryGetValue(OwnScenes.FieldName, out var ownScenesIndex)) {
+            OwnScenesIndex = ownScenesIndex;
+        }
+
         foreach (var (name, value) in FirstJoinResetValues) {
             if (SaveDataMapping.Instance.PlayerDataIndices.TryGetValue(name, out var index)) {
                 FirstJoinResets[index] = EncodeUtil.EncodeSaveDataValue(value, name);
@@ -110,6 +117,12 @@ internal class ServerSaveData {
                 // (coop, 0.3.22) the host's delivery items are the host's: a new player carries none
                 if (CarriedApart(out var index)) {
                     playerSaveData.Remove(index);
+                }
+
+                // (0.7.3) nor the scenes the host has seen
+                if (OwnScenesIndex is { } scenes) {
+                    playerSaveData[scenes] = EncodeUtil.EncodeSaveDataValue(
+                        OwnScenes.ForNewFriend(Scenes(hostSaveData, scenes)), OwnScenes.FieldName);
                 }
 
                 PlayerSaveData[authKey] = playerSaveData;
@@ -171,6 +184,32 @@ internal class ServerSaveData {
 
     /// <summary>A Collectables snapshot encoded as a save value.</summary>
     public static byte[] Encode(byte[] snapshot) => EncodeUtil.EncodeSaveDataValue(snapshot, Collectables);
+
+    /// <summary>
+    /// (0.7.3) At host start, before the host's store is read from its game: each story scene's entry in the host's list
+    /// and in the stored friends' (OwnScenes).
+    /// </summary>
+    /// <param name="host">The host's list, changed in place.</param>
+    /// <param name="hostAuthKey">The host's auth key, whose stored list is not used.</param>
+    /// <param name="set">Whether a scene's shared value is set in the host's save.</param>
+    public void FillOwnScenes(List<string> host, string? hostAuthKey, Func<string, bool> set) {
+        if (OwnScenesIndex is not { } index) {
+            return;
+        }
+
+        var friends = OwnScenes.OfFriends(PlayerSaveData, hostAuthKey).ToDictionary(store => store, store => Scenes(store, index));
+        OwnScenes.AtHostStart(host, friends.Values, set);
+        foreach (var (store, own) in friends) {
+            store[index] = EncodeUtil.EncodeSaveDataValue(own, OwnScenes.FieldName);
+        }
+    }
+
+    /// <summary>The story scenes' entries in a player's store, empty when it has none.</summary>
+    private static List<string> Scenes(Dictionary<ushort, byte[]> store, ushort index) =>
+        store.TryGetValue(index, out var value) &&
+        EncodeUtil.DecodeSaveDataValue(OwnScenes.FieldName, value) is List<string> own
+            ? own
+            : [];
 
     /// <summary>
     /// (coop, 0.3.22) At host start: the host's delivery items, loaded with its save into the shared Collectables, go

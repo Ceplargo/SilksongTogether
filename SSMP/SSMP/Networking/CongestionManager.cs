@@ -123,7 +123,7 @@ internal class CongestionManager<TOutgoing, TPacketId>
     /// Monitors if RTT drops below threshold long enough to switch back to high send rate.
     /// </summary>
     private void HandleCongestedState() {
-        var currentRtt = _rttTracker.AverageRtt;
+        var currentRtt = _rttTracker.SteadyRtt;
 
         if (_belowThresholdStopwatch.IsRunning) {
             // If our average is above the threshold again, we reset the stopwatch
@@ -157,7 +157,7 @@ internal class CongestionManager<TOutgoing, TPacketId>
         }
 
         // If our average round trip time exceeds the threshold, switch to congestion values
-        if (_rttTracker.AverageRtt > CongestionThreshold) {
+        if (_rttTracker.SteadyRtt > CongestionThreshold) {
             SwitchToLowSendRate();
         }
     }

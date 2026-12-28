@@ -69,6 +69,10 @@ internal class DamageHeroComponent : EntityComponent {
 
     private readonly (byte Dealt, bool Active, bool Enabled)?[] _heldOff;
 
+    /// <summary>(coop, 0.7.3) Other games: the body's angle and each held box's own pose as its hold began, and whether it
+    /// was turned back since (KeepAngle).</summary>
+    private readonly (float Angle, Vector3 Position, Quaternion Rotation, bool Turned)?[] _angled;
+
     /// <summary>(coop, 0.7 hits, NOTES 2068) Other games: each box's switch-on waiting for the replay that carries it,
     /// since when and with what (SwitchOnWait).</summary>
     private readonly (float Since, byte Dealt, bool Enabled)?[] _waitingOn;
@@ -93,6 +97,10 @@ internal class DamageHeroComponent : EntityComponent {
     private readonly byte[] _onCount;
 
     private readonly int[] _onSeen;
+
+    /// <summary>(coop, 0.7.3) Other games: when each box's count of ons last moved, and until when a box a replay showed is
+    /// left to its own timer (ShortBox.OwnUntil).</summary>
+    private readonly float[] _countedAt, _ownUntil;
 
     /// <summary>(coop, 0.7 sounds A) The scene host's count of each box's terrain thunks and the last one's place, and
     /// the count last sent; other games: the count last taken, -1 for none (ThunkCounts).</summary>
@@ -161,6 +169,7 @@ internal class DamageHeroComponent : EntityComponent {
         _copyActive = new bool[boxes];
         _onAt = new float[boxes];
         _heldOff = new (byte, bool, bool)?[boxes];
+        _angled = new (float, Vector3, Quaternion, bool)?[boxes];
         _lifted = new (Transform, int, Vector3, Quaternion, Vector3)?[boxes];
         _waitingOn = new (float, byte, bool)?[boxes];
         _waitLogged = new bool[boxes];
@@ -171,6 +180,8 @@ internal class DamageHeroComponent : EntityComponent {
         _marked = new bool[boxes];
         _onCount = new byte[_hostDamageHeroes.Length];
         _onSeen = Enumerable.Repeat(-1, boxes).ToArray();
+        _countedAt = Enumerable.Repeat(float.NegativeInfinity, boxes).ToArray();
+        _ownUntil = new float[boxes];
         _onUnsent = new bool[_hostDamageHeroes.Length];
         _onUnsentAt = new float[_hostDamageHeroes.Length];
         _thunks = new byte[_hostDamageHeroes.Length];
@@ -223,12 +234,25 @@ internal class DamageHeroComponent : EntityComponent {
     internal bool HoldsChildOff(GameObject box) {
         var holds = false;
         for (var i = 0; i < _clientDamageHeroes.Length; i++) {
+            if (_clientDamageHeroes[i] != null && _clientDamageHeroes[i].gameObject == box &&
+                ShortBox.LeavesOff(false, Time.time, _ownUntil[i])) return true;
             if (_clientDamageHeroes[i] == null || _clientDamageHeroes[i].gameObject != box ||
                 !ShortBox.HoldsChildOff(_copyOn[i], _onAt[i], Time.fixedTime)) continue;
             HoldOff(i, ShortBox.ChildOff(_heldOff[i], (byte) _clientDamageHeroes[i].damageDealt, _clientDamageHeroes[i].enabled));
             holds = true;
         }
         return holds;
+    }
+
+    /// <summary>(coop, 0.7.3) Other games: a replay just showed target, which switches its children on as it comes on: a
+    /// copy's box under it with its own very short timer is left to that timer. A pirate Cannon's muzzle flash that came
+    /// late had its box put out by the scene host's off before a physics step.</summary>
+    internal static void ShownByReplay(GameObject target) {
+        foreach (var damager in target.GetComponentsInChildren<DamageHero>()) {
+            if (damager.gameObject == target || BoxOf(damager) is not { Original: false } box ||
+                !damager.TryGetComponent<DeactivateAfterDelay>(out var timer)) continue;
+            box.Of._ownUntil[box.Box] = ShortBox.OwnUntil(Time.time, timer.time, Time.unscaledTime - box.Of._countedAt[box.Box]);
+        }
     }
 
     internal bool OwnsActivation(GameObject? target) {
@@ -429,11 +453,13 @@ internal class DamageHeroComponent : EntityComponent {
                 }
 
                 _heldOff[i] = null; // a newer state of the box than the held off
+                var angled = _angled[i];
                 Settle(i);
                 var parents = i >= _clientDamageHeroes.Length || _clientDamageHeroes[i] == null ||
                               ParentsActive(_clientDamageHeroes[i].transform);
                 var lostOn = !(_copyOn[i] && parents) &&
                              ShortBox.LostOn(_onSeen[i], onCount, ShortBox.Live(active, enabled, parents));
+                if (_onSeen[i] != onCount) _countedAt[i] = Time.unscaledTime;
                 _onSeen[i] = onCount;
                 if (lostOn) {
                     Apply(i, damageDealt, true, true); // shows until a physics step has run with it on
@@ -443,7 +469,13 @@ internal class DamageHeroComponent : EntityComponent {
                     continue;
                 }
 
+                if (ShortBox.LeavesOff(active, Time.time, _ownUntil[i])) {
+                    _copyOn[i] = _copyActive[i] = false;  // the scene host's word; the box's own timer puts it out
+                    continue;
+                }
+
                 if (ShortBox.HoldsSwitch(_copyActive[i], _copyOn[i], active, enabled, _onAt[i], Time.fixedTime)) {
+                    _angled[i] = angled; // the scene host's repeat of the off: the angle the hold began with
                     HoldOff(i, (damageDealt, active, enabled));
                     continue;
                 }
@@ -457,6 +489,13 @@ internal class DamageHeroComponent : EntityComponent {
     /// </summary>
     private void HoldOff(int i, (byte Dealt, bool Active, bool Enabled) off) {
         _heldOff[i] = off;
+        if (_angled[i] == null && GameObject.Client != null && i < _clientDamageHeroes.Length && _clientDamageHeroes[i] != null &&
+            _clientDamageHeroes[i].gameObject != GameObject.Client &&
+            _clientDamageHeroes[i].transform.IsChildOf(GameObject.Client.transform)) {
+            var box = _clientDamageHeroes[i].transform;
+            _angled[i] = (GameObject.Client.transform.eulerAngles.z, box.localPosition, box.localRotation, false);
+        }
+
         if (_releases || !ShortBox.ReleasesItself(_copyOn[i])) return;
         _releases = true;
         MonoBehaviourUtil.Instance.OnLateUpdateEvent += ReleaseObjects;
@@ -470,6 +509,7 @@ internal class DamageHeroComponent : EntityComponent {
         for (var i = 0; IsControlled && i < _heldOff.Length; i++) {
             if (_heldOff[i] is not { } off || !ShortBox.ReleasesItself(_copyOn[i])) continue;
             if (ShortBox.HoldsOff(_onAt[i], Time.fixedTime)) {
+                KeepAngle(i);
                 waits = true;
                 continue;
             }
@@ -480,7 +520,35 @@ internal class DamageHeroComponent : EntityComponent {
             waits |= _heldOff[i] != null; // held anew: a marked wait this off ended (SwitchCopy)
         }
 
-        if (!waits) StopReleases();
+        if (waits) return;
+        for (var i = 0; !IsControlled && i < _angled.Length; i++) DropAngle(i); // this game runs the enemy now
+        StopReleases();
+    }
+
+    /// <summary>(coop, 0.7.3, a Bay Prawn's slash, NOTES 3700) Other games: a box held on for its physics step keeps the
+    /// angle it had about its body, when the body's turn comes in that step: in the scene host's game the box was off
+    /// before the turn. Before the physics step, as this runs in LateUpdate.</summary>
+    private void KeepAngle(int i) {
+        if (_angled[i] is not { } kept || _clientDamageHeroes[i] == null || GameObject.Client == null) return;
+        var (box, body) = (_clientDamageHeroes[i].transform, GameObject.Client.transform);
+        var turn = ShortBox.TurnBack(kept.Angle, body.eulerAngles.z, false);
+        if (turn == 0f && !kept.Turned) return;
+        box.localPosition = kept.Position;
+        box.localRotation = kept.Rotation;
+        box.position = body.position + Quaternion.Euler(0f, 0f, turn) * (box.position - body.position);
+        var scale = box.parent.lossyScale;
+        box.localRotation = Quaternion.Euler(0f, 0f, ShortBox.TurnBack(kept.Angle, body.eulerAngles.z, scale.x * scale.y < 0f)) *
+                            kept.Rotation;
+        _angled[i] = kept with { Turned = true };
+    }
+
+    /// <summary>(coop, 0.7.3) A box turned back in its hold gets its own pose on the body again.</summary>
+    private void DropAngle(int i) {
+        if (_angled[i] is not { } kept) return;
+        _angled[i] = null;
+        if (!kept.Turned || i >= _clientDamageHeroes.Length || _clientDamageHeroes[i] == null) return;
+        _clientDamageHeroes[i].transform.localPosition = kept.Position;
+        _clientDamageHeroes[i].transform.localRotation = kept.Rotation;
     }
 
     private void StopReleases() {
@@ -518,6 +586,7 @@ internal class DamageHeroComponent : EntityComponent {
 
     /// <summary>(coop, 0.7 hits) A lifted box back under its parent, at its place there.</summary>
     private void Settle(int i) {
+        DropAngle(i);
         if (_lifted[i] is not { } lifted) return;
         _lifted[i] = null;
         if (i >= _clientDamageHeroes.Length || _clientDamageHeroes[i] == null || lifted.Parent == null) return;

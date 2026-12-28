@@ -280,6 +280,9 @@ internal partial class GamePatcher {
         _targetedFsmActionEnterHooks.Clear();
     }
 
+    /// <summary>(coop, 0.7.3) The player that enemy's own actions go for (StageAims), or null for none.</summary>
+    internal static GameObject? TargetOf(GameObject enemy) => ActionTarget(enemy);
+
     /// <summary>
     /// Forces an FSM action to use its enemy-approved target before and after its original <c>OnEnter</c> logic.
     /// </summary>

@@ -16,6 +16,13 @@ internal static class ScaleTween {
         };
     }
 
+    /// <summary>(0.7.3) The curve an iTween ease's name stands for here; one with none is linear.</summary>
+    public static int Curve(string ease) => ease switch {
+        "easeOutQuad" => 1,
+        "easeOutSine" => 2,
+        _ => 0
+    };
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool ReplaysScaleTo() => true;
 }

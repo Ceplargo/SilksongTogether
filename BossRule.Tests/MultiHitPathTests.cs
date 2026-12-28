@@ -36,4 +36,14 @@ public class MultiHitPathTests {
             MultiHitPath.Read(MultiHitPath.Message("Friend|1", "Vampire Gnat/Slash Collider")));
         Assert.Null(MultiHitPath.Read("no bar"));
     }
+
+    // (0.7.3) the Huge Gull's nose slash carries the same machine under the plain name FSM
+    [Theory]
+    [InlineData("hornet_multi_wounder", "Charge Hit", true)]
+    [InlineData("Multihitter", "Slash", true)]
+    [InlineData("FSM", "NoseSlash Collider", true)]
+    [InlineData("FSM", "Bay Gull Huge", false)]
+    [InlineData("Control", "NoseSlash Collider", false)]
+    public void A_multi_wounder_is_known_by_its_machine_or_its_box(string fsm, string box, bool wounder) =>
+        Assert.Equal(wounder, MultiHitPath.IsWounder(fsm, box));
 }

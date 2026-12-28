@@ -212,6 +212,147 @@ internal static partial class EntityFsmActions {
 
     #endregion
 
+    #region PlayParticleEmitterConditional
+
+    /// <summary>(coop, 0.7.3) Per action, what was last told of it in this entry of its state.</summary>
+    private static readonly ConditionalWeakTable<PlayParticleEmitterConditional, StrongBox<bool?>> ToldSwitches = new();
+
+    /// <summary>(coop, 0.7.3) The switch being told to the copies, from the action's OnUpdate.</summary>
+    private static (object? Action, bool Plays) _toldSwitch;
+
+    private static MonoMod.RuntimeDetour.Hook? _particleSwitchHook;
+
+    /// <summary>
+    /// (coop, 0.7.3) Hooks PlayParticleEmitterConditional's OnUpdate, where it starts and stops its particles. A failed
+    /// hook is logged, and the copies show none as before.
+    /// </summary>
+    private static void HookParticleSwitches() {
+        try {
+            _particleSwitchHook = new MonoMod.RuntimeDetour.Hook(
+                typeof(PlayParticleEmitterConditional).GetMethod(nameof(PlayParticleEmitterConditional.OnUpdate))!,
+                (System.Action<System.Action<PlayParticleEmitterConditional>, PlayParticleEmitterConditional>) ((orig, self) => {
+                    var emitter = EmitterOf(self);
+                    var wasPlaying = emitter != null && emitter.isPlaying;
+                    orig(self);
+                    if (emitter == null) return;
+                    var told = ToldSwitches.GetOrCreateValue(self);
+                    if (ParticleSwitches.Told(wasPlaying, self.conditionalBool.Value, told.Value) is not { } plays) return;
+                    told.Value = plays;
+                    _toldSwitch = (self, plays);
+                    try {
+                        FsmActionHooks.Tell(self);
+                    } finally {
+                        _toldSwitch = default;
+                    }
+                }));
+        } catch (System.Exception e) {
+            Logger.Error($"Could not hook PlayParticleEmitterConditional, copies show none of its particles:\n{e}");
+        }
+    }
+
+    private static ParticleSystem? EmitterOf(PlayParticleEmitterConditional action) {
+        var target = action.Fsm?.GetOwnerDefaultTarget(action.gameObject);
+        return target != null ? target.GetComponent<ParticleSystem>() : null;
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) The action of the state that puts these particles somewhere every frame: the Huge Gull's nest dust, on
+    /// the floor its state's ray finds under her (OnFloor). None: they ride the body, which the copies follow.
+    /// </summary>
+    private static SetPosition2D? PutBy(PlayParticleEmitterConditional action, GameObject emitter) {
+        foreach (var other in action.State.Actions) {
+            if (other is SetPosition2D { EveryFrame: true } put && action.Fsm.GetOwnerDefaultTarget(put.GameObject) == emitter) {
+                return put;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) Where the state's own ray finds the floor from the copy's body now, as the scene host's state does
+    /// every frame, with 2 units more reach: the copy is a moment behind, so higher as she comes down (a nose slash's first
+    /// dust hung 1.8 units over the nest). Null: no floor in reach, so they stay where they were. It
+    /// takes no second action: the static constructor reads such a method as one that gets or applies network data.
+    /// </summary>
+    private static Vector2? OnFloor(PlayParticleEmitterConditional action, HutongGames.PlayMaker.FsmVector2 at) {
+        Vector2? floor = null;
+        foreach (var other in action.State.Actions) {
+            if (other is RayCast2dV2 ray && ray.storeHitPoint.Name == at.Name) {
+                var from = action.Fsm.GetOwnerDefaultTarget(ray.fromGameObject);
+                if (from == null) return null;
+                var hit = Helper.Raycast2D(from.transform.position, ray.direction.Value, ray.distance.Value + 2f,
+                    HutongGames.PlayMaker.ActionHelpers.LayerArrayToLayerMask(ray.layerMask, ray.invertMask.Value));
+                if (hit.collider == null) return null;
+                floor = hit.point;
+            } else if (other is Vector2Add add && floor != null && add.vector2Variable.Name == at.Name) {
+                floor += add.addVector.Value;
+            }
+        }
+
+        return floor;
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) Builds network data from the FSM action: a switch told from its OnUpdate; its OnEnter plays nothing
+    /// and starts the entry's count anew.
+    /// </summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, PlayParticleEmitterConditional action) {
+        if (_toldSwitch.Action != action) {
+            ToldSwitches.GetOrCreateValue(action).Value = null;
+            return false;
+        }
+
+        data.Packet.Write(_toldSwitch.Plays);
+        return true;
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) Applies network data to the FSM action: the copy's particles start or stop with the scene host's, and
+    /// stop with its state if the action does. Ones the state puts on the floor stay on it under the copy's body.
+    /// </summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, PlayParticleEmitterConditional action) {
+        if (data == null) return;
+        var plays = data.Packet.ReadBool();
+        var emitter = EmitterOf(action);
+        if (emitter == null) return;
+        if (!plays) {
+            emitter.Stop();
+            return;
+        }
+
+        UnityEngine.Coroutine? held = null;
+        if (PutBy(action, emitter.gameObject) is { } put) {
+            Put();
+            held = MonoBehaviourUtil.Instance.StartCoroutine(Hold());
+
+            void Put() {
+                if (OnFloor(action, put.Vector) is { } floor) {
+                    emitter.transform.position = new Vector3(floor.x, floor.y, emitter.transform.position.z);
+                }
+            }
+
+            IEnumerator Hold() {
+                while (emitter != null) {
+                    Put();
+                    yield return null;
+                }
+            }
+        }
+
+        emitter.Play();
+        new ActionInState {
+            Fsm = action.Fsm,
+            StateName = action.State.Name,
+            Coroutine = held,
+            ExitAction = () => {
+                if (action.stopOnExit && emitter != null) emitter.Stop();
+            }
+        }.Register();
+    }
+
+    #endregion
+
     #region PlayParticleEmitter
 
     /// <summary>Builds network data from the FSM action.</summary>
@@ -372,15 +513,19 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, PlayParticleEmitterChildren action) {
+        data.Packet.Write(Component.BulletVolleys.SeedOf(action)); // (coop, 0.7.3) the Blue Whale's bullets; 0 for others
         return true;
     }
 
     /// <summary>Applies network data to the FSM action: plays the particle systems of the object's children.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, PlayParticleEmitterChildren action) {
+        var seed = data.Packet.ReadInt();
         var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
         if (gameObject == null) {
             return;
         }
+
+        if (seed != 0) Component.BulletVolleys.Give(gameObject, seed);
 
         var particleSystems = new List<ParticleSystem>();
         foreach (Transform child in gameObject.transform) {
@@ -711,6 +856,10 @@ internal static partial class EntityFsmActions {
             body != null ? body.transform.lossyScale.x : 1f);
         // (coop, 0.7 hits) whether its object came on fresh here (SwitchSkip: not fresh is already on)
         flag = BlastSettle.WithFresh(flag, action.activate.Value && !WasOn(action));
+        // (coop, 0.7.3) the side its own random flip gave it as it came on (BlastSettle.RolledRight)
+        flag = BlastSettle.WithRoll(flag, action.activate.Value && FlipFollow.Takes() &&
+                                          gameObject.GetComponent<RandomlyFlipScale>() != null, gameObject.transform.localScale.x);
+        flag = BlastSettle.WithValue(flag, action.activate.Value);
         data.Packet.Write(flag);
         if (BlastSettle.HasPlace(flag)) {
             var place = body!.transform.position;
@@ -801,6 +950,9 @@ internal static partial class EntityFsmActions {
             y = data.Packet.ReadFloat();
         }
 
+        // (coop, 0.7.3) the scene host's way: the copy's own variable may not have come yet (BlastSettle.SwitchedOff)
+        var on = data == null ? action.activate.Value : BlastSettle.On(flag, action.activate.Value);
+
         var gameObject = action.Fsm.GetOwnerDefaultTarget(action.gameObject);
         if (gameObject == null) {
             return;
@@ -815,35 +967,45 @@ internal static partial class EntityFsmActions {
         }
 
         void SwitchOn() {
+            // (coop, 0.7.3) the scene host's side before it comes on, and no roll of its own: the kelp hulk's three
+            // explosions came up mirrored in about half his stomps (NOTES 3728)
+            if (BlastSettle.Roll(flag) is var side && side != 0f && gameObject.TryGetComponent<RandomlyFlipScale>(out var flip)) {
+                flip.enabled = false;
+                var scale = gameObject.transform.localScale;
+                gameObject.transform.localScale = new Vector3(FlipFollow.Took(scale.x, side), scale.y, scale.z);
+            }
+
+            var comesOn = data != null && on && !gameObject.activeSelf;
             Component.SelfOffWatch.BySsmp(() => {
                 if (action.recursive.Value) {
-                    SetActiveRecursively(gameObject, action.activate.Value);
+                    SetActiveRecursively(gameObject, on);
                 } else {
-                    gameObject.SetActive(action.activate.Value);
+                    gameObject.SetActive(on);
                 }
             });
+            if (comesOn && HasHurtBox(gameObject)) Component.DamageHeroComponent.ShownByReplay(gameObject);
 
             // (coop, 0.7 hits) print only, NOTES 1823
             if (OffProbe.On) {
                 var who = $"SSMP's replay of {action.Fsm.GameObject?.name}/{action.Fsm.Name}/{action.State.Name}";
                 OffProbe.Switched(gameObject, gameObject.activeSelf, who);
-                if (action.activate.Value) OffProbe.Watch(gameObject, who);
+                if (on) OffProbe.Watch(gameObject, who);
             }
         }
 
         var body = action.Fsm.GameObject;
         // (coop, 0.7 hits) print only, NOTES 2040: the action replay turning a copy's object on
-        if (action.activate.Value && !gameObject.activeSelf) {
+        if (on && !gameObject.activeSelf) {
             Component.TurnOnPrint.Line($"action replay of {action.Fsm.Name}/{action.State.Name}", gameObject);
         }
 
         RunEarlyResets(action.Fsm, action.State.Name, gameObject);
         // (coop, 0.7 hits) the host's object already on, the copy's just off by itself: it stays off (SwitchSkip)
-        var watch = action.activate.Value && HoldsBox(gameObject)
+        var watch = on && HoldsBox(gameObject)
             ? gameObject.GetComponent<Component.SelfOffWatch>() ?? gameObject.AddComponent<Component.SelfOffWatch>()
             : null;
         var sinceOwnOff = watch != null ? SwitchSkip.Since(watch.OwnOffAt, Time.unscaledTime) : float.PositiveInfinity;
-        if (data != null && StaleSwitches.Skips(StaleSwitches.WaitedS, action.activate.Value, action.resetOnExit,
+        if (data != null && StaleSwitches.Skips(StaleSwitches.WaitedS, on, action.resetOnExit,
                 HasHurtBox(gameObject), gameObject.activeSelf)) {
             // (coop, 0.7 hits) a self-ending attack's switch-on out of a freeze's backlog: the host's has run (StaleSwitches)
             Logger.Info($"(coop) stale switch-on of {gameObject.name} for {action.Fsm.GameObject?.name}/{action.Fsm.Name}/" +
@@ -851,7 +1013,7 @@ internal static partial class EntityFsmActions {
             return;
         }
 
-        if (data != null && SwitchSkip.Skips(action.activate.Value && !BlastSettle.Fresh(flag), gameObject.activeSelf,
+        if (data != null && SwitchSkip.Skips(on && !BlastSettle.Fresh(flag), gameObject.activeSelf,
                 sinceOwnOff)) {
             // print only (the proof sweep reads them)
             Logger.Info($"(coop) skipped switch-on of {gameObject.name} for {action.Fsm.GameObject?.name}/" +
@@ -863,7 +1025,7 @@ internal static partial class EntityFsmActions {
         }
 
         // (coop, 0.7 hits) a box shown before its replay takes this as the replay's arrival (SwitchOnWait)
-        if (data != null && action.activate.Value && gameObject.activeSelf) SwitchOnWait.NoteArrival(gameObject.GetInstanceID());
+        if (data != null && on && gameObject.activeSelf) SwitchOnWait.NoteArrival(gameObject.GetInstanceID());
 
         // As the action does when its state ends: the object goes back once the scene host's FSM leaves the state
         // (the Vampire Gnat's Slash Terrain Detector stayed on for the friend after its first dive)
@@ -879,9 +1041,9 @@ internal static partial class EntityFsmActions {
 
                     Component.SelfOffWatch.BySsmp(() => {
                         if (action.recursive.Value) {
-                            SetActiveRecursively(gameObject, !action.activate.Value);
+                            SetActiveRecursively(gameObject, !on);
                         } else {
-                            gameObject.SetActive(!action.activate.Value);
+                            gameObject.SetActive(!on);
                         }
                     });
 

@@ -16,4 +16,11 @@ internal static class ArenaEnd {
     /// </summary>
     public static ArenaStep For(bool started, bool completed, bool won) =>
         completed ? started ? ArenaStep.Open : ArenaStep.None : won ? ArenaStep.End : ArenaStep.None;
+
+    /// <summary>
+    /// (0.7.3) Whether a battle whose boss kneels before the game ends it stays on here (BossCatalog.EndsWhenSaved): until
+    /// that end's save is true, and only while another player's game runs the room. That player gone, no farewell of theirs
+    /// ends it any more, so it ends at once.
+    /// </summary>
+    public static bool WaitsForSave(bool saved, bool follows) => !saved && follows;
 }

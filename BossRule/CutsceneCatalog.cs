@@ -26,13 +26,20 @@ namespace BossRule;
 /// for the scene moves it sideways alone.
 /// (0.7.2) An intro its fight's gate starts in the game that runs the boss (<c>fight_starts</c>: Grand Mother Silk's),
 /// with no press there to take that game's hero: held as the presser's is, to the release.
-/// The catalog's other fields (kind, values, how, probe, check, note) are the tests' and the list's.
+/// (0.7.3) A scene on a boss (<c>on_copy</c>: the Pirate Captain's talks and shrine, his children, whose own machines run
+/// in every game): in a game that does not run him the live one is on SSMP's copy of him.
+/// (0.7.3) The save values it sets (<c>values</c>): a player who has seen one's scene is not pulled into it (OwnSeenRule).
+/// (0.7.3) A trip by boat or submersible (<c>trip</c>): every player in the room goes to the place its rider picked, each
+/// game by its own script's timers (TripRule).
+/// The catalog's other fields (kind, how, probe, check, note) are the tests' and the list's.
 /// </summary>
 internal record CutsceneEntry(string Name, IReadOnlyList<string> Scenes, string Object, string Fsm,
     IReadOnlyList<string> Start, bool Follow, string? Release = null, IReadOnlyList<string>? Skip = null,
     string? Cancel = null, bool KeepsHero = false, IReadOnlyList<string>? LeaveAt = null, bool OneReward = false,
     CutsceneEnter? Enter = null, IReadOnlyList<string>? BossTells = null, bool OneChoice = false,
-    bool ByDoor = false, string? Gather = null, bool FightStarts = false);
+    bool ByDoor = false, string? Gather = null, bool FightStarts = false,
+    bool OnCopy = false, IReadOnlyList<string>? Values = null,
+    bool Trip = false);
 
 /// <summary>A memory a game whose cutscene FSM is off enters itself: at the leader's <c>State</c>, that state's own
 /// scene change (the Widow's To Memory Scene: BeginSceneTransition to Memory_Needolin by door_wakeOnGround).</summary>
@@ -69,7 +76,10 @@ internal static class CutsceneCatalog {
             (bool?) e["one_choice"] ?? false,
             (bool?) e["by_door"] ?? false,
             (string?) e["gather"],
-            (bool?) e["fight_starts"] ?? false);
+            (bool?) e["fight_starts"] ?? false,
+            OnCopy: (bool?) e["on_copy"] ?? false,
+            Values: e["values"]?.Select(s => (string) s!).ToList() ?? new List<string>(),
+            Trip: (bool?) e["trip"] ?? false);
         yield return entry;
         if (e["memory"] is JObject m) {
             yield return new CutsceneEntry(entry.Name + MemoryPart, new List<string> { (string) m["scene"]! },
@@ -81,6 +91,11 @@ internal static class CutsceneCatalog {
     public static CutsceneEntry? HeartOf(IReadOnlyList<CutsceneEntry> entries, string scene) =>
         InRoom(entries, scene).Where(e => e.Name.EndsWith(MemoryPart, System.StringComparison.Ordinal))
             .Select(m => entries.FirstOrDefault(e => e.OneReward && e.Name + MemoryPart == m.Name)).FirstOrDefault(e => e != null);
+
+    /// <summary>(0.7.3) Whether a path is the entry's object: the room's own, or for one on a boss SSMP copies
+    /// (<c>on_copy</c>) that child of the copy, a root object of the scene ("Bay Pirate Boss(Clone)/Final Defeat NPC").</summary>
+    public static bool IsAt(CutsceneEntry entry, string path) => path == entry.Object ||
+        entry.OnCopy && MultiHitPath.IsCopy(path) && MultiHitPath.Names(entry.Object, MultiHitPath.Of(path));
 
     /// <summary>The entries that play in a room.</summary>
     public static IEnumerable<CutsceneEntry> InRoom(IEnumerable<CutsceneEntry> entries, string scene) =>

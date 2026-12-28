@@ -185,6 +185,16 @@ public class CutsceneRunTests {
 
     // a lost state's resend can come in after a newer one: it never moves the follower back (the shrine's End after its
     // Set Finished would have run the end twice)
+    // (0.7.3, NOTES 3767) the start's packet lost and sent again comes in after the states told since
+    [Fact]
+    public void A_start_that_comes_in_late_is_followed_all_the_same() {
+        var run = Shrine();
+        Assert.False(run.Follows(2, "Weaver BG Up", "Idle"));
+        Assert.True(run.Follows(1, "Look Back", "Idle"));
+        run.Entered("Look Back", followed: true);
+        Assert.True(run.Follows(3, "Weaver Dialogue", "Look Back"));
+    }
+
     [Fact]
     public void A_state_told_before_one_already_seen_moves_nothing() {
         var run = Shrine();

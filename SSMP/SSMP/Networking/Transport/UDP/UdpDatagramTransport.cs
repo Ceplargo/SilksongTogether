@@ -29,6 +29,12 @@ internal abstract class UdpDatagramTransport : DatagramTransport {
     private BlockingCollection<ReceivedData> ReceivedDataCollection { get; } = new();
 
     /// <summary>
+    /// (coop) Whether a read after the close throws. A handshake reads until it has its answer, and one whose transport
+    /// only came back empty at once went on for ever, on a processor core of its own.
+    /// </summary>
+    protected virtual bool ThrowsOnceClosed => false;
+
+    /// <summary>
     /// Called by the DTLS stack to dequeue a single datagram and copy it into <paramref name="buf"/>.
     /// If no datagram is available within <paramref name="waitMillis"/>, or if the transport is shutting down,
     /// the method returns <c>-1</c>.
@@ -59,8 +65,10 @@ internal abstract class UdpDatagramTransport : DatagramTransport {
     /// was canceled/disposed.
     /// </returns>
     public int Receive(byte[] buf, int off, int len, int waitMillis) {
-        if (_cancellationTokenSource.IsCancellationRequested)
+        if (_cancellationTokenSource.IsCancellationRequested) {
+            if (ThrowsOnceClosed) throw new TlsFatalAlert(AlertDescription.internal_error);
             return -1;
+        }
 
         try {
             if (!ReceivedDataCollection.TryTake(out var data, waitMillis, _cancellationTokenSource.Token))

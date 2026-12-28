@@ -12,7 +12,9 @@ using SSMP.Game.Client;
 using SSMP.Game.Settings;
 using SSMP.Hooks;
 using SSMP.Internals;
+using SSMP.Networking;
 using SSMP.Networking.Client;
+using SSMP.Networking.Packet.Data;
 using SSMP.Util;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -1065,6 +1067,18 @@ internal class AnimationManager {
     }
 
     /// <summary>
+    /// (coop, 0.7.3) One send of another player's move came: the first of its three plays, the others don't (MoveOrder).
+    /// </summary>
+    /// <param name="id">The ID of the player.</param>
+    /// <param name="move">The move as it came.</param>
+    /// <param name="moves">What of that player's moves was played here.</param>
+    public void OnPlayerMove(ushort id, AnimationInfo move, MoveOrder moves) {
+        if (moves.Takes(move, MoveRepeats.NowMs)) {
+            OnPlayerAnimationUpdate(id, move.ClipId, move.Frame, move.EffectInfo);
+        }
+    }
+
+    /// <summary>
     /// Callback method when a player animation update is received. Will update the player object with the new
     /// animation.
     /// </summary>
@@ -1838,15 +1852,12 @@ internal class AnimationManager {
     }
 
     /// <summary>(coop, 0.7) This game spawned a thread sphere at its caught hero: it spawns at her copies too.</summary>
-    /// <summary>(coop, 0.7 looks, C10) The number of this game's last sphere at its own hero.</summary>
-    private ushort _sphereNumber;
-
     private void OnHeroSphere(byte kind) {
         if (!_netClient.IsConnected || !CatchSpheres.SendsToCopies()) {
             return;
         }
 
-        _netClient.UpdateManager.UpdatePlayerSphere(CatchSpheres.Info(kind, ++_sphereNumber));
+        _netClient.UpdateManager.UpdatePlayerAnimation(AnimationClip.CatchSphere, effectInfo: CatchSpheres.Info(kind));
     }
 
     /// <summary>(coop, 0.7) This game's hero is held inside a boss's attack: her copies show it held there too.</summary>

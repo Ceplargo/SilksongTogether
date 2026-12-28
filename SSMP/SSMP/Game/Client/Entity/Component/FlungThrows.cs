@@ -59,7 +59,13 @@ internal static class FlungThrows {
         // state's arrival: one the host's game dropped 0.01 s before it left the state never came in the friend's game
         // (run 2026-12-05_071723-sweep-pair2), and under lag one came that the host's never had, a hurt box out of step
         // either way. His name starts his tornadoes' ("Tormented Trobbio Tornado(Clone)"), so their pops follow too
-        ["Tormented Trobbio"] = (["Tormented Trobbio"], "Delayed Pop Explosion Trobbio")
+        ["Tormented Trobbio"] = (["Tormented Trobbio"], "Delayed Pop Explosion Trobbio"),
+        // (0.7.3) the Bay's large gull flings a glob as Lightbearer its globe (FlingObjectsFromGlobalPool)
+        ["Bay Gull Large"] = (["Bay Gull Large"], "Bay Gull Glob"),
+        // (0.7.3) the Huge Gull's Poo, Poo Side and Poo Shoot fling globs at random speeds (FlingObjectsFromGlobalPool)
+        ["Bay Gull Huge"] = (["Bay Gull Huge"], "Bay Gull Glob"),
+        // (0.7.3) the Pirate Captain's last part: a row of flares falls from a side picked at random (Bay_Treasure_Island)
+        ["Flare Dropper"] = (["Flare Dropper"], "Pirate_Flare")
     };
 
     /// <summary>(coop, 0.6) A table entry by the enemy's name, or by its base name: a room's numbered one

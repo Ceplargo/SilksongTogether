@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using SSMP.Game;
 using SSMP.Internals;
 
@@ -39,7 +40,14 @@ internal class ClientPlayerSettingUpdate : GenericClientData {
     /// </summary>
     public bool Targetable { get; set; }
 
+    /// <summary>The switch probe_lost_crest skips (a skipped bool method returns false): a change goes once.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool SendsAgain() => true;
+
     public ClientPlayerSettingUpdate() {
+        // (coop, 0.7.3) a lost change goes again: the update manager writes it anew (LatestSettings), not the resend
+        IsReliable = SendsAgain();
+        DropReliableDataIfNewerExists = true;
         UpdateTypes = new HashSet<PlayerSettingUpdateType>();
     }
 

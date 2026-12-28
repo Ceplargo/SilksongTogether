@@ -828,6 +828,7 @@ internal enum AnimationClip {
     ToolEffect,
     // (coop, 0.7.1 looks) a hit on a hero: its burst and sounds, sent by its game with what the hit played (HitBurst)
     HitBurst,
+    // From here on only clips of the hero again (AnimationClips.IsPose); a new custom one goes above
     // (coop, 0.7.2) clips of the hero SSMP had no name for: Every crest
     IntoSteer,
     LookUpHalfEndToIdle,
@@ -899,4 +900,12 @@ internal enum AnimationClip {
     BindChargeTwirlGroundAlt,
     BindBurstAirAlt,
     BindBurstGroundAlt
+}
+
+/// <summary>(coop, 0.7.3) Sorts the clips' numbers.</summary>
+internal static class AnimationClips {
+    /// <summary>Whether this is a clip the hero is seen in, not an effect or tool sent the same way. The ones named in
+    /// 0.7.2 come after those, and the server kept none of them for a player who enters.</summary>
+    public static bool IsPose(ushort clip) =>
+        clip < (ushort) AnimationClip.DashEnd || clip >= (ushort) AnimationClip.IntoSteer;
 }

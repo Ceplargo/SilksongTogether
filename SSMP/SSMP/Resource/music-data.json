@@ -347,6 +347,18 @@
         {
             "Type": "MusicCue",
             "Name": "Wisp"
+        },
+        {
+            "Type": "MusicCue",
+            "Name": "Lifeblood Boss"
+        },
+        {
+            "Type": "MusicCue",
+            "Name": "Boss Pirate"
+        },
+        {
+            "Type": "MusicCue",
+            "Name": "BayPirateFight"
         }
     ],
     "Item2": [

@@ -185,6 +185,9 @@ public class LocalTrapsTests {
         // the Skull King's boulders drop on his own attack, which his fight's follow already sends (StageFollowed)
         Assert.Null(LocalTraps.Sets("Control", "Bone_Boulder SK (19)", "Shake", "Drop Antic"));
         Assert.False(LocalTraps.Echoes("Control", "Bone_Boulder SK (19)", "Idle", "DROP"));
+        // (0.7.3) nor the Blue Whale's, which her fight's follow sends; the ones that fall on the way out stay the room's
+        Assert.Null(LocalTraps.Sets("Control", "Bone_Boulder BlueWhale(Clone)", "Shake", "Drop Antic"));
+        Assert.Equal("DROP", LocalTraps.Sets("Control", "Bone_Boulder BlueWhale Escape (4)", "Shake", "Drop Antic"));
         Assert.Null(LocalTraps.Sets("Control", "Bone_Boulder", "Drop Antic", "Drop"));
         Assert.Null(LocalTraps.Sets("Control", "Chain Drop Platform", "Init", "Idle"));
     }

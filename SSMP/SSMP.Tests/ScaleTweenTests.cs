@@ -30,4 +30,14 @@ public class ScaleTweenTests {
         Assert.Equal(0f, ScaleTween.Progress(.1f, .2f, 0f, 2));
         Assert.Equal(1f, ScaleTween.Progress(.3f, .2f, 0f, 2));
     }
+
+    // (0.7.3) the wind clams' head grows back with easeOutQuad (Clam Ground and Clam Air, Regrow); an ease with no curve
+    // here is linear
+    [Theory]
+    [InlineData("easeOutQuad", 0.75f)]
+    [InlineData("easeOutSine", 0.70710677f)]
+    [InlineData("linear", 0.5f)]
+    [InlineData("easeInOutBounce", 0.5f)]
+    public void An_ease_by_name_goes_its_own_way_to_the_middle(string ease, float half) =>
+        Assert.Equal(half, ScaleTween.Progress(0.25f, 0f, 0.5f, ScaleTween.Curve(ease)), 5);
 }

@@ -18,9 +18,21 @@ internal static class StageBreaks {
     /// the room's HitResponses (Bone_04's activated lever: its tinker sparked, shook and sounded under the scene host's
     /// Rock Roller bomb, not under the copy's; a remote player's attack copy already hits every HitResponse). (0.7 hits)
     /// While PropShare is on, a copy's prop hits are out of its buffer before this (PropHits): the scene host's game
-    /// sends its own.
+    /// sends its own. (0.7.3) And the water its blast cuts (<see cref="Cuts"/>).
     /// </summary>
-    public static bool Keeps(bool copy, bool prop, bool response = false) => !copy || prop || response && Responds();
+    public static bool Keeps(bool copy, bool prop, bool response = false, bool cuts = false) =>
+        !copy || prop || response && Responds() || cuts && CutsWater();
+
+    /// <summary>
+    /// (coop, 0.7.3, NOTES 3679) A hit on water or a waterfall (its Cut Effect FSM) that only shows and sounds: a dead
+    /// Cannon's loose cannon blows up on the sea, and only the scene host's game showed the cut. A shock is left to the
+    /// scene host's game: the water runs it on as more shocks, which hurt (its Volt Travel FSM).
+    /// </summary>
+    public static bool Cuts(bool water, bool shock) => water && !shock;
+
+    /// <summary>The switch loose_pieces' twin turns off: a copy's blast cuts no water again.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool CutsWater() => true;
 
     /// <summary>Each damager's amount, in order (none while <see cref="Breaks"/> is off), as StageDamage packs them.</summary>
     public static byte[] Pack(IReadOnlyList<int> amounts) => Breaks() ? Clamp(amounts) : [];

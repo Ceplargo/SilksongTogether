@@ -7,6 +7,7 @@ using Xunit;
 namespace SSMP.Tests;
 
 /// <summary>What reaches a game before its handlers are registered (EarlyMessages, PacketHandlerRegistry).</summary>
+[Collection(AddsLogger.Name)]
 public class EarlyMessagesTests {
     /// <summary>The main thread's queue: what is dispatched runs when the test says so, in order.</summary>
     private class Queue : IPacketHandlerRegistryDispatcher {

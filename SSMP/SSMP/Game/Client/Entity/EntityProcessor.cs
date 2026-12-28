@@ -245,8 +245,7 @@ internal class EntityProcessor {
             } else {
                 // (coop, 0.5 enemies B) a wave enemy held running learns its scene host, or its original runs on here
                 // (coop, 0.7 update) at the room's scene-host epoch (NativeStartup.LateClientEpoch), not 0
-                var knows = NativeStartup.LateClientKnowsHost(entity.KeepsStartupRunning,
-                    SpawnedId.HasValue && foundEntry.Type == EntityType.Gloomsac);
+                var knows = NativeStartup.LateClientKnowsHost(entity.KeepsStartupRunning, SpawnedId.HasValue);
                 var epoch = NativeStartup.LateClientEpoch(SceneHostEpoch);
                 if (knows) entity.InitializeClient(epoch);
                 if (Component.HealthManagerComponent.LogsHealth) {

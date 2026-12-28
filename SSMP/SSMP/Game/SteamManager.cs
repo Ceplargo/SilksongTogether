@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Threading;
 using Steamworks;
 using SSMP.Logging;
+using SSMP.Util;
 
 namespace SSMP.Game;
 
@@ -431,6 +432,8 @@ public static class SteamManager {
         }
 
         var lobbyId = new CSteamID(callback.m_ulSteamIDLobby);
+        // (coop, 0.7.3) an invite taken while in another game: that game's lobby goes now, not the new one at its disconnect
+        if (CurrentLobbyId != lobbyId) LeaveLobby();
         CurrentLobbyId = lobbyId;
         // We are a client
         IsHostingLobby = false;
@@ -440,11 +443,22 @@ public static class SteamManager {
     }
 
     /// <summary>
+    /// (coop, 0.7.3) Whether an invite taken now is refused, the player told why (ClientManager.RefusesHost). Asked on the
+    /// main thread: Steam's answers come on a timer's.
+    /// </summary>
+    internal static Func<bool>? RefusesInvite { private get; set; }
+
+    /// <summary>(coop, 0.7.3) Enter an accepted invite's lobby, unless it is refused.</summary>
+    private static void TakeInvite(CSteamID lobbyId) => ThreadUtil.RunActionOnMainThread(() => {
+        if (RefusesInvite?.Invoke() != true) JoinLobby(lobbyId);
+    });
+
+    /// <summary>
     /// Callback for when the user accepts a lobby invite via Steam Overlay.
     /// </summary>
     private static void OnGameLobbyJoinRequested(GameLobbyJoinRequested_t callback) {
         Logger.Info($"Accepting lobby invite: {callback.m_steamIDLobby}");
-        JoinLobby(callback.m_steamIDLobby);
+        TakeInvite(callback.m_steamIDLobby);
     }
 
     /// <summary>
@@ -455,7 +469,7 @@ public static class SteamManager {
         
         // Parse lobby ID from connection string
         if (ulong.TryParse(callback.m_rgchConnect, out var lobbyIdRaw)) {
-            JoinLobby(new CSteamID(lobbyIdRaw));
+            TakeInvite(new CSteamID(lobbyIdRaw));
         } else {
             Logger.Warn($"Could not parse lobby ID from connect string: {callback.m_rgchConnect}");
         }

@@ -23,6 +23,16 @@ public class FollowedStartTests {
         Assert.False(FollowedStart.TryRead("Started in another game: x", out starter));
     }
 
+    // (0.7.3) the kelp crew's pickup: the hero who picks it up strikes its pose, the other player's doesn't
+    [Theory]
+    [InlineData("Collect Stand 1", true)]
+    [InlineData("Collect Normal 1", true)]
+    [InlineData("Challenge Strong", false)] // Grand Mother Silk's: both heroes answer her
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void A_followed_start_leaves_out_the_pickups_pose_alone(string? clip, bool left) =>
+        Assert.Equal(left, FollowedStart.LeavesOut(clip));
+
     [Fact]
     public void The_starter_not_seen_in_the_arena_is_a_fighter_all_the_same() {
         // Ant_19's Beastfly: the scene host's view had the friend (10) out of the arena as its start ran

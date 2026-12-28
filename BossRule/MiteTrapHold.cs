@@ -123,7 +123,7 @@ internal static class MiteTrapHold {
 
     /// <summary>Runs the sub-FSM of that state of the copy's own Control, which is off: the action itself would end the
     /// state it stands in.</summary>
-    private static void Run(TrackTriggerObjects trap, string state) {
+    internal static void Run(Component trap, string state) {
         var control = trap.GetComponents<PlayMakerFSM>().First(f => f.FsmName == "Control");
         var action = control.FsmStates.First(s => s.Name == state).Actions.OfType<RunFSM>().First();
         var field = Traverse.Create(action).Field<Fsm>("runFsm");

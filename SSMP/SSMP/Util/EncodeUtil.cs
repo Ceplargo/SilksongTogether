@@ -705,7 +705,7 @@ public static class EncodeUtil {
             if (!CheckDecodeAddData(
                     index,
                     SaveDataMapping.Instance.PersistentIntIndices,
-                    _ => (int) encodedValue[0],
+                    _ => SemiPersistence.IntOf(encodedValue),
                     (persistentItemData, decodedObj) => saveData.SceneData.PersistentIntData.Add(
                         new ModSaveFile.PersistentIntData {
                             Id = persistentItemData.Id,

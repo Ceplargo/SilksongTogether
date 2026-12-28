@@ -103,7 +103,7 @@ internal class WaitStatus : BossPacket {
 /// <summary>
 /// A listed boss fight started in a room, with the players in its arena at that moment. From the scene host:
 /// the other players in the arena, and whether the sender is in it. From the server, to each player in the room: all
-/// fighters, and the receiver's own id (SSMP's client API does not tell a player their id).
+/// fighters, the receiver's own id (SSMP's client API does not tell a player their id), and (0.7.3) FightOutcome.Word.
 /// </summary>
 internal class FightStarted : BossPacket {
     public string Scene = "";
@@ -111,6 +111,7 @@ internal class FightStarted : BossPacket {
     public ushort[] Fighters = [];
     public bool SenderFights;
     public ushort Self;
+    public ushort Word;
 
     public override void WriteData(IPacket packet) {
         packet.Write(Scene);
@@ -118,6 +119,7 @@ internal class FightStarted : BossPacket {
         WriteIds(packet, Fighters);
         packet.Write(SenderFights);
         packet.Write(Self);
+        packet.Write(Word);
     }
 
     public override void ReadData(IPacket packet) {
@@ -126,6 +128,7 @@ internal class FightStarted : BossPacket {
         Fighters = ReadIds(packet);
         SenderFights = packet.ReadBool();
         Self = packet.ReadUShort();
+        Word = packet.ReadUShort();
     }
 }
 
@@ -200,19 +203,22 @@ internal class BossDefeated : BossPacket {
 
 /// <summary>
 /// What happens to players of a boss fight: watch, come back (won) or die normally (wiped); Kind is an OutcomeKind.
-/// (0.7.2) To players down outside one too. Self: the receiver's own id.
+/// (0.7.2) To players down outside one too. Self: the receiver's own id. (0.7.3) Whether a room's fight is on; Word:
+/// FightOutcome.Word.
 /// </summary>
 internal class Outcome : BossPacket {
     public string Scene = "";
     public byte Kind;
     public ushort[] Players = [];
     public ushort Self;
+    public ushort Word;
 
     public override void WriteData(IPacket packet) {
         packet.Write(Scene);
         packet.Write(Kind);
         WriteIds(packet, Players);
         packet.Write(Self);
+        packet.Write(Word);
     }
 
     public override void ReadData(IPacket packet) {
@@ -220,6 +226,7 @@ internal class Outcome : BossPacket {
         Kind = packet.ReadByte();
         Players = ReadIds(packet);
         Self = packet.ReadUShort();
+        Word = packet.ReadUShort();
     }
 }
 
@@ -259,12 +266,16 @@ internal class CutsceneState : BossPacket {
     /// <summary>(0.7 sounds B, NOTES 2147) The sender's id, stamped by the server (a run's leader: its first, seq 1, opens the run for HeartGrants).</summary>
     public ushort From;
 
+    /// <summary>(0.7.3) A trip's place (Trip): the scene its rider picked; empty for every other cutscene.</summary>
+    public string To = "";
+
     public override void WriteData(IPacket packet) {
         packet.Write(Scene);
         packet.Write(Name);
         packet.Write(State);
         packet.Write(Seq);
         packet.Write(From);
+        packet.Write(To);
     }
 
     public override void ReadData(IPacket packet) {
@@ -273,6 +284,7 @@ internal class CutsceneState : BossPacket {
         State = packet.ReadString();
         Seq = packet.ReadUShort();
         From = packet.ReadUShort();
+        To = packet.ReadString();
     }
 }
 

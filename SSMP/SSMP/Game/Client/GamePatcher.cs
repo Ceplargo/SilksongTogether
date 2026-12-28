@@ -316,6 +316,7 @@ internal partial class GamePatcher {
         AddHook(typeof(AudioSource), nameof(AudioSource.Play), AudioSourceOnPlay, Type.EmptyTypes);
         AddHook(typeof(FlingObject), nameof(FlingObject.OnEnter), FlingObjectOnEnter);
         AddHook(typeof(HealthManager), "SpawnItemDrop", HealthManagerSpawnItemDrop);
+        AddHook(typeof(RespawnEnemyInScene), "Respawn", RespawnEnemyInSceneOnRespawn);
         if (typeof(FlingUtils).GetMethod(nameof(FlingUtils.FlingObject), BindingFlags.Public | BindingFlags.Static, null,
                 [typeof(FlingUtils.SelfConfig), typeof(Transform), typeof(Vector3)], null) is { } fling) {
             _hooks.Add(new Hook(fling, FlingUtilsFlingObject));
@@ -340,6 +341,7 @@ internal partial class GamePatcher {
         } else {
             Logger.Error("Could not hook EventRegister#SendEvent: method does not exist");
         }
+        AddHook(typeof(EventRegister), nameof(EventRegister.ReceiveEvent), EventRegisterOnReceive); // (coop, 0.7.3)
         AddHook(typeof(ObjectBounce), "OnCollisionEnter2D", ObjectBounceOnCollision);
         AddHook(typeof(DamageEnemies), nameof(DamageEnemies.LateFixedUpdate), DamageEnemiesOnLateFixedUpdate);
         // (coop, 0.7 looks, fix 4(b)) a room FSM's collision break by the scene host's original goes to the other games
@@ -361,11 +363,15 @@ internal partial class GamePatcher {
         AddHook(typeof(BoneSegment), "OnTriggerExit2D", BoneSegmentOnTrigger);
         AddHook(typeof(BouncePod), nameof(BouncePod.Hit), IgnoreRemoteHit<BouncePod>);
         AddHook(typeof(BounceBalloon), nameof(BounceBalloon.Hit), IgnoreRemoteHit<BounceBalloon>);
+        // (coop, 0.7.3) the boatman's fishing: each game has its own fish, so another player's copied swing is no hit here
+        AddHook(typeof(CatchingGameFish), nameof(CatchingGameFish.Hit), IgnoreRemoteHit<CatchingGameFish>);
         AddHook(typeof(BreakableHolder), nameof(BreakableHolder.Hit), StruckThingOnHit<BreakableHolder>);
         AddHook(typeof(RosaryCache), nameof(RosaryCache.Hit), StruckThingOnHit<RosaryCache>);
         AddHook(typeof(HutongGames.PlayMaker.Actions.ReceivedDamageBase),
             nameof(HutongGames.PlayMaker.Actions.ReceivedDamageBase.Hit), ReceivedDamageOnHit);
         AddHook(typeof(HitResponse), nameof(HitResponse.Hit), HitResponseOnHit);
+        AddHook(typeof(HutongGames.PlayMaker.Actions.CheckTrackTriggerCountV2), // (coop, 0.7.3)
+            nameof(HutongGames.PlayMaker.Actions.CheckTrackTriggerCountV2.CheckCount), TrackTriggerCountOnCheck);
         AddHook(typeof(HitRigidbody2D), nameof(HitRigidbody2D.Hit), HitRigidbody2DOnHit);
         AddHook(typeof(HeroController), nameof(HeroController.SilkGain), HeroControllerOnSilkGain, Type.EmptyTypes);
         AddHook(
@@ -674,6 +680,47 @@ internal partial class GamePatcher {
         (_chunks, _slams) = (pieces, 0);
         Logger.Info($"(coop) {thrower.name} thrown at {self.transform.position}, {pieces.Length} pieces: " + string.Join(", ",
             pieces.Select(p => p.TryGetComponent<Rigidbody2D>(out var body) ? $"{p.transform.position} {body.linearVelocity}" : p.name)));
+    }
+
+    /// <summary>(coop, 0.7.3) A copy doesn't come back by itself at this player's bench rest (BenchRespawns).</summary>
+    private static void RespawnEnemyInSceneOnRespawn(Action<RespawnEnemyInScene> orig, RespawnEnemyInScene self) {
+        if (Entity.Entity.AnswersBench(self.gameObject) && !BenchRespawnSeen(self)) orig(self);
+    }
+
+    /// <summary>(coop, 0.7.3) Whether a player could see it come back: its home or its body near one (BenchRespawns).</summary>
+    private static bool BenchRespawnSeen(RespawnEnemyInScene self) {
+        if (self.gameObject.activeInHierarchy || !Entity.BenchRespawns.StaysUnseen()) return false;
+        var players = PlayerTargetRegistry.RemotePlayers.Append(HeroController.SilentInstance?.gameObject)
+            .Where(p => p != null).Select(p => (p!.transform.position.x, p.transform.position.y)).ToList();
+        var root = self.resetDynamic.initialStates[^1];  // itself, taken last
+        var home = root.Parent != null ? root.Parent.TransformPoint(root.Position) : root.Position;
+        var seen = Entity.BenchRespawns.Seen(players, home.x, home.y) || self.emittedCorpse != null &&
+            Entity.BenchRespawns.Seen(players, self.emittedCorpse.transform.position.x, self.emittedCorpse.transform.position.y);
+        if (seen) Logger.Info($"(coop) bench rest: {self.name} stays dead, a player is near its home or its body");
+        return seen;
+    }
+
+    /// <summary>(coop, 0.7.3) A waiting crane is switched on with no drop saved yet, as in the game alone (CraneDrop).</summary>
+    private static void EventRegisterOnReceive(Action<EventRegister> orig, EventRegister self) {
+        var pd = PlayerData.instance;
+        if (self.SubscribedEvent != CraneDrop.DropEvent || pd == null) {
+            orig(self);
+            return;
+        }
+
+        var platform = self.transform.Find("Cannon Platform");
+        var arrived = pd.GetFloat(CraneDrop.Progress);
+        if (!CraneDrop.Skips(self.SubscribedEvent, self.gameObject.scene.name, platform && platform.gameObject.activeSelf, arrived)) {
+            orig(self);
+            return;
+        }
+
+        pd.SetFloat(CraneDrop.Progress, 0f);
+        try {
+            orig(self);
+        } finally {
+            if (pd.GetFloat(CraneDrop.Progress) <= 0f) pd.SetFloat(CraneDrop.Progress, arrived); // the drop sets its own 1
+        }
     }
 
     /// <summary>(coop, 0.7.1 hits) The dead dancer's chunks lying in the room, and the slams since they flew.</summary>
@@ -1232,10 +1279,14 @@ internal partial class GamePatcher {
             ? buffer.FindAll(r => PropHits.IsProp(r.Responder))
             : null;
 
-        // (coop) a followed copy's damage (StageBreaks): props and HitResponses only, the scene host's game hits the enemies
+        // (coop) a followed copy's damage (StageBreaks): props, HitResponses and the water's cut only, the scene host's
+        // game hits the enemies
         if (self && Entity.Component.ThrownComponent.CopyBreakers.Contains(self)) {
             CurrentDamageBuffer(self)?.RemoveAll(r => !Entity.Component.StageBreaks.Keeps(
-                true, r.Responder is Breakable, r.Responder is global::HitResponse));
+                true, r.Responder is Breakable, r.Responder is global::HitResponse,
+                Entity.Component.StageBreaks.Cuts(
+                    r.Responder is ReceivedDamageProxy water && water && water.gameObject.LocateMyFSM("Cut Effect") != null,
+                    r.Hit.AttackType is AttackTypes.Lightning or AttackTypes.LightningBlue || r.Hit.ZapDamageTicks > 0)));
         }
 
         // (coop, 0.7 looks) another player's attack only: an enemy's or a boss's shakes as in the game alone

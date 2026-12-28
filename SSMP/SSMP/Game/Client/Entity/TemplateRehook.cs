@@ -17,4 +17,12 @@ internal static class TemplateRehook {
     /// <summary>Whether rebuilt FSMs are hooked again. Not inlined: enemy_plays' twin skips it.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Rehooks() => true;
+
+    /// <summary>
+    /// (0.7.3) A copy's template FSM is built anew too, when the copy first wakes after SSMP ran its Init: one made while
+    /// its enemy was switched off (Bay_Armada's Cannon in its airship). Only variables shown in the editor carry over, so
+    /// its Glow, Shoot Muzzle Flash and Audio Loop Voice were empty and every replay on them did nothing. Whether an
+    /// object variable gets back what the first FSM had found: the rebuilt one's is empty.
+    /// </summary>
+    public static bool Restores(object? rebuilt, object? found) => rebuilt == null && found != null;
 }

@@ -99,6 +99,8 @@ internal class PlayerUpdate : GenericClientData {
 
                 packet.Write(animationInfo.ClipId);
                 packet.Write(animationInfo.Frame);
+                packet.Write(animationInfo.Number);
+                packet.Write(animationInfo.Age);
 
                 // Check whether there is effect info to write
                 if (animationInfo.EffectInfo == null) {
@@ -156,7 +158,9 @@ internal class PlayerUpdate : GenericClientData {
                 // Create a new animation info instance
                 var animationInfo = new AnimationInfo {
                     ClipId = packet.ReadUShort(),
-                    Frame = packet.ReadByte()
+                    Frame = packet.ReadByte(),
+                    Number = packet.ReadUShort(),
+                    Age = packet.ReadByte()
                 };
 
                 // Now we read how many effect are in the packet and
@@ -203,6 +207,27 @@ internal class AnimationInfo {
     /// The frame of the animation to start at.
     /// </summary>
     public byte Frame { get; init; }
+
+    /// <summary>
+    /// (coop, 0.7.3) This player's number for the move, so its repeats play once (MoveRepeats, MoveOrder).
+    /// </summary>
+    public ushort Number { get; init; }
+
+    /// <summary>
+    /// (coop, 0.7.3) How many milliseconds after the move's first send this one went, 255 at most.
+    /// </summary>
+    public byte Age { get; init; }
+
+    /// <summary>
+    /// (coop, 0.7.3) The same move, sent this many milliseconds later.
+    /// </summary>
+    public AnimationInfo Aged(long ms) => new() {
+        ClipId = ClipId,
+        Frame = Frame,
+        EffectInfo = EffectInfo,
+        Number = Number,
+        Age = (byte) System.Math.Min(byte.MaxValue, Age + ms)
+    };
 
     /// <summary>
     /// Byte array containing additional effect info.

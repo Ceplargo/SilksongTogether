@@ -61,7 +61,7 @@ public class CopyDepthTests {
         for (var i = 0; i < 60 * 10; i++) {
             var t = i / 60f;
             // still for 5 s but for a parent's rounding, then 12 to 0 in 0.4 s (24 frames), then still
-            var z = t < 5f ? 12f + (i % 2) * 0.000002f : Math.Max(0f, 12f * (1f - (t - 5f) / 0.4f));
+            var z = t < 5f ? 12f + (i % 2) * 0.000002f : System.Math.Max(0f, 12f * (1f - (t - 5f) / 0.4f));
             if (!CopyDepth.SendsSettling(CopyDepth.Moved(last, z), t - sentAt, ref settled)) continue;
             Assert.True(t > 5f, $"a word at {t} s, before it moved");
             (last, sentAt, words) = (z, t, words + 1);

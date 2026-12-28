@@ -25,10 +25,34 @@ internal static class ArenaStart {
 
     /// <summary>
     /// (0.7.1 hits, S31) A hero walking into an arena's Start Range, an object whose own FSM plays the fight's intro and
-    /// then starts the arena (the Heavy Sentry's, Hang_04; the only one in the room dumps): ArenaHold holds this step.
+    /// then starts the arena (the Heavy Sentry's, Hang_04): ArenaHold holds this step. (0.7.3) And the pirates' mess hall's Start Control
+    /// (Bay_Ship_06): its walk-in did not wait for the other player.
     /// </summary>
     public static bool IsRangeWalkIn(string objectName, string state, string? fsmEvent) =>
-        fsmEvent == "ENTER" && state == "Idle" && objectName == "Start Range";
+        fsmEvent == "ENTER" && state == "Idle" && objectName is "Start Range" or "Start Control";
+
+    /// <summary>
+    /// (0.7.3) Whether an object under an arena is a starter that still waits for a hero: the pirates' mess hall's Start
+    /// Control (Bay_Ship_06; no other room in the dumps).
+    /// </summary>
+    public static bool StarterLeft(string objectName, string state) =>
+        objectName == "Start Control" && state == "Idle";
+
+    /// <summary>
+    /// (0.7.3) Whether an object beside an arena is Bay_Fort_12's Smeebug, still waiting for a talk. His talk starts the
+    /// fight and, after it, his last talk alone opens the gates; in a game that got the fight's start from another he
+    /// stayed in Idle, and its player was shut in for good (NOTES 3672). Not in a talk of this game's own.
+    /// </summary>
+    public static bool SpeakerLeft(string objectName, string fsmName, string state) =>
+        objectName == "Bay Smeebug" && fsmName == "Dialogue" && (state.EndsWith("Idle") || state.StartsWith("Idle") ||
+            state.StartsWith("Sing") || state.StartsWith("Startle") || state.StartsWith("Tilt") || state.StartsWith("Tink"));
+
+    /// <summary>
+    /// (0.7.3) Whether Bay_Fort_12's Smeebug still waits for the end of a fight that is won here: two players talked to
+    /// him at once, and the second's talk ended after the win, whose BATTLE END comes once.
+    /// </summary>
+    public static bool SpeakerMissedWin(string objectName, string fsmName, string state, bool won) =>
+        won && objectName == "Bay Smeebug" && fsmName == "Dialogue" && (state is "Battle In  Progress" or "Dying Setup");
 
     /// <summary>
     /// (0.7.1 looks) A Start Range walk-in once its arena is won is spent, in a session: the game whose start was

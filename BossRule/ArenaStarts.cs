@@ -55,6 +55,8 @@ internal static class ArenaStarts {
         if (ArenaWins.CatalogRoom?.Invoke(room) != false || StartGate.BattleCompleted(__instance)) return;
         var path = PathOf(__instance.transform);
         Begun.Add(__instance.GetInstanceID());
+        PutStarterAway(__instance);
+        SetSpeakerDown(__instance);
         ArenaWaves.BreakAtStart(room, __instance);
         if (_following) return;  // a follow is not told again
         ArenaWins.Send?.Invoke(room, ArenaStart.Prefix + path);
@@ -82,6 +84,59 @@ internal static class ArenaStarts {
             return;
         }
     }
+
+    /// <summary>
+    /// (0.7.3) An arena that starts or ends here as another game's copy leaves its own starter waiting in Idle
+    /// (ArenaStart.StarterLeft): the friend who walked into Bay_Ship_06's hall after the win was shut in for 4.9 s and
+    /// its first wave was made again (2026-12-26_000909-world-pair4). It goes to its own Inert state, where it goes in a
+    /// room it finds won.
+    /// </summary>
+    public static void PutStarterAway(BattleScene battle) {
+        if (!PutsStartersAway()) return;
+        foreach (var fsm in battle.GetComponentsInChildren<PlayMakerFSM>(true)) {
+            if (!ArenaStart.StarterLeft(fsm.gameObject.name, fsm.ActiveStateName)) continue;
+            fsm.SetState("Inert");
+            Debug.Log($"[BossRule] The arena {battle.name}'s {fsm.gameObject.name} is put away: another game's start or win");
+        }
+    }
+
+    /// <summary>Not inlined: a twin switches it off with a patch (the world sweep's Bay_Ship_06 "friend late").</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool PutsStartersAway() => true;
+
+    /// <summary>
+    /// (0.7.3) Bay_Fort_12's Smeebug, idle here as another player's talk began the fight (ArenaStart.SpeakerLeft), goes to
+    /// his own Dying Setup, where he goes in a game that comes in during it: he lies there, and the win makes his last talk,
+    /// which opens this game's gates, ready.
+    /// </summary>
+    private static void SetSpeakerDown(BattleScene battle) {
+        if (battle.transform.parent == null || !SetsSpeakersDown()) return;
+        foreach (var fsm in battle.transform.parent.GetComponentsInChildren<PlayMakerFSM>()) {
+            if (!ArenaStart.SpeakerLeft(fsm.gameObject.name, fsm.FsmName, fsm.ActiveStateName)) continue;
+            fsm.SetState("Dying Setup");
+            Debug.Log($"[BossRule] {fsm.gameObject.name} lies down here: another player's talk began {battle.name}");
+        }
+    }
+
+    /// <summary>
+    /// (0.7.3) A won arena's Smeebug that missed the win gets its BATTLE END (ArenaStart.SpeakerMissedWin). One back in Idle
+    /// lies down first and is told at the next look: two talked to him at once, the first took the lodestone, and the
+    /// second's talk, read on after the win, found none to give and let that player go behind shut gates.
+    /// </summary>
+    public static void TellSpeaker(BattleScene battle) {
+        SetSpeakerDown(battle);
+        if (battle.transform.parent == null || !SetsSpeakersDown()) return;
+        foreach (var fsm in battle.transform.parent.GetComponentsInChildren<PlayMakerFSM>()) {
+            if (!ArenaStart.SpeakerMissedWin(fsm.gameObject.name, fsm.FsmName, fsm.ActiveStateName,
+                    StartGate.BattleCompleted(battle))) continue;
+            fsm.SendEvent("BATTLE END");
+            Debug.Log($"[BossRule] {fsm.gameObject.name} is told {battle.name} is won: his talk ended after it");
+        }
+    }
+
+    /// <summary>Not inlined: a twin switches it off with a patch (the world sweep's Bay_Fort_12 rows).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool SetsSpeakersDown() => true;
 
     /// <summary>In a session (ArenaWins' scene host tests are true only then): the game alone sends nothing.</summary>
     private static bool InSession() => ArenaWins.SceneHost?.Invoke() == true || ArenaWins.NotSceneHost?.Invoke() == true;

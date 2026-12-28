@@ -54,6 +54,8 @@ internal static class ArenaWaves {
         public Transform[][] Children = null!;
         public HealthManager?[][] Health = null!;
         public string[][] Names = null!;
+        /// <summary>The children with health 0 from the start: a hammock with a pirate in it (ArenaWave.Holds).</summary>
+        public HashSet<Transform> Scenery = null!;
         /// <summary>The list last sent, as a hash: 0 is none.</summary>
         public int Sent;
     }
@@ -80,6 +82,13 @@ internal static class ArenaWaves {
 
     /// <summary>This game followed the room's arenas (it did not run the room) since it came into it.</summary>
     private static bool _followed;
+
+    /// <summary>This game took the room's arenas over from the game that ran them.</summary>
+    private static bool _tookOver;
+
+    /// <summary>Children are being taken out of their waves: a wave left with none has the arena count at once, for each
+    /// wave again, and each count would start the next wave once more. One count comes after them all.</summary>
+    private static bool _taking;
     private static float _nextSend, _nextLook;
 
     /// <summary>
@@ -98,7 +107,8 @@ internal static class ArenaWaves {
         Notes.Add(new Noted {
             Battle = __instance, Path = PathOf(__instance.transform), Children = children,
             Health = children.Select(w => w.Select(c => c.GetComponent<HealthManager>()).ToArray()).ToArray(),
-            Names = children.Select(w => w.Select(c => c.name.Replace('|', '/')).ToArray()).ToArray()
+            Names = children.Select(w => w.Select(c => c.name.Replace('|', '/')).ToArray()).ToArray(),
+            Scenery = [.. children.SelectMany(w => w).Where(c => c.TryGetComponent<HealthManager>(out var hm) && hm.hp <= 0)]
         });
     }
 
@@ -117,7 +127,7 @@ internal static class ArenaWaves {
     /// Prefix on <c>BattleScene.WaveEnd</c>: in a following game the arena's own count does not move its waves on (it
     /// counts SSMP's hidden originals); the scene host's waves do.
     /// </summary>
-    public static bool WaveEndPrefix(BattleScene __instance) => !Following(__instance);
+    public static bool WaveEndPrefix(BattleScene __instance) => !_taking && !Following(__instance);
 
     /// <summary>The scene host's arena at path in room started that wave: this game's follows at the next look.</summary>
     public static void Received(string room, string text) {
@@ -184,6 +194,7 @@ internal static class ArenaWaves {
         var sceneHost = ArenaWins.SceneHost?.Invoke() == true;
         if (!catalog && ArenaWave.TakesOver(_followed, sceneHost)) {  // a catalog room's takeover stays StartGate's
             _followed = false;
+            _tookOver = true;
             LetOut.Clear();
             ClearGone();
             _wakeUntil = Time.unscaledTime + WakeS;
@@ -201,6 +212,11 @@ internal static class ArenaWaves {
                 if (battle.isActiveAndEnabled && StartGate.BattleStarted(battle) && !StartGate.BattleCompleted(battle)) {
                     SendWave(battle, battle.currentWave);
                     SendPieces(room, battle);
+                    // (0.7.3) a hammock whose pirate jumped out after the takeover, not knowing which hammock was its own
+                    if (_tookOver && CountsNow(battle) && TakeGone(battle, true) is { Count: > 0 } emptied) {
+                        Debug.Log($"[BossRule] Out of the waves of {PathOf(battle.transform)}, empty now: {string.Join(", ", emptied)}");
+                        battle.CheckEnemies();
+                    }
                 }
             }
         }
@@ -296,16 +312,7 @@ internal static class ArenaWaves {
         if (!ClearsGone()) return;
         foreach (var battle in Object.FindObjectsByType<BattleScene>(FindObjectsSortMode.None)) {
             if (!battle.isActiveAndEnabled || !StartGate.BattleStarted(battle) || StartGate.BattleCompleted(battle)) continue;
-            var gone = new List<string>();
-            foreach (var wave in battle.waves.Where(w => w != null)) {
-                foreach (var child in wave.transform.Cast<Transform>().ToList()) {
-                    var hm = child.GetComponent<HealthManager>();
-                    if (!ArenaWave.Gone(hm != null ? hm.hp : null)) continue;
-                    child.SetParent(null, true);
-                    gone.Add(child.name);
-                }
-            }
-
+            var gone = TakeGone(battle, false);
             var kills = string.Join(", ", gone);
             var told = TakeLeft(battle, gone);
             Debug.Log($"[BossRule] Took over the arena {PathOf(battle.transform)} at wave {battle.currentWave}: the runner's " +
@@ -313,6 +320,31 @@ internal static class ArenaWaves {
             if ((gone.Count > 0 || CountsAlways()) && CountsNow(battle)) battle.CheckEnemies();
         }
     }
+
+    /// <summary>The arena's killed children out of its waves, or only its emptied scenery (ArenaWave.Holds); their names.</summary>
+    private static List<string> TakeGone(BattleScene battle, bool sceneryOnly) {
+        var gone = new List<string>();
+        _taking = true;
+        try {
+            foreach (var wave in battle.waves.Where(w => w != null)) {
+                foreach (var child in wave.transform.Cast<Transform>().ToList()) {
+                    var hm = child.GetComponent<HealthManager>();
+                    if (sceneryOnly && !IsScenery(child) || !ArenaWave.Gone(hm != null ? hm.hp : null) || Holds(child)) continue;
+                    child.SetParent(null, true);
+                    gone.Add(child.name);
+                }
+            }
+        } finally {
+            _taking = false;
+        }
+
+        return gone;
+    }
+
+    private static bool IsScenery(Transform child) => Notes.Any(n => n.Scenery.Contains(child));
+
+    private static bool Holds(Transform child) => ArenaWave.Holds(IsScenery(child) ? 0 : null,
+        child.GetComponentsInChildren<HealthManager>(true).Where(h => h.transform != child).Select(h => h.hp));
 
     /// <summary>Whether the arena's latest wave here has had the game's own count (ArenaWave.CountsNow).</summary>
     private static bool CountsNow(BattleScene battle) {
@@ -334,7 +366,13 @@ internal static class ArenaWaves {
         foreach (var e in take) {
             var child = note.Children[e.Wave][e.At];
             if (child == null || battle.waves[e.Wave] == null || child.parent != battle.waves[e.Wave].transform) continue;
-            child.SetParent(null, true);
+            _taking = true;
+            try {
+                child.SetParent(null, true);
+            } finally {
+                _taking = false;
+            }
+
             LetOut.Add((battle.waves[e.Wave], child));
             told.Add($"wave {e.Wave} {e.Name}");
         }
@@ -386,7 +424,8 @@ internal static class ArenaWaves {
             // (0.7) and one let out of it by the runner's list but still there: Ant_05b's scout, its leave not yet over
             var letOut = LetOut.Where(l => l.Wave == wave && l.Child != null && l.Child.gameObject.activeInHierarchy).Select(l => l.Child);
             foreach (var child in wave.transform.Cast<Transform>().Concat(letOut).ToList()) {
-                foreach (var fsm in child.GetComponents<PlayMakerFSM>()) {
+                // (0.7.3) and the pirate in a hammock, which passed the start on to SSMP's switched-off original
+                foreach (var fsm in Holds(child) ? child.GetComponentsInChildren<PlayMakerFSM>() : child.GetComponents<PlayMakerFSM>()) {
                     var events = fsm.Fsm.ActiveState?.Transitions.Select(t => t.EventName) ?? Enumerable.Empty<string>();
                     if (WokenAgain.Contains(fsm) || !ArenaWave.WakesAgain(true, events)) continue;
                     WokenAgain.Add(fsm);
@@ -513,6 +552,7 @@ internal static class ArenaWaves {
         if (room == _room) return;
         _room = room;
         _followed = false;
+        _tookOver = false;
         _won = false;
         HostWave.Clear();
         HostSince.Clear();

@@ -24,6 +24,31 @@ internal static class AudioUtil {
         return prefab.Spawn(gameObject.transform.position);
     }
 
+    /// <summary>(coop) A source of this game's own hero made on another player's copy, heard from where the copy is.</summary>
+    public static AudioSource HeardFrom(AudioSource source, GameObject playerObject) {
+        var made = new GameObject($"{source.gameObject.name} SSMP Copy");
+        made.transform.SetParent(playerObject.transform, false);
+        var copy = made.AddComponent<AudioSource>();
+        copy.playOnAwake = false;
+        copy.clip = source.clip;
+        copy.loop = source.loop;
+        copy.pitch = source.pitch;
+        copy.outputAudioMixerGroup = source.outputAudioMixerGroup;
+        if (Audio.DefaultAudioSourcePrefab is { } heard) {
+            copy.spatialBlend = heard.spatialBlend;
+            copy.rolloffMode = heard.rolloffMode;
+            copy.minDistance = heard.minDistance;
+            copy.maxDistance = heard.maxDistance;
+            copy.dopplerLevel = heard.dopplerLevel;
+            copy.spread = heard.spread;
+            if (heard.rolloffMode == AudioRolloffMode.Custom) {
+                copy.SetCustomCurve(AudioSourceCurveType.CustomRolloff, heard.GetCustomCurve(AudioSourceCurveType.CustomRolloff));
+            }
+        }
+
+        return copy;
+    }
+
     /// <summary>
     /// Play the given audio event positionally at the given player object's position with a random clip from the
     /// random audio clip action. And destroy it after it is done playing.
@@ -93,6 +118,17 @@ internal static class AudioUtil {
             );
         }
     }
+
+    /// <summary>
+    /// (coop, 0.7.3) Play a clip with the event's pitch and volume at the given player object, from there: the event's own
+    /// source can be a flat one (Audio Player Actor 2D), as loud from across the room.
+    /// </summary>
+    public static void PlayAudio(PlayAudioEvent playAudioEvent, AudioClip clip, GameObject playerObject) => new AudioEvent {
+        Clip = clip,
+        PitchMin = playAudioEvent.pitchMin.Value,
+        PitchMax = playAudioEvent.pitchMax.Value,
+        Volume = playAudioEvent.volume.Value
+    }.SpawnAndPlayOneShot(playerObject.transform.position);
 
     /// <summary>
     /// Play a random audio clip from the given FSM action positionally at the given player object's position.

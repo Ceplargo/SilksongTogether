@@ -4,6 +4,15 @@ using Xunit;
 namespace SSMP.Tests;
 
 public class FlungThrowsTests {
+    // (0.7.3) the Bay's large gull flings a glob (FlingObjectsFromGlobalPool), each game its own
+    [Fact]
+    public void A_large_gulls_glob_is_followed() {
+        Assert.True(FlungThrows.Has("Bay Gull Large (2)"));
+        Assert.True(FlungThrows.ThrownBy("Bay Gull Large (2)", "Bay Gull Large (2)"));
+        Assert.True(FlungThrows.IsFlungObject("Bay Gull Large (2)", "Bay Gull Glob(Clone)"));
+        Assert.False(FlungThrows.Has("Bay Gull Small (2)"));
+    }
+
     // the project, 2026-11-10 19:23: the Rock Roller's wish item falls and lands the same way in every game
     [Fact]
     public void A_rock_rollers_corpse_flings_its_wish_pickup() {

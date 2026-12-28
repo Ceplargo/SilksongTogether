@@ -26,7 +26,7 @@ internal class DriftersCloak : DamageAnimationEffect {
         }
 
         // Set up effect if created
-        if (!created) {
+        if (created) {
             effect.transform.localPosition = new Vector3(0, -0.24f, 0);
             effect.transform.localScale = Vector3.one;
 

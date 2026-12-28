@@ -20,4 +20,13 @@ public class TemplateRehookTests {
         Assert.False(TemplateRehook.Needed(null, new object()));
         Assert.False(TemplateRehook.Needed(new object(), null));
     }
+
+    // a copy made while its enemy was switched off: its first waking builds its FSM anew, the children its Init found gone
+    [Fact]
+    public void A_rebuilt_copy_gets_back_only_the_objects_it_lost() {
+        var found = new object();
+        Assert.True(TemplateRehook.Restores(null, found));
+        Assert.False(TemplateRehook.Restores(new object(), found));  // the rebuilt one has its own
+        Assert.False(TemplateRehook.Restores(null, null));
+    }
 }

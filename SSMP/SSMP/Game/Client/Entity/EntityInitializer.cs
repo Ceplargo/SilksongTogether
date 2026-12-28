@@ -42,7 +42,8 @@ internal static class EntityInitializer {
     private static readonly Type[] ToRemoveTypes = [
         typeof(Walker),
         typeof(BigCentipede),
-        typeof(Crawler)
+        typeof(Crawler),
+        typeof(WallClinger)  // (coop, 0.7.3) a Woodtock's climb
     ];
 
     /// <summary>
@@ -80,6 +81,7 @@ internal static class EntityInitializer {
 
         CheckPreProcessFsm(fsm);
         TakeMemoryEffects(fsm);
+        TakeOwnCorpse(fsm);
 
         // Go over each state in the FSM
         foreach (var state in fsm.FsmStates) {
@@ -90,6 +92,12 @@ internal static class EntityInitializer {
             // Core's "Abyss Whip Match Scale Sign" its whip's x scale
             if (index == -1 && TakeoverStates.InitsLikeDeparents(stateName, fsm.FsmName,
                     TakeoverStates.BaseName(fsm.gameObject.name))) index = Array.IndexOf(InitStateNames, "deparents");
+            // (coop, 0.7.3) a pirate its captain calls takes its corpse in Summon Init
+            if (index == -1 && TakeoverStates.ReadiesCalled(stateName,
+                    fsm.FsmVariables.FindFsmBool("Summon Battler")?.Value == true)) {
+                index = Array.IndexOf(InitStateNames, "deparents");
+            }
+
             // Check if it is a "init" state
             if (index == -1 || stateName == "get ref" && !InitsGetRef()) {
                 continue;
@@ -120,6 +128,10 @@ internal static class EntityInitializer {
                 }
 
                 if (ToSkipTypes.Contains(action.GetType())) {
+                    continue;
+                }
+
+                if (action is CreateObject made && EntitySpawnRules.OnlyRunnerMakes(made.gameObject.Value?.name)) {
                     continue;
                 }
 
@@ -158,6 +170,21 @@ internal static class EntityInitializer {
                            death.Fsm.GetOwnerDefaultTarget(death.Target) is { } dying &&
                            dying.TryGetComponent<EnemyDeathEffectsRegular>(out var deathEffects)) {
                     deathEffects.Profile = burst;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) Gives the FSM's enemy the corpse its Normal state gives it (OwnCorpse). Set here, not run: the action
+    /// is not among the supported ones, which would send it.
+    /// </summary>
+    private static void TakeOwnCorpse(PlayMakerFSM fsm) {
+        foreach (var state in fsm.FsmStates) {
+            foreach (var action in state.Actions) {
+                if (action is SetPropertyV2 { Enabled: true, TargetProperty: { } property } &&
+                    OwnCorpse.Takes(state.Name, property.PropertyName)) {
+                    property.SetValue();
                 }
             }
         }
@@ -214,6 +241,13 @@ internal static class EntityInitializer {
 
                 if (component is Behaviour behaviour) {
                     behaviour.enabled = false;
+                }
+
+                // (coop, 0.7.3) an idle Crawler listens for the first hit (Crawler.Awake, ambientIdle) and never stops:
+                // gone, it threw inside every hit on the copy, and the rest of that hit was lost (the bounce of a down
+                // slash, a slash's recoil, the stun, a pin's stop; Tut_02, NOTES 3576)
+                if (component is Crawler crawler && crawler.TryGetComponent<HealthManager>(out var health)) {
+                    health.TookDamage -= crawler.EndAmbientIdle;
                 }
 
                 UnityEngine.Object.Destroy(component);

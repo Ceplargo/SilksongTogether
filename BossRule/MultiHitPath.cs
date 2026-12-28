@@ -8,6 +8,11 @@ namespace BossRule;
 internal static class MultiHitPath {
     private const string Clone = "(Clone)";
 
+    /// <summary>Whether that machine on that box is the game's multi-wounder: by its name, but for the Huge Gull's nose
+    /// slash (0.7.3), whose machine is named plain FSM.</summary>
+    public static bool IsWounder(string fsm, string box) =>
+        fsm is "hornet_multi_wounder" or "Multihitter" || fsm == "FSM" && box == "NoseSlash Collider";
+
     /// <summary>Whether the box at that path is on SSMP's copy of a boss (a root object named "...(Clone)").</summary>
     public static bool IsCopy(string path) {
         var slash = path.IndexOf('/');

@@ -71,6 +71,8 @@ public class ArrivedBreaksTests {
     [InlineData("One Way Wall Crystal", "Control", true, 0.5f)]
     [InlineData("Shellwood Twig Wall", "Control", true, 0f)] // its break plays the same sounds either way
     [InlineData("tool_metal_deposit", "Control", true, 0f)]
+    [InlineData("cog_lever_1", "Control", true, 0.5f)] // (0.7.3) far_hits: a cog lever's last hit has its sound and shake
+    [InlineData("cog_lever_1", "Control", false, 0f)]
     public void Only_a_wall_whose_last_hit_has_sounds_of_its_own_waits_for_the_last_swing(string name, string fsm, bool entered, float expected) =>
         Assert.Equal(expected, ArrivedBreaks.HoldS(name, fsm, entered));
 
@@ -154,6 +156,28 @@ public class ArrivedBreaksTests {
     [Fact]
     public void A_bell_wall_mid_hit_is_left() =>
         Assert.Null(Of("Bell Wall Tall (2)", true, false, ["FINISHED", "BREAK"]));
+
+    // (0.7.3) Bay_Island's three cog levers and the Citadel's: finished by one player alone, the other's stayed down, its
+    // door machine or gate too (probe_arrived_doors, both doers): its hits count only with its own hero beside it
+    [Theory]
+    [InlineData("cog_lever_1")]
+    [InlineData("cog_lever (1)")]
+    public void An_arrived_value_finishes_a_cog_lever(string name) =>
+        Assert.Equal(new ArrivedBreak(null, "Complete"), Of(name, true, false, ["LEVER HIT", "COMPLETE", "FINISHED"]));
+
+    // Complete, Complete Pause, Complete Shake: it is finishing by itself
+    [Fact]
+    public void A_cog_lever_already_finishing_is_left() =>
+        Assert.Null(Of("cog_lever_1", true, false, ["FINISHED"]));
+
+    [Fact]
+    public void An_arrived_value_opens_bay_islands_door() =>
+        Assert.Equal(new ArrivedBreak(null, "Open"), Of("door_control", true, false, ["INTERACT", "MACHINE ACTIVATED"]));
+
+    // Hero Press Button: this game's own player is pressing it
+    [Fact]
+    public void A_door_being_pressed_here_is_left() =>
+        Assert.Null(Of("door_control", true, false, ["FINISHED"]));
 
     // (0.4) a break that arrives mid-hit (Belltown_basement_03's One Way Wall (4) under lag 50) is tried again till
     // the object is back in a state that takes it

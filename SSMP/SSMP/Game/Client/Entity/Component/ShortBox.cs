@@ -91,6 +91,38 @@ internal static class ShortBox {
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool EndsAlone() => true;
 
+    /// <summary>(0.7.3, a Bay Prawn that dives back in as its slash starts, NOTES 3700) How far, in degrees, a held box is
+    /// turned back about its body's place, so that a turn that came in its hold leaves the box at the angle it had: from
+    /// the body's angle then and now. Mirrored: under parents flipped once, a turn of its own goes the other way round.
+    /// </summary>
+    public static float TurnBack(float then, float now, bool mirrored) {
+        var turn = ((then - now) % 360f + 540f) % 360f - 180f;
+        if (turn is > -0.01f and < 0.01f || !KeepsAngle()) return 0f;
+        return mirrored ? -turn : turn;
+    }
+
+    /// <summary>The switch short_box+turn's twin skips: a held box turns with its body.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool KeepsAngle() => true;
+
+    /// <summary>(0.7.3, a pirate Cannon's muzzle flash, NOTES 3674) A hurt box this short or shorter that switches itself
+    /// off (DeactivateAfterDelay) runs its own time from when the object above it shows in the copy.</summary>
+    private const float OwnS = 0.1f;
+
+    /// <summary>Until when (this game's clock, now) such a box that a replay just showed is left to its own timer, or 0:
+    /// not a very short one, or the scene host's went on (its count moved) longer ago than a replay sent again needs.
+    /// </summary>
+    public static float OwnUntil(float now, float timer, float sinceOn) =>
+        timer is > 0f and <= OwnS && sinceOn <= SwitchOnWait.Window ? now + timer : 0f;
+
+    /// <summary>Whether the scene host's off (active false) is left out, the box's own timer still running.</summary>
+    public static bool LeavesOff(bool active, float now, float ownUntil) =>
+        !active && now < ownUntil && TimesItself();
+
+    /// <summary>The switch short_box+timer's twin skips: every off is applied as it comes.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool TimesItself() => true;
+
     /// <summary>(0.7.1, the Coral Judge's swings, NOTES 2886) Whether a child update's off of a copy's box waits: the box
     /// is shown and no physics step has run with it. Her children's states came in the same frame as the box's on, and
     /// put it out unseen while its own off was held.</summary>

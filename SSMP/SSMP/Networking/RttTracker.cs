@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 
@@ -7,7 +8,10 @@ namespace SSMP.Networking;
 /// Tracks round-trip times (RTT) for sent packets using exponential moving average.
 /// Provides adaptive RTT measurements for reliability and congestion management.
 /// </summary>
-internal sealed class RttTracker {
+/// <param name="clock">(coop) The time in ms, for the tests; else the PC's.</param>
+internal sealed class RttTracker(Func<long>? clock = null) {
+    private readonly Func<long> _nowMs = clock ?? (() => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency);
+
     /// <summary>
     /// Initial connection timeout in milliseconds before first ACK is received.
     /// </summary>
@@ -34,9 +38,9 @@ internal sealed class RttTracker {
     private const int LossDetectionMultiplier = 2;
 
     /// <summary>
-    /// Dictionary tracking packets by sequence number with their send timestamp (from Stopwatch.GetTimestamp()).
+    /// Dictionary tracking packets by sequence number with the time each was sent (ms), and whether it was judged lost.
     /// </summary>
-    private readonly ConcurrentDictionary<ushort, long> _trackedPackets = new();
+    private readonly ConcurrentDictionary<ushort, (long Sent, bool Lost)> _trackedPackets = new();
 
     /// <summary>
     /// Indicates whether the first acknowledgment has been received.
@@ -48,6 +52,17 @@ internal sealed class RttTracker {
     /// Uses exponential moving average for stable measurements.
     /// </summary>
     public float AverageRtt { get; private set; }
+
+    /// <summary>
+    /// (coop, 0.7.3) The same average without the answers to updates already judged lost: what the send rate goes by.
+    /// </summary>
+    public float SteadyRtt { get; private set; }
+
+    /// <summary>(coop, 0.7.3) An update was judged lost: its late answer still measures the ping (AverageRtt, and with it the
+    /// limit), but tells nothing of how fast to send.</summary>
+    public void OnLost(ushort sequence) {
+        if (_trackedPackets.TryGetValue(sequence, out var one)) _trackedPackets.TryUpdate(sequence, (one.Sent, true), one);
+    }
 
     /// <summary>
     /// Gets the adaptive timeout threshold for packet loss detection.
@@ -76,16 +91,18 @@ internal sealed class RttTracker {
     /// </summary>
     /// <param name="sequence">The packet sequence number to track.</param>
     public void OnSendPacket(ushort sequence) {
-        _trackedPackets[sequence] = Stopwatch.GetTimestamp();
+        _trackedPackets[sequence] = (_nowMs(), false);
 
-        // Remove an arbitrary tracked sequence if the dictionary is getting too large.
-        // This runs once per send and removes at most one entry, preventing unbounded growth
-        // while keeping the amount of cleanup work per send bounded.
+        // (coop, 0.7.3) Remove the oldest if too many are tracked: the ones lost for good stay until then. It was an
+        // arbitrary one, which could be one still to be answered.
         if (_trackedPackets.Count > MaxTrackedPackets) {
-            foreach (var key in _trackedPackets.Keys) {
-                _trackedPackets.TryRemove(key, out _);
-                break;
+            var oldest = sequence;
+            var at = long.MaxValue;
+            foreach (var (key, (sent, _)) in _trackedPackets) {
+                if (sent < at) (oldest, at) = (key, sent);
             }
+
+            _trackedPackets.TryRemove(oldest, out _);
         }
     }
 
@@ -94,34 +111,23 @@ internal sealed class RttTracker {
     /// </summary>
     /// <param name="sequence">The acknowledged packet sequence number.</param>
     public void OnAckReceived(ushort sequence) {
-        if (!_trackedPackets.TryRemove(sequence, out long timestamp))
+        if (!_trackedPackets.TryRemove(sequence, out var one))
             return;
 
         _firstAckReceived = true;
         
-        long elapsedTicks = Stopwatch.GetTimestamp() - timestamp;
-        long elapsedMs = elapsedTicks * 1000 / Stopwatch.Frequency;
-        
-        UpdateAverageRtt(elapsedMs);
-    }
-
-    /// <summary>
-    /// Removes a packet from tracking (e.g., when marked as lost).
-    /// </summary>
-    /// <param name="sequence">The packet sequence number to stop tracking.</param>
-    public void StopTracking(ushort sequence) {
-        _trackedPackets.TryRemove(sequence, out _);
+        var rtt = _nowMs() - one.Sent;
+        AverageRtt = Averaged(AverageRtt, rtt);
+        if (!one.Lost) SteadyRtt = Averaged(SteadyRtt, rtt);
     }
 
     /// <summary>
     /// Updates the smoothed RTT using exponential moving average.
     /// Formula: SRTT = (1 - α) × SRTT + α × RTT, where α = 0.1
     /// </summary>
-    private void UpdateAverageRtt(long measuredRtt) {
-        AverageRtt = AverageRtt == 0
-            ? measuredRtt
-            : AverageRtt + (measuredRtt - AverageRtt) * RttSmoothingFactor;
-    }
+    private static float Averaged(float average, long measuredRtt) => average == 0
+        ? measuredRtt
+        : average + (measuredRtt - average) * RttSmoothingFactor;
     
     /// <summary>
     /// Resets the RTT tracker to its initial state.
@@ -131,5 +137,6 @@ internal sealed class RttTracker {
         _trackedPackets.Clear();
         _firstAckReceived = false;
         AverageRtt = 0;
+        SteadyRtt = 0;
     }
 }

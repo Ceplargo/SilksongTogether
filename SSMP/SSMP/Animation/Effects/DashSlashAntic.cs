@@ -28,7 +28,11 @@ internal class DashSlashAntic : DamageAnimationEffect {
         PlayAudioEvent playAudioAction;
         switch (crestType) {
             case CrestType.Hunter:
+            case CrestType.HunterV2:
+            case CrestType.HunterV3:
             case CrestType.Witch:
+            case CrestType.Cursed:
+            case CrestType.Cloakless:  // (coop, 0.7.3) these two take the same wind-up state
                 playAudioAction = sprintFsm.GetFirstAction<PlayAudioEvent>("Attack Antic");
                 AudioUtil.PlayAudio(playAudioAction, playerObject);
                 break;

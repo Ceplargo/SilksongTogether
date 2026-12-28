@@ -13,11 +13,27 @@ public class ReviveTests {
         Assert.False(rooms.IsDown(2));
         rooms.GaveUp(1, Both);
         Assert.False(rooms.IsDown(1));
-        rooms.Start("Ant_19", "defeatedBoneFlyerGiant", [1, 2]);
+        rooms.Start("Ant_19", "defeatedBoneFlyerGiant", [1, 2], out _);
         rooms.Downed("Ant_19", 2);
         Assert.True(rooms.IsDown(2));
         Assert.False(rooms.IsDown(1));
     }
+
+    [Theory]
+    [InlineData(83f, 90f, false, true, true)]  // the Blue Angel's arena to her room's door
+    [InlineData(-45f, 0f, false, false, true)]
+    [InlineData(32f, 3f, false, true, false)]  // Bay_Fort_01: the sea's current takes a helper off the body; the boat
+    [InlineData(12f, 3f, false, false, false)]  // a pond's bank: the friend stands there
+    [InlineData(32.5f, -6.6f, true, false, false)]  // Aqueduct_08: maggots in the water eat the silk a revive costs
+    public void Far_from_safe_ground_a_downed_player_floats(float dx, float dy, bool takesSilk, bool salt, bool floats) =>
+        Assert.Equal(floats, ReviveRule.Floats(dx, dy, takesSilk, salt));
+
+    [Theory]
+    [InlineData(2.56f, 8.04f, true)]  // the Blue Angel's pool, her platform over it broken
+    [InlineData(10.43f, 8.04f, false)]  // the platform still there
+    [InlineData(6.5f, 8.04f, false)]  // a shallow bank: a swimmer beside it reaches the body
+    public void Safe_ground_deep_under_water_is_no_place_to_lie(float groundY, float surfaceY, bool sinks) =>
+        Assert.Equal(sinks, ReviveRule.Sinks(groundY, surfaceY));
 
     private const string Here = "Aqueduct_08", There = "Tut_01", Boss = "Ant_19";
 
@@ -162,7 +178,7 @@ public class ReviveTests {
     public void In_a_boss_fight_a_friend_gets_a_watcher_up_again_and_again() {
         var rooms = new FightRooms();
         var both = At((1, Boss), (2, Boss));
-        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 });
+        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }, out _);
         for (var i = 0; i < 2; i++) {
             Is(rooms.Downed(Boss, 1, true, both), OutcomeKind.Watch, 1);
             Assert.Equal(new ushort[] { 1 }, rooms.DownIn(Boss));
@@ -176,7 +192,7 @@ public class ReviveTests {
     [Fact]
     public void A_boss_fight_has_no_giving_up() {
         var rooms = new FightRooms();
-        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 });
+        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }, out _);
         rooms.Downed(Boss, 1, true, At((1, Boss), (2, Boss)));
         Assert.Null(rooms.GaveUp(1, At((1, Boss), (2, Boss))));
         Is(rooms.BossDefeated(Boss), OutcomeKind.Won, 1);
@@ -188,9 +204,9 @@ public class ReviveTests {
 
     private static (FightRooms Server, OwnFight Own) Fight(ushort self, params ushort[] fighters) {
         var rooms = new FightRooms();
-        rooms.Start(Boss, "defeatedBoneFlyerGiant", fighters);
+        rooms.Start(Boss, "defeatedBoneFlyerGiant", fighters, out _);
         var own = new OwnFight();
-        own.Start(Boss, self, fighters);
+        own.Start(Boss, self, fighters, 1);
         return (rooms, own);
     }
 
@@ -213,8 +229,75 @@ public class ReviveTests {
         Is(rooms.Downed(Boss, 1, true, Three), OutcomeKind.Down, 1);
         Assert.False(own.In(Boss));
         Assert.Empty(rooms.Left(2));
-        Assert.Empty(rooms.Left(3));  // the last fighter walks out alive: no word, and the wait goes on
+        var (scene, off) = Assert.Single(rooms.Left(3));  // the last fighter walks out alive: the room hears it, and the wait goes on
+        Assert.Equal(Boss, scene);
+        Is(off, OutcomeKind.Off);
         Is(rooms.GaveUp(1, At((1, Boss), (2, There), (3, There))), OutcomeKind.Died, 1);
+    }
+
+    [Fact]
+    public void One_who_comes_in_hears_whether_the_rooms_fight_is_on() {
+        var rooms = new FightRooms();
+        Assert.Null(rooms.News(Boss));  // no fight there yet: no word
+        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }, out var started);
+        Is(rooms.News(Boss), OutcomeKind.On);
+        Assert.Equal(started, rooms.News(Boss)!.Word);
+        rooms.Left(1);
+        Is(rooms.News(Boss), OutcomeKind.On);
+        var (_, off) = Assert.Single(rooms.Left(2));
+        Is(rooms.News(Boss), OutcomeKind.Off);
+        Assert.Equal(off.Word, rooms.News(Boss)!.Word);
+        Assert.True(off.Word > started);
+        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }, out var again);
+        Assert.True(again > off.Word);
+        Assert.True(rooms.BossDefeated(Boss)!.Word > again);
+        Is(rooms.News(Boss), OutcomeKind.Off);
+    }
+
+    [Fact]
+    public void A_late_player_knows_a_fight_is_on_and_is_no_fighter_of_it() {
+        var own = new OwnFight();
+        own.Told(Boss, true, 1);
+        Assert.True(own.On(Boss));
+        Assert.False(own.On(There));
+        Assert.False(own.In(Boss));
+        own.Told(Boss, false, 2);
+        Assert.False(own.On(Boss));
+    }
+
+    [Fact]
+    public void The_last_fighter_gone_ends_the_fight_in_a_downed_players_own_game() {
+        var (_, own) = Fight(1, 1, 2);
+        own.EnterRoom(Boss);
+        Assert.True(own.In(Boss));
+        own.Told(Boss, false, 2);
+        Assert.False(own.In(Boss));
+        Assert.Null(own.Scene);
+    }
+
+    [Fact]
+    public void A_word_sent_again_late_undoes_no_newer_one() {
+        var own = new OwnFight();
+        own.Start(Boss, 1, [1, 2], 3);
+        own.Told(Boss, false, 2);  // the end of the fight before this one, lost and sent again
+        Assert.True(own.On(Boss) && own.In(Boss));
+        own.Told(Boss, false, 4);
+        own.Told(Boss, true, 3);
+        Assert.False(own.On(Boss));
+        own.Told(There, true, 1);  // each room counts its own
+        Assert.True(own.On(There));
+    }
+
+    [Fact]
+    public void A_win_or_a_lost_connection_leaves_no_fight_on() {
+        var (_, own) = Fight(1, 1, 2);
+        own.End();
+        Assert.False(own.On(Boss));
+        own.Told(There, true, 5);
+        own.Forget();
+        Assert.False(own.On(There));
+        own.Told(There, true, 1);  // the next server counts from the start
+        Assert.True(own.On(There));
     }
 
     [Fact]
@@ -241,9 +324,9 @@ public class ReviveTests {
         Assert.True(own.In(Boss));
         Assert.False(own.In(There));
         own.EnterRoom(There);
-        own.Start(Boss, 1, [1, 2]);
+        own.Start(Boss, 1, [1, 2], 2);
         Assert.True(own.In(Boss));
-        own.Start(Boss, 3, [1, 2]);
+        own.Start(Boss, 3, [1, 2], 3);
         Assert.False(own.In(Boss));  // came in after its start
     }
 
@@ -252,7 +335,7 @@ public class ReviveTests {
         var rooms = new FightRooms();
         var both = At((1, Boss), (2, Boss));
         rooms.Downed(Boss, 1, true, both);
-        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 });
+        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }, out _);
         Is(rooms.Downed(Boss, 2, true, both), OutcomeKind.Wiped, 1, 2);
     }
 
@@ -262,7 +345,7 @@ public class ReviveTests {
     public void A_fights_end_takes_one_who_lay_in_its_room_without_fighting(bool won) {
         var rooms = new FightRooms();
         var three = At((1, Boss), (2, Boss), (3, Boss));
-        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 });
+        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }, out _);
         Is(rooms.Downed(Boss, 3, true, three), OutcomeKind.Down, 3);
         rooms.Downed(Boss, 1, true, three);
         if (won) Is(rooms.BossDefeated(Boss), OutcomeKind.Won, 1, 3);
@@ -274,10 +357,10 @@ public class ReviveTests {
     public void A_stopped_server_forgets_its_players() {
         var rooms = new FightRooms();
         rooms.Downed(Here, 1, true, Both);
-        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 });
+        rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }, out _);
         rooms.Clear();
         Assert.Empty(rooms.DownIn(Here));
-        Assert.True(rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }));
+        Assert.True(rooms.Start(Boss, "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }, out _));
     }
 
     [Fact]
@@ -295,6 +378,7 @@ public class ReviveTests {
     [InlineData(1.5f, 0.5f, true)]
     [InlineData(-1.5f, -0.5f, true)]
     [InlineData(2.5f, 0f, false)]
+    [InlineData(0.8f, -2.1f, true)]  // from a floating platform down to one who floats beside it
     [InlineData(0f, 3f, false)]
     public void Beside_means_within_reach_on_their_level(float dx, float dy, bool beside) =>
         Assert.Equal(beside, ReviveRule.Beside(dx, dy));

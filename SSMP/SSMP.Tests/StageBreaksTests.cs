@@ -17,6 +17,19 @@ public class StageBreaksTests {
     [Fact]
     public void A_copys_damage_hits_a_hit_response() => Assert.True(StageBreaks.Keeps(true, false, true));
 
+    // Bay_Ship_03's dead Cannon: its loose cannon blows up on the sea, whose water the blast cuts (a splash and a sound) in
+    // the scene host's game (2026-12-26_091626 and _092813 enemy rows, both orders)
+    [Fact]
+    public void A_copys_damage_cuts_the_water() => Assert.True(StageBreaks.Keeps(true, false, cuts: true));
+
+    // a shock runs on through the water as more shocks, which hurt: the scene host's game alone does that
+    [Fact]
+    public void A_copys_shock_does_not_reach_the_water() {
+        Assert.True(StageBreaks.Cuts(true, false));
+        Assert.False(StageBreaks.Cuts(true, true));
+        Assert.False(StageBreaks.Cuts(false, false));
+    }
+
     [Fact]
     public void The_scene_hosts_own_damage_hits_everything() {
         Assert.True(StageBreaks.Keeps(false, false));

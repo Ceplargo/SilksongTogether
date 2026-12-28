@@ -112,10 +112,10 @@ internal class AuthKeyList {
     /// <typeparam name="T">The type of the auth key list.</typeparam>
     /// <returns>The loaded or fresh instance of the class.</returns>
     protected static T LoadFromFile<T>(Func<T> instantiator, string fileName) where T : AuthKeyList {
-        if (File.Exists(fileName)) {
-            var loaded = FileUtil.LoadObjectFromJsonFile<T>(
-                Path.Combine(FileUtil.GetCurrentPath(), fileName)
-            );
+        // (coop, 0.7.3) looked for where it is written; it was looked for in the game's folder, so each start wrote it empty
+        var path = Path.Combine(FileUtil.GetCurrentPath(), fileName);
+        if (File.Exists(path)) {
+            var loaded = FileUtil.LoadObjectFromJsonFile<T>(path);
 
             if (loaded != null) {
                 loaded.FileName = fileName;

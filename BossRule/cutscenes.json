@@ -1332,5 +1332,297 @@
       "ending": "Cinematic_Ending_E",
       "unhurt": true
     }
+  },
+  {
+    "name": "bay_opening",
+    "kind": "story",
+    "scenes": [
+      "Bay_02"
+    ],
+    "object": "Chapel States/Present/Crest Get Shrine",
+    "fsm": "Control",
+    "start": [
+      "Jump Up"
+    ],
+    "values": [
+      "bayIntroSequenceCompleted"
+    ],
+    "cancel": "Cancel",
+    "gather": "Crest Rune Needolin Range",
+    "how": "bind",
+    "needs": {
+      "BelltownCouriersOpenedBay": true
+    },
+    "note": "(0.7.3) The way into Sea of Sorrow: a bind at the chapel's shrine (Crest Get Shrine, Interrupted By Event). After its three binds it sends CREST EVENT to the chapel's own Sequence Control: the harpoons, the fall (Harpoons Pull ends once the hero is below y 80, so a player elsewhere in the room is brought to the shrine first), a blackout, then Bay_Pirate_Intro (Cutscene Group) and Bay_House (door_wakeOnGround, whose Save? sets bayIntroSequenceCompleted). Those two rooms run as each game's player comes in, so only the shrine is followed.",
+    "probe": {
+      "presses": {
+        "Can Bind": "BIND",
+        "Rebind Ready": "BIND"
+      },
+      "gate": "top1",
+      "length_s": 150,
+      "walk_to": true,
+      "own_talk": [
+        "Bay_Pirate_Intro"
+      ]
+    },
+    "follow": true
+  },
+  {
+    "name": "bay_engine",
+    "kind": "story",
+    "scenes": [
+      "Bay_Ship_08"
+    ],
+    "object": "Base/Bay_break_engine",
+    "fsm": "Control",
+    "start": [
+      "Destroy"
+    ],
+    "release": "Wake",
+    "values": [
+      "destroyedBayGalleonEngine"
+    ],
+    "how": "event",
+    "gather": "Death Respawn Marker Escape",
+    "note": "(0.7.3) The galleon's engine broken: the blast throws the hero back, a blackout, and every player in the room wakes beside it (x 20), the way out open (ENGINE DESTROYED). It moves the hero sideways alone, so a player elsewhere in the room is brought to its wake marker first.",
+    "probe": {
+      "event": "DESTROY",
+      "direct": true,
+      "gate": "right1",
+      "walk_to": "Death Respawn Marker Escape",
+      "far": [170, 84],
+      "drop": "disconnect",
+      "length_s": 40,
+      "unhurt": true
+    },
+    "follow": true
+  },
+  {
+    "name": "bay_escape",
+    "kind": "story",
+    "scenes": [
+      "Bay_Ship_03"
+    ],
+    "object": "Scene Control/Escape/Bay Galleon Break Window",
+    "fsm": "Control",
+    "start": [
+      "Break"
+    ],
+    "values": [],
+    "how": "event",
+    "needs": {
+      "destroyedBayGalleonEngine": true
+    },
+    "note": "(0.7.3) The galleon's window broken: out into Bay_Ship_Escape (door_escape, Custom Entry: the leap, the galleon leaves), which goes on to Bay_Treasure_Island in each game by itself. The galleon's explosions there are each game's own random ones.",
+    "probe": {
+      "event": "BREAK",
+      "direct": true,
+      "drop": "disconnect",
+      "gate": "right1",
+      "length_s": 45
+    },
+    "follow": true
+  },
+  {
+    "name": "crest_seafarer",
+    "kind": "ability",
+    "scenes": [
+      "Bay_Fort_08"
+    ],
+    "object": "Crest Get Shrine",
+    "fsm": "Control",
+    "release": "End 2",
+    "cancel": "Cancel",
+    "skip": [
+      "To Memory"
+    ],
+    "start": [
+      "Jump Up"
+    ],
+    "values": [
+      "completedMemory_seafarer"
+    ],
+    "how": "bind",
+    "note": "(0.7.3) The Seafarer's crest: the same Control as crest_reaper's; its last bind drops the hero through the shrine's floor (SF Bind Drop) before the crest. It loads no memory scene (Seafarer sets Load Memory Scene false) and comes back through door_memoryEnd.",
+    "probe": {
+      "presses": {
+        "Can Bind": "BIND",
+        "Rebind Ready": "BIND"
+      },
+      "gate": "left1",
+      "length_s": 120
+    },
+    "follow": true
+  },
+  {
+    "name": "bay_boat",
+    "kind": "travel",
+    "scenes": [
+      "Bay_Fort_01",
+      "Bay_Island",
+      "Bay_Island_Clam",
+      "Bay_Island_Pillars",
+      "Bay_Island_Tavern",
+      "Bay_Island_Twins",
+      "Bay_Mansion",
+      "Bay_Raft"
+    ],
+    "object": "Ocean Parent/Ocean Set Parent/bay_travel_boat/scaleable folder/art/states/travel/Bay Boatbug Boat",
+    "fsm": "Control",
+    "start": [
+      "Fade Down",
+      "Return Call",
+      "Fade Down First Blue Travel"
+    ],
+    "trip": true,
+    "one_choice": true,
+    "values": [],
+    "needs": {},
+    "how": "trip",
+    "check": "trips",
+    "note": "(0.7.3) The boatman's boat at the islands. Its rider's yes takes every player in the room to the place picked (TripRule); one elsewhere stays. Its live check: trips.",
+    "follow": true
+  },
+  {
+    "name": "bay_boat_town",
+    "kind": "travel",
+    "scenes": [
+      "Bay_01"
+    ],
+    "object": "Bay Boatbug Shop",
+    "fsm": "Control",
+    "start": [
+      "Fade Down",
+      "Return Call",
+      "Fade Down First Blue Travel"
+    ],
+    "trip": true,
+    "one_choice": true,
+    "values": [],
+    "needs": {},
+    "how": "trip",
+    "check": "trips",
+    "note": "(0.7.3) As bay_boat, from his place in the town.",
+    "follow": true
+  },
+  {
+    "name": "bay_submersible",
+    "kind": "travel",
+    "scenes": [
+      "Bay_Submersible"
+    ],
+    "object": "Submersible Interior Control/Machine",
+    "fsm": "Sub Map",
+    "start": [
+      "Fade Start"
+    ],
+    "trip": true,
+    "one_choice": true,
+    "values": [],
+    "needs": {},
+    "how": "trip",
+    "check": "trips",
+    "note": "(0.7.3) As bay_boat, by the submersible: its map is the driver's alone, and the film and the arrival are each game's own.",
+    "follow": true
+  },
+  {
+    "name": "captain_town",
+    "kind": "story",
+    "scenes": [
+      "Bay_01"
+    ],
+    "object": "Battle Scene/Wave 4/Bay Pirate Boss/Bay Defeat NPC",
+    "fsm": "Control",
+    "on_copy": true,
+    "release": "End",
+    "start": [
+      "Bay Outro 1"
+    ],
+    "values": [
+      "defeatedBayTownAssault"
+    ],
+    "how": "interact",
+    "note": "(0.7.3) The Pirate Captain beaten at the town: the talk with him kneeling, then he rises, roars the hero back and leaps away. Its End ends the assault (PIRATES DEPART, DoEndBattle on the arena above him), saves, and switches him off.",
+    "probe": {
+      "path": "Battle Scene/Wave 4/Bay Pirate Boss/Bay Defeat NPC",
+      "length_s": 60
+    }
+  },
+  {
+    "name": "captain_intro",
+    "kind": "intro",
+    "scenes": [
+      "Bay_Treasure_Island"
+    ],
+    "object": "Boss Scene Control/Boss Scene/Bay Pirate Boss/Final Intro NPC",
+    "fsm": "Control",
+    "on_copy": true,
+    "release": "Battle Start",
+    "start": [
+      "Boss Turn",
+      "Encountered"
+    ],
+    "values": [
+      "bayPirateBossFinalEncountered"
+    ],
+    "how": "walk",
+    "note": "(0.7.3) His last fight's talk. Both games' own begin as the held start goes (bosses.json), each at its own player's pace: the first to end its talk starts the fight, and the other's follows to it. Battle Start sends BATTLE START to him, off in a game that does not run him; his Final Roar gives the hero back in the game that does.",
+    "probe": {
+      "path": "Boss Scene Control/Boss Scene/Bay Pirate Boss/Final Intro NPC",
+      "length_s": 60
+    }
+  },
+  {
+    "name": "captain_beaten",
+    "kind": "story",
+    "scenes": [
+      "Bay_Treasure_Island"
+    ],
+    "object": "Boss Scene Control/Boss Scene/Bay Pirate Boss/Final Defeat NPC",
+    "fsm": "Control",
+    "on_copy": true,
+    "release": "Activate Crest Shrine",
+    "start": [
+      "Outro Dlg"
+    ],
+    "values": [],
+    "how": "interact",
+    "note": "(0.7.3) The talk with him dying; it ends by switching on the shrine in him.",
+    "probe": {
+      "path": "Boss Scene Control/Boss Scene/Bay Pirate Boss/Final Defeat NPC",
+      "length_s": 60
+    }
+  },
+  {
+    "name": "captain_shrine",
+    "kind": "ability",
+    "scenes": [
+      "Bay_Treasure_Island"
+    ],
+    "object": "Boss Scene Control/Boss Scene/Bay Pirate Boss/Crest Get Shrine",
+    "fsm": "Control",
+    "on_copy": true,
+    "release": "End 2",
+    "cancel": "Cancel",
+    "skip": [
+      "To Memory",
+      "Reload Scene"
+    ],
+    "start": [
+      "Jump Up"
+    ],
+    "values": [
+      "upgradedSeafarerCrest"
+    ],
+    "how": "bind",
+    "note": "(0.7.3) The Seafarer's crest made stronger: the same Control as crest_reaper's. It shows the crest's message (UI Msg Crest Evolve, not one of the game's UIMsgProxy) and loads the room again by door_memoryEnd, where Return Scene/Crest Get Shrine Return gives the hero back in each game by itself. Reload Scene is not followed: each player closes the message on their own.",
+    "probe": {
+      "presses": {
+        "Can Bind": "BIND",
+        "Rebind Ready": "BIND"
+      },
+      "length_s": 120
+    }
   }
 ]

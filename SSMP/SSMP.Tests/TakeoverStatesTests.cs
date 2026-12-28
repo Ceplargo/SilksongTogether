@@ -60,6 +60,20 @@ public class TakeoverStatesTests {
     public void A_fly_spikes_control_deparent_runs_with_the_init_states() =>
         Assert.True(TakeoverStates.InitsLikeDeparents("deparent", "Control", "Song Automaton Fly Spike"));
 
+    // (0.7.3) Bay_Treasure_Island's Cannons, called again and again by their captain: Summon Init gives them the corpse
+    // each death leaves, a frame after the room is there; the friend, 1.6 s later in, never got it (NOTES 3686)
+    [Fact]
+    public void A_called_pirates_summon_init_runs_with_the_init_states() =>
+        Assert.True(TakeoverStates.ReadiesCalled("summon init", true));
+
+    // every other pirate has the state too and never goes there; a called one's other states run as they are sent
+    [Theory]
+    [InlineData("summon init", false)]
+    [InlineData("summon ready", true)]
+    [InlineData("spawn corpse", true)]
+    public void No_other_pirate_and_no_other_state_of_a_called_one_does(string state, bool called) =>
+        Assert.False(TakeoverStates.ReadiesCalled(state, called));
+
     // the other Deparents stay as they were: the Handmaiden's Silk Suck, the Fly Spike BG, Cradle_03's hands; and the Fly
     // Spike's other states run as the host's game sends them
     [Theory]
@@ -224,6 +238,18 @@ public class TakeoverStatesTests {
         Assert.Null(TakeoverStates.AfterCatch("Pause", name => name != "Stomp Land"));
     }
 
+    // (0.7.3) a Clam Goomba taken over as the player it held left: Chomp puts "Hero" in its mouth each frame and Throw Hero
+    // hurts it, in the game that takes over a player it never caught
+    [Theory]
+    [InlineData("Grab Start")]
+    [InlineData("Grabbed")]
+    [InlineData("Chomp")]
+    [InlineData("Throw Hero")]
+    public void A_goomba_taken_over_mid_hold_spits(string state) {
+        Assert.Equal("Spit Anim", TakeoverStates.AfterCatch(state, name => name is "Throw Hero If Grabbed" or "Spit Anim"));
+        Assert.Null(TakeoverStates.AfterCatch(state, name => name == "Spit Anim"));  // another enemy's Throw Hero
+    }
+
     // Rune Flashing's AddHP 9999 comes off (the near run read 64, then 10063); a health without it stays
     [Theory]
     [InlineData(10063, 64)]
@@ -328,6 +354,20 @@ public class TakeoverStatesTests {
     public void An_original_under_an_off_parent_is_on_as_its_own_scene_has_it(bool copy, bool parentOff,
         bool hasParent, bool inWave, bool expected) =>
         Assert.Equal(expected, TakeoverStates.OwnUnderOffParent(copy, parentOff, hasParent, inWave));
+
+    // (0.7.3) The Pirate Captain stood on in the second player's game after the crest: the room loaded again while the
+    // other player was still in it, so its stored state was of the fight before. The game that takes the room over says
+    // he is off, as his scene is there. One already off, one that is on, one that keeps its parent and a wave's member
+    // are left out
+    [Theory]
+    [InlineData(true, false, false, false, true)]
+    [InlineData(false, false, false, false, false)]
+    [InlineData(true, true, false, false, false)]
+    [InlineData(true, false, true, false, false)]
+    [InlineData(true, false, false, true, false)]
+    public void A_game_that_takes_over_tells_an_enemy_its_own_scene_keeps_off(bool copy, bool on, bool hasParent,
+        bool inWave, bool expected) =>
+        Assert.Equal(expected, TakeoverStates.TellsOff(copy, on, hasParent, inWave));
 
     // Signis tells the arena of his death by his Boss Scene; his fight never ended after a takeover (Dock_09, 2026-12-19)
     [Fact]

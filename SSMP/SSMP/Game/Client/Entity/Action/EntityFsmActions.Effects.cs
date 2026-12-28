@@ -226,6 +226,33 @@ internal static partial class EntityFsmActions {
 
     #endregion
 
+    #region StartRoarEmitterV2
+
+    /// <summary>(coop, 0.7.3) The same roar as the first action, for its copy: the Huge Gull's summons showed no rings.</summary>
+    private static StartRoarEmitter AsFirst(StartRoarEmitterV2 action) {
+        // shortcut: noRecoil is left out (no entity's roar sets it); set the hero's Push Strength as the game does if one will
+        var first = new StartRoarEmitter {
+            spawnPoint = action.spawnPoint, delay = action.delay, stunHero = action.stunHero, roarBurst = action.roarBurst,
+            isSmall = action.isSmall, noVisualEffect = action.noVisualEffect, forceThroughBind = action.forceThroughBind,
+            stopOnExit = action.stopOnExit
+        };
+        first.Init(action.State);
+        return first;
+    }
+
+    /// <summary>Builds network data from the FSM action.</summary>
+    private static bool GetNetworkDataFromAction(EntityNetworkData data, StartRoarEmitterV2 action) =>
+        CopiesSecondRoar() && GetNetworkDataFromAction(data, AsFirst(action));
+
+    /// <summary>Applies network data to the FSM action.</summary>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, StartRoarEmitterV2 action) =>
+        ApplyNetworkDataFromAction(data, AsFirst(action));
+
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private static bool CopiesSecondRoar() => true;
+
+    #endregion
+
     #region StopRoarEmitter
 
     /// <summary>Builds network data from the FSM action.</summary>
@@ -294,7 +321,8 @@ internal static partial class EntityFsmActions {
         IEnumerator DelayShake() {
             yield return new WaitForSeconds(action.Delay.Value);
 
-            Shake();
+            // (coop, 0.7.3) as the game's own, it ends with its enemy: not in the room this player has gone to since
+            if (action.Owner != null) Shake();
         }
 
         void Shake() => camera.DoShake(profile, action.Owner, action.DoFreeze.Value);
@@ -507,6 +535,13 @@ internal static partial class EntityFsmActions {
     /// </summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeath action) {
         var target = action.target.GetSafe(action);
+        WriteDeathCorpse(data, target);
+        WriteDeathPlace(data, target);
+        return true;
+    }
+
+    /// <summary>The corpse a simulated death made in the scene host's game, if any (read by ReadDeathCorpse).</summary>
+    private static void WriteDeathCorpse(EntityNetworkData data, GameObject? target) {
         byte number = 0;
         var corpse = target == null ? null : HealthManagerComponent.TakeHostCorpse(target, out number);
         data.Packet.Write(corpse != null);
@@ -519,10 +554,13 @@ internal static partial class EntityFsmActions {
             data.Packet.Write(body != null ? body.linearVelocity.y : 0f);
             data.Packet.Write(number); // (0.7.2) the thrown component's number for it, 0 when it is not followed
         }
-
-        WriteDeathPlace(data, target);
-        return true;
     }
+
+    private static CorpseSnapshot? ReadDeathCorpse(EntityNetworkData data) =>
+        data.Packet.ReadBool()
+            ? new CorpseSnapshot(new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()), data.Packet.ReadFloat(),
+                new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()), data.Packet.ReadByte())
+            : null;
 
     /// <summary>
     /// Applies network data to the FSM action: the copy shows the death's effects (its sound, the camera shake when it
@@ -534,10 +572,7 @@ internal static partial class EntityFsmActions {
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeath action) {
         // a start-up state's action comes with no data (EmitDeathEffects skips it); no corpse in the scene host's game,
         // none here
-        CorpseSnapshot? corpse = data != null && data.Packet.ReadBool()
-            ? new CorpseSnapshot(new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()), data.Packet.ReadFloat(),
-                new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()), data.Packet.ReadByte())
-            : null;
+        var corpse = data != null ? ReadDeathCorpse(data) : null;
         var place = data != null ? ReadDeathPlace(data) : null;
         EmitDeathEffects(data, TargetOf(action.Fsm, action.target), corpse, place);
     }
@@ -575,13 +610,18 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeathV2 action) {
-        WriteDeathPlace(data, action.Target.GetSafe(action));
+        var target = action.Target.GetSafe(action);
+        // (coop, 0.7.3) its corpse too: a pirate its captain calls again and again leaves one of a pool at each death
+        WriteDeathCorpse(data, target);
+        WriteDeathPlace(data, target);
         return true;
     }
 
     /// <summary>Applies network data to the FSM action: as <see cref="EnemyDeathEffectsRegular.SimulateDeath"/>.</summary>
-    private static void ApplyNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeathV2 action) =>
-        EmitDeathEffects(data, TargetOf(action.Fsm, action.Target), null, data != null ? ReadDeathPlace(data) : null);
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, EnemyDeathEffectsRegular.SimulateDeathV2 action) {
+        var corpse = data != null ? ReadDeathCorpse(data) : null;
+        EmitDeathEffects(data, TargetOf(action.Fsm, action.Target), corpse, data != null ? ReadDeathPlace(data) : null);
+    }
 
     private static readonly System.Reflection.MethodInfo? EmitEffectsMethod = typeof(EnemyDeathEffects).GetMethod(
         "EmitEffects", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
@@ -960,16 +1000,34 @@ internal static partial class EntityFsmActions {
 
     /// <summary>
     /// Builds network data from the FSM action: a stage event (CopiedSounds.PassesRegisterEvent), a roof slam (RoofSlams)
-    /// or Silk Boss's ATTACK CLEAR (SilkRubble), or a Cogwork Dancer's slam (HitPieces).
+    /// or Silk Boss's ATTACK CLEAR (SilkRubble), or a Cogwork Dancer's slam (HitPieces), or a boss's word (BossWords).
     /// </summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, SendEventToRegister action) =>
         CopiedSounds.PassesRegisterEvent(action.eventName.Value) || RoofSlams.Sends(action.eventName.Value) ||
+        BossWords.Sends(action.eventName.Value) ||
         global::SSMP.Game.Client.Entity.Component.SilkRubble.PassesClear(action.eventName.Value) ||
         HitPieces.PassesSlam(global::GameManager.instance.sceneName, action.eventName.Value);
 
     /// <summary>Applies network data to the FSM action: the same event to this game's listeners.</summary>
-    private static void ApplyNetworkDataFromAction(EntityNetworkData data, SendEventToRegister action) =>
+    private static void ApplyNetworkDataFromAction(EntityNetworkData data, SendEventToRegister action) {
         EventRegister.SendEvent(action.eventName.Value);
+        if (BossWords.EndOf(action.eventName.Value) is not { } word) return;
+
+        var ended = false;
+        MonoBehaviourUtil.Instance.OnUpdateEvent += Watch;
+        new ActionInState { Fsm = action.Fsm, StateName = action.State.Name, ExitAction = End }.Register();
+
+        void Watch() {
+            if (CopyGone(action)) End();
+        }
+
+        void End() {
+            if (ended) return;
+            ended = true;
+            MonoBehaviourUtil.Instance.OnUpdateEvent -= Watch;
+            EventRegister.SendEvent(word);
+        }
+    }
 
     #endregion
 }

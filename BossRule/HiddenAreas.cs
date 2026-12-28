@@ -202,7 +202,7 @@ internal static class HiddenAreas {
     }
 
     // whether another player's body overlaps one of a mask's enabled areas
-    private static bool Inside(Collider2D[] areas) {
+    internal static bool Inside(Collider2D[] areas) {
         if (Bodies.Count == 0) return false;
         foreach (var area in areas) {
             if (!area || !area.enabled) continue;

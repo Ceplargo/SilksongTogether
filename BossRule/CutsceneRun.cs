@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace BossRule;
 
@@ -81,6 +82,10 @@ internal sealed class CutsceneRun {
     /// </summary>
     public bool StartedByFight(string state, string current) => Leads && state == current && _starts.Contains(state);
 
+    /// <summary>(0.7.3) Whether a start that comes in behind later states is still followed.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // flea_festival+late switches it off with a patch (it then reads false)
+    public static bool TakesLateStarts() => true;
+
     /// <summary>
     /// Another game's FSM entered a state, the <paramref name="seq"/>-th its leader told: whether this game's FSM, now in
     /// <paramref name="current"/>, goes there. A leading run follows nobody; before its start only to a start (never into
@@ -91,6 +96,9 @@ internal sealed class CutsceneRun {
         // (0.5 enemies B) a state the boss's own move brings: followed by any started game, the leader too, that has not
         // reached it, whatever its number (the game that runs the boss numbers it, not the leader)
         if (_bossTells.Contains(state)) return Started && state != current && !_entered.Contains(state);
+        // (0.7.3, NOTES 3767) before the start nothing is noted: a start sent again after a loss comes in behind the states
+        // told since, and a run told later begins at 1 again
+        if (!Started && !_starts.Contains(state) && TakesLateStarts()) return false;
         if (seq <= _seen) return false;
         _seen = seq;
         // (0.5.1 world B) two games chose in the same moment: the one that does not run the room's boss gives way, and

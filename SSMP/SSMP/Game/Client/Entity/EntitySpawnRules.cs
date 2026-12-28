@@ -9,6 +9,12 @@ internal static class EntitySpawnRules {
         EntityType.Lampbearer when SpawnsScrollkeeperBuddies() => "Lightbearer",
         EntityType.Clawmaiden when SpawnsCalledHandmaidens() => "Song Handmaiden",
         EntityType.Gloomsac when SpawnsHatchedGloomflies() => "Gloomfly",
+        EntityType.Wraith when SpawnsMazeWraiths() => "Wraith",
+        EntityType.SongAutomatonTiny when SpawnsTinies() => "Song Automaton Tiny",
+        // (0.7.3) the jelly a Pirate Hulk throws and the one an egg hatches, both from the pool
+        EntityType.BayJellyTinyRecycle when SpawnsJellies() => "Bay Jelly Tiny Recycle Variant",
+        EntityType.BayJellyTinyEgg when SpawnsJellies() => "Bay Jelly Tiny EggHatch Variant",
+        EntityType.BayGullSummoned => "Bay Gull Small Summon Variant",
         _ => null
     };
 
@@ -16,7 +22,9 @@ internal static class EntitySpawnRules {
         !roleKnown && (type == EntityType.WoodWasp && SpawnsHiveWasps() ||
                        type == EntityType.Lampbearer && SpawnsScrollkeeperBuddies() ||
                        type == EntityType.Clawmaiden && SpawnsCalledHandmaidens() ||
-                       type == EntityType.Gloomsac && SpawnsHatchedGloomflies());
+                       type == EntityType.Gloomsac && SpawnsHatchedGloomflies() ||
+                       type == EntityType.Wraith && SpawnsMazeWraiths() ||
+                       type == EntityType.SongAutomatonTiny && SpawnsTinies());
 
     /// <summary>
     /// (coop, 0.6 enemies A) Whether a spawned object of this type goes to the other games as an entity spawn: a
@@ -27,6 +35,8 @@ internal static class EntitySpawnRules {
         EntityType.Lampbearer => name == "Lightbearer(Clone)",
         // (0.7.1 hits) the called Song Handmaiden herself, never the SpriteCache her caller makes beside her
         EntityType.Clawmaiden => name == "Song Handmaiden(Clone)",
+        // (0.7.3) the ones the maze makes, never one placed in a room (Dust_Maze_01's)
+        EntityType.Wraith => name == "Wraith(Clone)",
         // (0.7.1 looks) a cocoon's own fly: the cocoon's name matches the fly's entry too, and a Gloom Beast's flies wait
         // in a folder for its Hatch, which a registration as they are made lets out at once (gloomfly_hatch, Abyss_02b)
         // (0.7.2) unless the Hatch has just let that one out
@@ -39,7 +49,20 @@ internal static class EntitySpawnRules {
     /// the hive's wasps, the Scrollkeeper's buddy), not from the pool.
     /// </summary>
     internal static bool Instantiates(EntityType type) =>
-        type is EntityType.WoodWasp or EntityType.Lampbearer or EntityType.Clawmaiden or EntityType.Gloomsac;
+        type is EntityType.WoodWasp or EntityType.Lampbearer or EntityType.Clawmaiden or EntityType.Gloomsac or EntityType.Wraith or
+            EntityType.SongAutomatonTiny;
+
+    /// <summary>
+    /// (coop, 0.7.3) Whether an init state run for a copy, or at a takeover, leaves this prefab unmade: the Song Pilgrim
+    /// Maestro's Init makes his Tinies, and run for his copy it made three more in each game, linked to nobody, which hung
+    /// where he had stood (NOTES 3624). They come as the scene host's spawns.
+    /// </summary>
+    internal static bool OnlyRunnerMakes(string? prefab) => prefab == "Song Automaton Tiny" && SpawnsTinies();
+
+    /// <summary>(coop, 0.7.3) The switch of the Maestro's Tinies as spawns. Not inlined: maestro_tinies' twin skips it, which
+    /// gives false.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool SpawnsTinies() => true;
 
     /// <summary>
     /// (coop, 0.6 enemies A) A Scrollkeeper's Control creates its Lightbearer buddy (CreateObject in Patrol Start, unless
@@ -54,6 +77,14 @@ internal static class EntitySpawnRules {
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool SpawnsHiveWasps() => true;
+
+    /// <summary>
+    /// (coop, 0.7.3) A Pirate Hulk's Jelly Fire throws three tiny jellies from the pool, and each homes on a hero by
+    /// itself: as no spawn the other games could build, theirs would be the copied action's own, each on its own way.
+    /// Not inlined: a --skip of it gives false.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool SpawnsJellies() => true;
 
     /// <summary>
     /// (coop, 0.7.1 hits) A Song Handmaiden made by her caller's call FSM (a Song Reed's, a Song Pilgrim's, the Maestro's:
@@ -111,6 +142,23 @@ internal static class EntitySpawnRules {
     /// <summary>(coop, 0.7.2) The switch of CountsFlies. Not inlined: gloomfly_hatch's twin skips it, which gives false.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool RefillsBeasts() => true;
+
+    /// <summary>(coop, 0.7.3) The maze's FSM, which makes its Wraiths (Set Wraiths).</summary>
+    internal const string MazeFsm = "mist_maze_controller";
+
+    /// <summary>
+    /// (coop, 0.7.3) Whether the room itself makes this spawn, no enemy: its maker has no registry entry and no copy.
+    /// </summary>
+    internal static bool MadeByRoom(EntityType type) => type == EntityType.Wraith;
+
+    /// <summary>
+    /// (coop, 0.7.3) The Mist's maze makes its Wraiths some frames after the room's scan, as many as its own player's
+    /// right doors ask for (CorrectMazeDoorsEntered, each player's own). No game told another: each fought Wraiths the
+    /// other did not see, or had none (Dust_Maze_08: 0 for the host, 2 for the friend; NOTES 3576). The scene host's now
+    /// go to the other games as entity spawns, and theirs go. Not inlined: a --skip of it gives false.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool SpawnsMazeWraiths() => true;
 
     /// <summary>(coop, 0.7.2) How many of a Gloom Beast's four flies wait in its folder while this many are out.</summary>
     internal static int WaitingFlies(int flying) => System.Math.Max(0, 4 - flying);

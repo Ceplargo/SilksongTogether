@@ -26,9 +26,10 @@ internal sealed class Spectate {
     public static bool Watching => Instance?._watching ?? false;
 
     /// <summary>
-    /// (coop) Whether a boss fight is on in this room (a friend's talk then goes to the chat, not over the fight).
+    /// (coop) Whether a boss fight is on in this room (a friend's talk then goes to the chat, not over the fight), this
+    /// player in it or not (0.7.3).
     /// </summary>
-    public static bool FightOnIn(string scene) => Instance?._fight.Scene == scene;
+    public static bool FightOnIn(string scene) => Instance?._fight.On(scene) ?? false;
 
     /// <summary>
     /// (0.7.2) Whether that other player in this room is down, as the server told this game: the one place the shared
@@ -83,7 +84,7 @@ internal sealed class Spectate {
     }
 
     public void OnFightStarted(FightStarted packet) {
-        _fight.Start(packet.Scene, packet.Self, packet.Fighters);
+        _fight.Start(packet.Scene, packet.Self, packet.Fighters, packet.Word);
         // Any of the room's boss flags turning true is the win, should the scene host have held another entry's start
         _flags = _bosses.Where(e => e.Scene == packet.Scene).Select(e => e.Flag).Append(packet.Flag).Distinct().ToList();
         _beaten = new HashSet<string>(_flags.Where(Beaten));
@@ -113,10 +114,16 @@ internal sealed class Spectate {
                 _down.ExceptWith(packet.Players);
                 if (packet.Players.Contains(_fight.Self) && _watching) DieAfterAll();
                 return;
+            case OutcomeKind.On:
+            case OutcomeKind.Off:
+                _fight.Told(packet.Scene, kind == OutcomeKind.On, packet.Word);
+                Debug.Log($"[BossRule] The fight in {packet.Scene} is {(_fight.On(packet.Scene) ? "on" : "off")}, says the server ({packet.Word})");
+                return;
         }
 
         if (kind == OutcomeKind.Watch) _down.UnionWith(packet.Players);
         else _down.ExceptWith(packet.Players);
+        if (packet.Scene != _fight.Scene && kind != OutcomeKind.Watch) _fight.Told(packet.Scene, false, packet.Word);  // (0.7.3)
         // (0.7.2) one who came in after the start and went down here gets the fight's end too, which names them
         if (packet.Scene != _fight.Scene && !(_watching && packet.Players.Contains(_fight.Self))) return;
 
@@ -132,6 +139,7 @@ internal sealed class Spectate {
 
         // Won or wiped: the fight is over, for a watcher the outcome does not name too (its down came too late)
         var action = OutcomeRule.ForLocal(_watching, kind);
+        _fight.Told(packet.Scene, false, packet.Word);
         _fight.End();
         if (action == ReturnAction.ComeBack) ComeBack();
         else if (action == ReturnAction.DieAfterAll) DieAfterAll();
@@ -144,7 +152,7 @@ internal sealed class Spectate {
     /// </summary>
     public void OnDisconnect() {
         var watching = _watching;
-        _fight.End();
+        _fight.Forget();
         _down.Clear();
         if (watching) _leftWhileWatching = true;
     }
@@ -210,7 +218,7 @@ internal sealed class Spectate {
 
         if (_heldAtDown) {
             _heldAtDown = false;
-            LetTheHolderGo();
+            LetTheHolderGo(hero);
         }
 
         if (!hero.controlReqlinquished) hero.RelinquishControl();
@@ -346,7 +354,7 @@ internal sealed class Spectate {
         _risenAt = -1f;
         _givesUp.Step(false, 0f);
         _deathPosition = hero.transform.position;
-        _heldAtDown = EndsHolds() && EndHold(hero);  // first: the release gives back what is taken here
+        _heldAtDown = EndsHolds() && (EndHold(hero) || AngelGrabEnd.Holding() != null);  // first: the release gives back what is taken here
         hero.SetDamageMode(DamageMode.NO_DAMAGE);
         hero.RelinquishControl();
         hero.AffectedByGravity(false);
@@ -376,26 +384,63 @@ internal sealed class Spectate {
     }
 
     /// <summary>A Swamp Barnacle's killing bite has no way on: it goes on as after a hero who got away.</summary>
-    private static void LetTheHolderGo() {
+    private void LetTheHolderGo(HeroController hero) {
+        if (AngelGrabEnd.Holding() is { } angel) {
+            // (0.7.3) the Blue Angel kills on a stage above the room: down where she puts a hero who lives
+            AngelGrabEnd.Release(angel, hero);
+            _deathPosition = hero.transform.position = _liesAt = LiesAt(hero);
+            _lies = true;
+            Debug.Log($"[BossRule] The Blue Angel let the downed player go: lies at {_liesAt}");
+            return;
+        }
+
         foreach (var fsm in RoomScan.All<PlayMakerFSM>().Where(f => f is { FsmName: "Control", ActiveStateName: "Kill Hornet" }))
             fsm.SetState("Throw Hero");
     }
 
     /// <summary>
     /// (0.7.2) Where the body comes to lie: the ground under it, or the game's own last safe ground when there is none in
-    /// reach, or spikes, lava, a pit or water in between, where no friend could stand beside it.
+    /// reach, or spikes, lava, a pit or water in between, where no friend could stand beside it. (0.7.3) Over water with
+    /// that ground off the screen it floats: a friend swims to it (ReviveRule.Floats).
     /// </summary>
+    private const float AboveWater = 0.3f;  // the feet just out of it: in it the game makes the hero swim
+
     private static Vector3 LiesAt(HeroController hero) {
         var at = hero.transform.position;
         var ground = hero.FindGroundPoint(at, true);
         var safe = PlayerData.instance.hazardRespawnLocation;
-        var unsafeHere = ground.y >= at.y + 1f || ground == (Vector3) (Vector2) at ||
-                         Physics2D.OverlapAreaAll(new Vector2(at.x - 0.4f, at.y + 0.5f), new Vector2(at.x + 0.4f, ground.y - 0.8f))
-                             .Any(c => c.GetComponent<SurfaceWaterRegion>() != null || c.GetComponent<DamageHero>() is
-                                 { enabled: true, hazardType: not (HazardType.NON_HAZARD or HazardType.ENEMY or HazardType.EXPLOSION) });
-        if (unsafeHere && safe != Vector3.zero) ground = hero.FindGroundPoint(safe, true);
+        var none = ground.y >= at.y + 1f || ground == (Vector3) (Vector2) at;
+        var below = Physics2D.OverlapAreaAll(new Vector2(at.x - 0.4f, at.y + 0.5f), new Vector2(at.x + 0.4f, ground.y - 0.8f));
+        var hurts = below.Any(c => c.GetComponent<DamageHero>() is
+            { enabled: true, hazardType: not (HazardType.NON_HAZARD or HazardType.ENEMY or HazardType.EXPLOSION) });
+        var water = Waters(below);
+        Debug.Log($"[BossRule] A body at {at}: ground {ground}, last safe ground {safe}, over water {water.Count}, hurt {hurts}");
+        if ((none || hurts || water.Count > 0) && safe != Vector3.zero) {
+            if (!none && !hurts && ReviveRule.Floats(safe.x - at.x, safe.y - at.y, TakesSilk(water), IsSalt(water)))
+                return new Vector3(at.x, water.Max(w => w.HeroSurfaceY) + AboveWater, at.z);
+            ground = hero.FindGroundPoint(safe, true);
+            var over = Waters(Physics2D.OverlapAreaAll(new Vector2(safe.x - 0.4f, safe.y + 0.5f), new Vector2(safe.x + 0.4f, ground.y)));
+            if (over.Count > 0 && !TakesSilk(over) && ReviveRule.Sinks(ground.y, over.Max(w => w.HeroSurfaceY)))
+                ground.y = over.Max(w => w.HeroSurfaceY) + AboveWater;
+        }
+
         return new Vector3(ground.x, ground.y, at.z);
     }
+
+    private static readonly AccessTools.FieldRef<MaggotRegion, SurfaceWaterRegion> MaggotWater =
+        AccessTools.FieldRefAccess<MaggotRegion, SurfaceWaterRegion>("surfaceWater");
+
+    private static List<SurfaceWaterRegion> Waters(Collider2D[] found) =>
+        found.Select(c => c.GetComponent<SurfaceWaterRegion>()).Where(w => w != null).ToList();
+
+    private static bool TakesSilk(List<SurfaceWaterRegion> water) =>
+        RoomScan.All<MaggotRegion>().Any(m => m.IsActive && water.Contains(MaggotWater(m)));
+
+    private static readonly AccessTools.FieldRef<SaltWater, SurfaceWaterRegion> SaltsWater =
+        AccessTools.FieldRefAccess<SaltWater, SurfaceWaterRegion>("surfaceWater");
+
+    private static bool IsSalt(List<SurfaceWaterRegion> water) =>
+        RoomScan.All<SaltWater>().Any(s => s.IsActive && water.Contains(SaltsWater(s)));
 
     /// <summary>(0.7.2) A friend got them up: masks at once, control when the clip ends, then a moment nothing hurts.</summary>
     private void GetUp() {
@@ -403,6 +448,7 @@ internal sealed class Spectate {
         SpectateCamera.Restore();
         hero.transform.position = _liesAt;
         hero.AddHealth(Mathf.Max(0, ReviveRule.Masks - PlayerData.instance.health));
+        if (ReviveRule.WashesSalt()) hero.ResetSaltEffect();
         hero.AnimCtrl.PlayClipForced("Prostrate Rise");
         _risenAt = Time.time + Mathf.Clamp(hero.AnimCtrl.GetClipDuration("Prostrate Rise"), 0f, 1.5f);
         Debug.Log($"[BossRule] A friend revived this player: {PlayerData.instance.health} masks");

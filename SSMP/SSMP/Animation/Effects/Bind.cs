@@ -92,7 +92,7 @@ internal class Bind : DamageAnimationEffect {
                 PlayBeastBindStart(bindEffects);
                 break;
             case CrestType.Cursed:
-                PlayCursedFail(bindEffects);
+                PlayCursedFail(playerObject, bindEffects);
                 return;
             case CrestType.Witch:
                 PlayWitchAnimationAntic(bindEffects);
@@ -228,7 +228,7 @@ internal class Bind : DamageAnimationEffect {
     /// <summary>
     /// Starts the Cursed Crest bind animation
     /// </summary>
-    private void PlayCursedFail(GameObject bindEffects) {
+    private void PlayCursedFail(GameObject playerObject, GameObject bindEffects) {
         Logger.Debug("Playing Cursed Crest bind fail animation");
         var failAntic = bindEffects.FindGameObjectInChildren(CursedBindFailObjectName);
 
@@ -258,6 +258,7 @@ internal class Bind : DamageAnimationEffect {
 
         failAntic.SetActive(false);
         failAntic.SetActive(true);
+        Game.Client.Dress.PutAs(failAntic, playerObject);  // (coop, 0.7.3) it shows Hornet, in this player's colour
 
         animator.Play("Bind Cursed Start");
     }

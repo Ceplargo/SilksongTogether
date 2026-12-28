@@ -42,7 +42,8 @@ public class NativeStartupTests {
     public void A_wave_copy_is_not_hung_from_its_own_child_by_its_init(bool inBattleWave, bool hungFromOwnChild, bool expected) =>
         Assert.Equal(expected, NativeStartup.UndoesWaveHang(inBattleWave, hungFromOwnChild));
 
-    // Abyss_05's hatched Gloomfly: its copy at epoch 0, the room at 2, the other player's first hits were dropped
+    // Abyss_05's hatched Gloomfly, Dust_Maze_08's Wraith: its copy at epoch 0, the room above, the other player's hits
+    // were dropped
     [Fact]
-    public void A_hatched_gloomflys_copy_knows_its_scene_host() => Assert.True(NativeStartup.LateClientKnowsHost(false, true));
+    public void A_spawns_copy_knows_its_scene_host() => Assert.True(NativeStartup.LateClientKnowsHost(false, true));
 }

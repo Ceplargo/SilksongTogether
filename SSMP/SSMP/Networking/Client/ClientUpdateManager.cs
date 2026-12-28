@@ -68,7 +68,11 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     public void FlushFrame() => Sends.Flush();
 
     /// <inheritdoc />
-    protected override void OnReset() => Sends.Clear();
+    protected override void OnReset() {
+        Sends.Clear();
+        _moveRepeats.Clear();
+        _latestSettings.Clear();
+    }
 
     private void Apply(EntitySend send) {
         switch (send.Kind) {
@@ -98,6 +102,9 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         }
     }
 
+    /// <summary>(coop, 0.7.3) This player's settings as last sent, under 0.</summary>
+    private readonly LatestSettings<ushort> _latestSettings = new();
+
     /// <inheritdoc />
     public override void ResendReliableData(ServerUpdatePacket lostPacket) {
         // Transports with built-in reliability (e.g., Steam P2P) don't need app-level resending
@@ -106,6 +113,11 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         }
 
         lock (Lock) {
+            if (lostPacket.TryGetSendingPacketData(ServerUpdatePacketId.PlayerSetting, out var setting)) {
+                var again = _latestSettings.Again(0, ((ServerPlayerSettingUpdate) setting).UpdateTypes);
+                AddPlayerSettingUpdate(again.Team, again.Skin, again.Crest, again.Targetable);
+            }
+
             CurrentUpdatePacket.SetLostReliableData(lostPacket, Arrived, OldThrows);
         }
     }
@@ -238,17 +250,21 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// <param name="effectInfo">Byte array of effect info.</param>
     public void UpdatePlayerAnimation(AnimationClip clip, int frame = 0, byte[]? effectInfo = null) {
         lock (Lock) {
-            var playerUpdate = FindOrCreatePlayerUpdate();
-            playerUpdate.UpdateTypes.Add(PlayerUpdateType.Animation);
-            playerUpdate.AnimationInfos.Add(
-                new AnimationInfo {
-                    ClipId = (ushort) clip,
-                    Frame = (byte) frame,
-                    EffectInfo = effectInfo
-                }
-            );
+            // written at the send (BeforeSend), in this one and the next two
+            _moveRepeats.Note(0, new AnimationInfo {
+                ClipId = (ushort) clip,
+                Frame = (byte) frame,
+                EffectInfo = effectInfo,
+                Number = ++_moveNumber
+            });
         }
     }
+
+    /// <summary>(coop, 0.7.3) Each of this player's moves in this send and its next ones (MoveRepeats).</summary>
+    private readonly MoveRepeats _moveRepeats = new();
+
+    /// <summary>(coop, 0.7.3) The number of this player's last move.</summary>
+    private ushort _moveNumber;
 
     /// <summary>
     /// Set entity spawn data for an entity that spawned later in the scene.
@@ -356,27 +372,12 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
     /// <summary>(coop, 0.7.1) Each body's facing in this send, and a turn in its next ones too (TurnRepeats).</summary>
     private readonly TurnRepeats<EntityUpdate.ScaleData> _scaleRepeats = new(EntityUpdate.ScaleData.Same);
 
-    /// <summary>(coop, 0.7 looks, C10) Each sphere at this game's caught hero in this send and its next ones (SphereRepeats).</summary>
-    private readonly SphereRepeats _sphereRepeats = new();
-
-    /// <summary>(coop, 0.7 looks, C10) A sphere at this game's own caught hero (its numbered effect info,
-    /// CatchSpheres.Info), as a CatchSphere clip in this send and the next ones.</summary>
-    public void UpdatePlayerSphere(byte[] info) {
-        lock (Lock) {
-            _sphereRepeats.Note(info);
-        }
-    }
-
     /// <inheritdoc />
     protected override void BeforeSend() {
-        foreach (var info in _sphereRepeats.Due()) {
+        foreach (var (_, move) in _moveRepeats.Due(MoveRepeats.NowMs)) {
             var playerUpdate = FindOrCreatePlayerUpdate();
             playerUpdate.UpdateTypes.Add(PlayerUpdateType.Animation);
-            playerUpdate.AnimationInfos.Add(new AnimationInfo {
-                ClipId = (ushort) AnimationClip.CatchSphere,
-                Frame = 0,
-                EffectInfo = info
-            });
+            playerUpdate.AnimationInfos.Add(move);
         }
 
         foreach (var (id, scale) in _scaleRepeats.Due()) ApplyEntityScale(id, scale.Copy());
@@ -493,7 +494,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         lock (Lock) {
             _animationRepeats.Clear();
             _scaleRepeats.Clear();
-            _sphereRepeats.Clear();
+            _moveRepeats.EndRepeats();
             CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerEnterScene, enterSceneData);
         }
     }
@@ -509,7 +510,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         lock (Lock) {
             _animationRepeats.Clear();
             _scaleRepeats.Clear();
-            _sphereRepeats.Clear();
+            _moveRepeats.EndRepeats();
             CurrentUpdatePacket.SetSendingPacketData(ServerUpdatePacketId.PlayerLeaveScene, leaveSceneData);
         }
     }
@@ -595,6 +596,7 @@ internal class ClientUpdateManager : UpdateManager<ServerUpdatePacket, ServerUpd
         }
 
         lock (Lock) {
+            _latestSettings.Note(0, new(team, skinId, crestType, targetable));
             if (!CurrentUpdatePacket.TryGetSendingPacketData(
                     ServerUpdatePacketId.PlayerSetting,
                     out var packetData

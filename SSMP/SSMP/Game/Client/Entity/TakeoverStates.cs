@@ -69,6 +69,20 @@ internal static class TakeoverStates {
         state == "start at node?" && DetachesNodePoints() || FreesFlySpikePoints(state, fsm, entity) ||
         SetsCoreWhipSign(state, fsm, entity) || FindsClasher(state, fsm, entity);
 
+    /// <summary>
+    /// (coop, 0.7.3) Whether this state runs with the init states, after "deparents": a pirate its captain calls again and
+    /// again (its Summon Battler) takes the pooled corpse of its deaths in Summon Init, once, a frame after the room is
+    /// there. A player who came in later never got it: a called Cannon left no corpse there, and none of the blast, with
+    /// its hit box, that the corpse's cannon ends in (Bay_Treasure_Island, 4 of 4 kills; NOTES 3686). An original taken
+    /// over had no corpse either, and nobody to tell that it was killed. Every pirate has the state; only two are called.
+    /// </summary>
+    public static bool ReadiesCalled(string state, bool called) =>
+        called && state == "summon init" && ReadiesCalledPirates();
+
+    /// <summary>Not inlined: probe_captain+called skips it, which gives false (the copy leaves no corpse).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool ReadiesCalledPirates() => true;
+
     /// <summary>(coop, 0.7.1 hits) A Cogwork Dancer's Clasher stores itself (Self, where its clash sounds and shows) in
     /// its start state, State 3, which no copy runs (EntityRegistry.RegistersDancerClash).</summary>
     private static bool FindsClasher(string state, string fsm, string entity) =>
@@ -198,6 +212,16 @@ internal static class TakeoverStates {
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool ReplaysTakenClips() => true;
 
+    /// <summary>
+    /// (coop, 0.7.3) A state can run an inner script (RunFSM) whose step plays a clip and waits for its end
+    /// (Tk2dPlayAnimationWait). The takeover then set the copy's clip over it, so that end never came: Bay_Ship_06's Cannon
+    /// and Hookshot, taken over as they climbed out of their hammocks (Messhall Enter's Enter Antic), stood there for good,
+    /// with no hurt box, and the wave never ended. Not inlined: takeover_inner's twin skips it, which gives false.
+    /// shortcut: that one action only; add Tk2dPlayAnimationWithEvents if an inner script is seen waiting on one.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool ReplaysInnerClips() => true;
+
     /// <summary>(coop, 0.4) Not inlined: takeover_rooms' twin skips it, which gives false (PlayOnFrame not used).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool PlaysOnFromCopy() => true;
@@ -281,12 +305,16 @@ internal static class TakeoverStates {
     /// carried off that game's own hero, never caught (Bone_East_04c, probe_jailer_capture, both in Slab_03). Stomp Land
     /// is where a stomp that caught nobody goes: it puts the gravity and the idle box back, then Recover and Idle.
     /// Told by the FSM's own states, so any enemy with this catch is covered (Bone_East_04c, Greymoor_05, Shadow_21).
+    /// (0.7.3) A Clam Goomba holding a player too: each of its hold's states puts "Hero" in its mouth or hurts it. It goes on
+    /// to its Spit Anim, the first that acts on no hero (Bay_Cave_05, Bay_Island_Clam).
     /// shortcut: the states after Is Cursed?'s TRUE (a cursed hero kills the Jailer) are left as they were.
     /// </summary>
     public static string? AfterCatch(string state, Func<string, bool> hasState) =>
         CatchStates.Contains(state) && hasState("Start Caged Sequence") && hasState("Stomp Land") && LetsCatchGo()
             ? "Stomp Land"
-            : null;
+            : state is "Grab Start" or "Grabbed" or "Chomp" or "Throw Hero" && hasState("Throw Hero If Grabbed") && LetsCatchGo()
+                ? "Spit Anim"
+                : null;
 
     /// <summary>
     /// (coop, 0.7.1 hits) Whether a copy's FSM runs a Slab Jailer's catch by itself, in the game of the player his stomp
@@ -355,6 +383,16 @@ internal static class TakeoverStates {
     /// false (as the copy was, as before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool KeepsOwnUnderOffParent() => true;
+
+    /// <summary>
+    /// (coop, 0.7.3) Whether the game that takes a room over tells the others that an enemy is off: its copy was on, but
+    /// the original stays off under a parent that is off here. The change was never sent before, since it came with the
+    /// takeover. The Pirate Captain's room loads again after his crest while the other player is still in it: the server
+    /// kept him on from the fight before, and he stood there for the player who came back second (NOTES 3727). One that
+    /// keeps its parent sends its own state; battle waves are left to BattleWave.
+    /// </summary>
+    public static bool TellsOff(bool copy, bool on, bool hasParent, bool inWave) =>
+        copy && !on && !hasParent && !inWave;
 
     /// <summary>
     /// (coop, 0.7.1 hits) The index of the route point nearest (x, y), or null when there is none: an Aspid Collector's

@@ -11,6 +11,7 @@ namespace SSMP.Tests;
 /// threw out of the wearer's own attack, out of the crest change and out of the connect handler, whose rest (BossRule's
 /// connect among it) never ran.
 /// </summary>
+[Collection(AddsLogger.Name)]
 public class CrestTypeTests {
     private sealed class Lines : ILogger {
         public readonly List<string> Warned = [];
@@ -54,4 +55,11 @@ public class CrestTypeTests {
             Assert.Equal(crest, CrestTypeExt.FromInternal(crest.ToInternal()));
         }
     }
+}
+
+/// <summary>(coop) The tests that add a logger run by themselves, after the others: every test shares the one list, and an
+/// add while another test logs throws in either.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public class AddsLogger {
+    public const string Name = "Adds a logger";
 }

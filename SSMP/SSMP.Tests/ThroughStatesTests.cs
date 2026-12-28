@@ -147,4 +147,14 @@ public class ThroughStatesTests {
         Assert.True(ThroughStates.Again(blob, "Control", "Launch Pause", state));
         Assert.Null(ThroughStates.Through(blob, "Control", "Launch", state)); // already launched: not its sound again
     }
+
+    [Fact]
+    public void A_cannonball_that_burst_in_the_sea_splashes_in_every_game() {
+        // Bay_Armada, 2026-12-26_062050: 3 of the host's 5 splashes missing, each copy given Explode from Air
+        Assert.Equal("Water", ThroughStates.Through("Bay Pirate Cannonball(Clone)", "Control", "Air", "Explode"));
+        Assert.Null(ThroughStates.Through("Bay Pirate Cannonball(Clone)", "Control", "Floor", "Explode"));
+        Assert.True(ThroughStates.AtSeaOnly("Bay Pirate Cannonball(Clone)", "Water"));
+        Assert.False(ThroughStates.AtSeaOnly("Bay Pirate Cannonball(Clone)", null));
+        Assert.False(ThroughStates.AtSeaOnly("BoneBeast DropBell(Clone)", "Bounce Up"));
+    }
 }

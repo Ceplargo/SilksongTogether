@@ -3439,5 +3439,281 @@
     "components": ["Rotation"],
     "internal_name": "Wisp Flame Lantern",
     "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Jelly Tiny",
+    "type": "BayJellyTiny",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Jelly Tiny",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Jelly Tiny Recycle Variant",
+    "type": "BayJellyTinyRecycle",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Jelly Tiny Recycle Variant",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Jelly Tiny EggHatch Variant",
+    "type": "BayJellyTinyEgg",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Jelly Tiny EggHatch Variant",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Pirate Hulk",
+    "type": "BayPirateHulk",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Pirate Hulk",
+    "fsm_names": ["Climb Step"]
+  },
+  {
+    "base_object_name": "Bay Pirate Crab",
+    "type": "BayPirateCrab",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Pirate Crab",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Pirate Hookshot",
+    "type": "BayPirateHookshot",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Pirate Hookshot",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Pirate Cannon",
+    "type": "BayPirateCannon",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Pirate Cannon",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Pirate Hook Fly",
+    "type": "BayPirateHookFly",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Pirate Hook Fly",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Pirate Bomber",
+    "type": "BayPirateBomber",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Pirate Bomber",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Jelly Giant",
+    "type": "BayJellyGiant",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Jelly Giant",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Gull Large",
+    "type": "BayGullLarge",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Gull Large",
+    "fsm_names": ["Control", "FSM"]
+  },
+  {
+    "base_object_name": "Bay Fisher Fly",
+    "type": "BayFisherFly",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Fisher Fly",
+    "fsm_names": ["Control", "FSM"]
+  },
+  {
+    "base_object_name": "Bay Fisher Long",
+    "type": "BayFisherLong",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Fisher Long",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Fisher Tall",
+    "type": "BayFisherTall",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Fisher Tall",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Gull Small",
+    "type": "BayGullSmall",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Gull Small",
+    "fsm_names": ["Glide Motion"]
+  },
+  {
+    "base_object_name": "Bay Squid",
+    "type": "BaySquid",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Squid",
+    "fsm_names": ["FSM"]
+  },
+  {
+    "base_object_name": "Bay Squid BlueBlood",
+    "type": "BaySquidBlue",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Squid BlueBlood",
+    "fsm_names": ["Control", "Decelerate"]
+  },
+  {
+    "base_object_name": "Bay Prawn",
+    "type": "BayPrawn",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Prawn",
+    "fsm_names": ["Control", "Water Control"]
+  },
+  {
+    "base_object_name": "Clam Goomba",
+    "type": "ClamGoomba",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Clam Goomba",
+    "fsm_names": ["Detect Grab"]
+  },
+  {
+    "base_object_name": "Clam Air",
+    "type": "ClamAir",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Clam Air",
+    "fsm_names": ["Behaviour"]
+  },
+  {
+    "base_object_name": "Clam Ground",
+    "type": "ClamGround",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Clam Ground",
+    "fsm_names": ["Behaviour"]
+  },
+  {
+    "base_object_name": "Woodtock",
+    "type": "Woodtock",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Woodtock",
+    "fsm_names": ["Behaviour"]
+  },
+  {
+    "base_object_name": "Blue Angel",
+    "type": "BlueAngel",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Blue Angel",
+    "fsm_names": ["Control", "Ambient Heatseekers", "Stun Control"]
+  },
+  {
+    "base_object_name": "Blue Angel Bubble",
+    "type": "BlueAngelBubble",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Blue Angel Bubble",
+    "fsm_names": ["Zero HP"]
+  },
+  {
+    "base_object_name": "Blue Whale Boss",
+    "type": "BlueWhale",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Blue Whale Boss",
+    "children": [
+      {
+        "base_object_name": "Sorting Group",
+        "type": "BlueWhale",
+        "parent_name": "Blue Whale Boss",
+        "components": ["Rotation"],
+        "children": [
+          {
+            "base_object_name": "Head",
+            "type": "BlueWhale",
+            "parent_name": "Sorting Group",
+            "components": ["Rotation"],
+            "fsm_names": ["Control"]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "base_object_name": "Boss Drop Boulders",
+    "type": "BlueWhaleBoulders",
+    "parent_name": null,
+    "internal_name": "Boss Drop Boulders",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Gull Huge",
+    "type": "BayGullHuge",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Gull Huge",
+    "fsm_names": ["Check Tele Out", "Check Tele Out - Tavern"]
+  },
+  {
+    "base_object_name": "Bay Gull Small Summoner",
+    "type": "BayGullSummoner",
+    "parent_name": null,
+    "internal_name": "Bay Gull Small Summoner",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Gull Small Summon Variant",
+    "type": "BayGullSummoned",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Gull Small Summon Variant",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Pirate Hulk Kelp Variant",
+    "type": "BayPirateHulkKelp",
+    "parent_name": null,
+    "components": ["Rotation"],
+    "internal_name": "Bay Pirate Hulk Kelp Variant",
+    "fsm_names": ["Spawn Bombs"]
+  },
+  {
+    "base_object_name": "Bay Pirate Hulk Kelp Egg Summoner",
+    "type": "BayPirateHulkEggs",
+    "parent_name": null,
+    "internal_name": "Bay Pirate Hulk Kelp Egg Summoner",
+    "fsm_names": ["Control"]
+  },
+  {
+    "base_object_name": "Bay Pirate Boss",
+    "type": "BayPirateBoss",
+    "parent_name": null,
+    "components": ["Rotation", "BodyBox"],
+    "internal_name": "Bay Pirate Boss",
+    "fsm_names": ["Death Check"]
+  },
+  {
+    "base_object_name": "Flare Dropper",
+    "type": "BayFlareDropper",
+    "parent_name": null,
+    "internal_name": "Flare Dropper",
+    "fsm_names": ["Control"]
   }
 ]

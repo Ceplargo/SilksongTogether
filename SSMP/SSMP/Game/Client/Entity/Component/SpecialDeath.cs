@@ -39,9 +39,13 @@ internal static class SpecialDeath {
     /// Respawn Scene husks (Slasher: DregHusk, Slammer: Dregwheel): their Control's Die marks them dead, and Death Air,
     /// Death Land and Reset put them back in Dormant for the scene to send out again; each kill removed a copy for good,
     /// and the husks sent out again were not on the friend's screen (probe_husk_respawn). A battle's husks set their
-    /// special death off, so they still die the regular way.</summary>
+    /// special death off, so they still die the regular way. (0.7.3 network) The Mist's Wraith: its
+    /// Control's Gone refills its health, and it is back at another place 3 s later, once the camera is far from it; its
+    /// copy was gone for good after the first kill (probe_play_diffs). (0.7.3 network) A Song Automaton Tiny, which the
+    /// Maestro calls back from his Dead Flies.</summary>
     internal static bool KindRespawns(EntityType type) =>
-        (type is EntityType.Driftlin or EntityType.SwampSquit or EntityType.DregHusk or EntityType.Dregwheel) && CopiesRespawns();
+        (type is EntityType.Driftlin or EntityType.SwampSquit or EntityType.DregHusk or EntityType.Dregwheel or
+            EntityType.Wraith or EntityType.SongAutomatonTiny) && CopiesRespawns();
 
     /// <summary>Not inlined: its check's twin skips it, which gives false (the drifter's copy dies the regular way).
     /// </summary>

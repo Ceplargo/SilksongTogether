@@ -30,9 +30,20 @@ public class OwnAheadTests {
     [InlineData("Wisp Fireball(Clone)", "Explosion Water", true)]
     [InlineData("Wisp Fireball Light(Clone)", "Explosion Min", true)]
     [InlineData("Wisp Fireball(Clone)", "Haze", false)]
+    [InlineData("Bay Kelp Jelly Bomb(Clone)", "Explosion", true)]
+    [InlineData("Bay Pirate Boss Cannonball(Clone)", "Explosion", true)] // 2 of 10 bursts without their hurt box (NOTES 3741)
     [InlineData("SG Lava Rock (3)", "Explosion", false)]
     public void A_wisp_fireballs_burst_is_its_explosion_part(string name, string part, bool blast) =>
         Assert.Equal(blast, OwnAhead.IsBlast(name, part));
+
+    /// <summary>(0.7.3) Its burst by its own touch, then the host's word: the hurt box stayed on up to 0.12 s longer than the
+    /// host's while the word turned its parts on too.</summary>
+    [Theory]
+    [InlineData("Bay Kelp Jelly Bomb(Clone)", true)]
+    [InlineData("Bay Pirate Boss Cannonball(Clone)", true)]
+    [InlineData("Wisp Fireball(Clone)", false)]
+    public void The_hulks_bomb_plays_its_burst_by_its_own_animation(string name, bool own) =>
+        Assert.Equal(own, ThrownCopies.OwnParts(name));
 
     [Fact]
     public void A_fireball_that_burst_first_is_ahead_until_the_hosts_word_shows_the_burst() {

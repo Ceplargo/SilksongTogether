@@ -20,6 +20,8 @@ namespace BossRule;
 /// While both are in the room a break reaches the other game as the copy of the swing, sent once: a lost packet, or a freeze
 /// that let the swinger's own needle miss, left a prop broken on one screen only (NOTES 3232). So each game also names what
 /// broke in it a moment later (BrokenNews), and one that still has it whole takes the same quiet look.
+/// (0.7.3, NOTES 3667) The wheel of a Sea of Sorrow airship takes its ship down with it. Each game counted the hits on it
+/// alone, so the ship went down seconds apart; now its break is named at once, and the other game breaks its own.
 /// </summary>
 internal static class BrokenProps {
     public const string AskPrefix = "Broken props? ", TellPrefix = "Broken props: ", NewsPrefix = "Props broke: ";
@@ -47,7 +49,7 @@ internal static class BrokenProps {
     private static int _room, _scenes;
     private static float _next;
     private static int _asked;
-    private static bool _looked, _answered;
+    private static bool _looked, _answered, _eggs;
 
     /// <summary>Once per frame: a room's props as it has loaded, then the ask.</summary>
     public static void Tick() {
@@ -79,18 +81,24 @@ internal static class BrokenProps {
         if (Time.unscaledTime < _next) return;
         if (!_looked) {  // past each prop's Start, which takes the ones in the background out
             _looked = true;
+            _eggs = EggBreaks.Here();
             foreach (var b in RoomScan.All<Breakable>(true).Where(b => !Saved(b) && !SilkSaved(b) && !b.GetComponent<PersistentBoolItem>())
                          .Except(Props).ToList()) {
                 Props.Add(b);
-                Places.Add((b.name, b.transform.position.x, b.transform.position.y));
+                var at = (b.name, b.transform.position.x, b.transform.position.y);
+                var was = PropGives.Crashes(b) ? BrokenPropsRule.Pick(Places, at, reach: BrokenPropsRule.Bob) : -1;
+                Places.Add(was < 0 ? at : Places[was]);
             }
         }
 
-        if (_answered || _asked >= Asks || Props.Count == 0 || !Shares() || Company?.Invoke() != true) return;
+        if (_answered || _asked >= Asks || Props.Count == 0 && !_eggs || !Shares() || Company?.Invoke() != true) return;
         _asked++;
         _next = Time.unscaledTime + AskAgain;
         Send?.Invoke(game.sceneName, AskPrefix + Username?.Invoke());
     }
+
+    /// <summary>(0.7.3) Something of the room was made anew (ShipsBack): its props are listed too.</summary>
+    public static void LookAgain() => (_looked, _next) = (false, Time.unscaledTime + FirstLook);
 
     /// <summary>A player who came into this room asks: this game's broken props go back.</summary>
     public static void Asked(string room, string asker) {
@@ -119,17 +127,24 @@ internal static class BrokenProps {
     public static void BreakPostfix(Breakable __instance, bool __state) {
         if (!__state || !__instance.IsBroken || !Shares() || !SharesLive()) return;
         var i = Props.IndexOf(__instance);
-        if (i >= 0) News.Broke(i, Time.unscaledTime);
+        if (i < 0) return;
+        if (!CrashesShips() || !PropGives.Crashes(__instance)) News.Broke(i, Time.unscaledTime);
+        else if (Company?.Invoke() == true) Send?.Invoke(GameManager.SilentInstance.sceneName, NewsPrefix + BrokenPropsRule.Write("room", [Places[i]])[0]);
     }
 
     private static void Show(List<(string Name, float X, float Y)> broken) {
         foreach (var sent in broken) {
-            var i = BrokenPropsRule.Pick(Places, sent);
+            var i = BrokenPropsRule.Pick(Places, sent, n => Props[n] && (Props[n].IsBroken || Props[n].gameObject.activeInHierarchy));
             if (i >= 0) News.Known(i);
             var prop = i < 0 ? null : Props[i];
             var why = !prop ? "no such prop here" : prop!.IsBroken ? "broken here already"
                 : !prop.gameObject.activeInHierarchy ? "not out here" : PropGives.What(prop);
-            if (why == null) {
+            if (prop && !prop!.IsBroken && prop.gameObject.activeInHierarchy && CrashesShips() && PropGives.Crashes(prop)) {
+                prop.BreakSelf();
+                why = "broken here, its ship going down";
+            } else if (prop && prop!.IsBroken && PropGives.Crashes(prop)) {
+                ShipsBack.DownAgain(prop);
+            } else if (why == null) {
                 IsBroken(prop!) = true;
                 prop!.SetAlreadyBroken();
             }
@@ -141,6 +156,10 @@ internal static class BrokenProps {
     /// <summary>The switch its twin turns off (a skipped bool method returns false): each game's props are its own.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Shares() => true;
+
+    /// <summary>The switch airship_wheel's twin turns off: a ship goes down in the game that broke its wheel only.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool CrashesShips() => true;
 
     /// <summary>The switch broken_props+live turns off: a break in one game only stays so until one comes in again.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

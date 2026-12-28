@@ -76,6 +76,21 @@ public class ArenaWaveTests {
         Assert.False(ArenaWave.Gone(null));
     }
 
+    // Bay_Fort_04's hammocks: scenery with health 0 from the start is the wave's child, the living pirate hangs in it
+    [Fact]
+    public void A_hammock_with_a_living_pirate_in_it_stays() {
+        Assert.True(ArenaWave.Holds(began: 0, inside: new[] { 85 }));
+        Assert.False(ArenaWave.Holds(began: 0, inside: new[] { 0 }));
+        Assert.False(ArenaWave.Holds(began: 0, inside: new int[0]));
+    }
+
+    // a killed enemy goes, whatever parts with health of their own it has
+    [Fact]
+    public void A_killed_enemy_holds_nobody() {
+        Assert.False(ArenaWave.Holds(began: 50, inside: new[] { 85 }));
+        Assert.False(ArenaWave.Holds(began: null, inside: new[] { 85 }));
+    }
+
     [Fact]
     public void Only_a_game_that_followed_the_room_takes_its_arenas_over() {
         Assert.True(ArenaWave.TakesOver(followed: true, sceneHostNow: true));

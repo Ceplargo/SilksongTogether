@@ -14,7 +14,8 @@ namespace BossRule;
 /// never in a scene change, <see cref="HeroHide"/>); the others set that player's copy's renderer the same, and show it
 /// again when that player changes room or leaves, or the follow is off. A player who comes into the room gets a hidden
 /// hero's state. (0.7.2) The Slab Jailer's spit hides a hero too, and draws it in that player's game alone: the room isn't
-/// told while it holds the hero, nor is a player who comes in, so the copy stays drawn (NOTES 3366, 3367).
+/// told while it holds the hero, nor is a player who comes in, so the copy stays drawn (NOTES 3366, 3367); (0.7.3) by the
+/// glob's own picture of it (<see cref="SpitPictures"/>).
 /// </summary>
 internal static class HeroHides {
     /// <summary>Sends a room state to the room's other players; set by the client add-on.</summary>
@@ -55,12 +56,17 @@ internal static class HeroHides {
 
         if (_renderer == null) return;
         // asked each frame, not once: his catch can take a held hero over, hidden from one frame to the next
-        var shown = _renderer.enabled || InSpit();
+        var inSpit = !_renderer.enabled && InSpit();
+        SpitPictures.Own(scene, inSpit ? _glob : null);
+        var shown = _renderer.enabled || inSpit;
         var transitioning = hero.cState.transitioning || GameManager.SilentInstance!.IsInSceneTransition;
         if (!HeroHide.Sends(shown, _last, transitioning)) return;
         _last = shown;
         Tell(scene, shown);
     }
+
+    /// <summary>The Huge Gull's globs and a large gull's (0.7.3).</summary>
+    public const string GullGlob = "Bay Gull Glob";
 
     private static PlayMakerFSM? _glob;
 
@@ -81,22 +87,34 @@ internal static class HeroHides {
 
     // the name last: reading it allocates, and this looks at every active FSM each frame of a hide
     private static bool Holds(PlayMakerFSM? fsm) =>
-        fsm != null && fsm.isActiveAndEnabled && HeroHide.SpitHolds(fsm.ActiveStateName) &&
-        fsm.name.StartsWith("Slab Fly Glob");
+        fsm != null && fsm.isActiveAndEnabled &&
+        (HeroHide.SpitHolds(fsm.ActiveStateName) && fsm.name.StartsWith("Slab Fly Glob") || InGull(fsm));
+
+    /// <summary>(0.7.3, NOTES 3796) Whether a gull's glob has caught this game's hero: its own bool says so, as a free glob has
+    /// the same states. Not inlined: glob_held's twin skips it (the copy hidden with the hero, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool InGull(PlayMakerFSM fsm) =>
+        fsm.FsmName == "Control" && fsm.FsmVariables.FindFsmBool("Hero Caught") is { Value: true } &&
+        fsm.name.StartsWith(GullGlob);
 
     /// <summary>A player came into this room: it gets this game's hero's state if hidden.</summary>
     public static void Joined() {
         if (_last == false && _room != null) Tell(_room, false);
+        SpitPictures.Joined();
     }
 
     /// <summary>(0.5.1) That player's copy came into this room: drawn, as <see cref="HiddenCopies.Entered"/> says. Not
     /// inlined: copy_pool's twin skips it (a pooled copy recycled hidden comes back hidden, as before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Entered(string name) => Draw(name, Copies.Entered(name));
+    public static void Entered(string name) {
+        SpitPictures.Left(name);  // (0.7.3) this room loaded again under its own name with a picture up
+        Draw(name, Copies.Entered(name));
+    }
 
     /// <summary>That player left this room or the game: its copy, if hidden, shows again.</summary>
     public static void Left(string name) {
         if (Copies.Left(name)) Draw(name, true);
+        SpitPictures.Left(name);
     }
 
     /// <summary>Another game's hero shown or hidden: its copy here the same, unless an older word.</summary>
@@ -121,11 +139,17 @@ internal static class HeroHides {
         foreach (var name in Copies.Names()) Left(name);
     }
 
+    /// <summary>(0.7.3) Whether that player's copy is hidden here with its hero.</summary>
+    public static bool Hides(string name) => Copies.Hides(name);
+
+    /// <summary>(0.7.3) That player's copy drawn as it now should be: SpitPictures draws it by a picture, or no longer.</summary>
+    public static void Redraw(string name) => Draw(name, !Copies.Hides(name));
+
     /// <summary>That player's copy in this room drawn or not; false when there is none.</summary>
     private static bool Draw(string name, bool shown) {
         var copy = PlayerObject?.Invoke(name);
         if (copy == null || !copy.TryGetComponent<MeshRenderer>(out var renderer)) return false;
-        renderer.enabled = shown;
+        renderer.enabled = shown && !SpitPictures.Draws(name);
         return true;
     }
 }

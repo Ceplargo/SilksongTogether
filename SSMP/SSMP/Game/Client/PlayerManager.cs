@@ -163,6 +163,7 @@ internal class PlayerManager : IPlayerManager {
     /// </summary>
     private void HeroControllerOnStart() {
         TryCreatePlayerPool();
+        Dress.PutOnOwn();
     }
 
     /// <summary>
@@ -235,6 +236,8 @@ internal class PlayerManager : IPlayerManager {
         playerPrefab.AddComponent<RemoteGrass>();
         // (coop, 0.3.21) what its touch sets off (bone bridges, tilting and dusty platforms) shows here too
         playerPrefab.AddComponent<RemoteTouches>();
+        // (coop, 0.7.3) its swim strokes are heard
+        playerPrefab.AddComponent<Animation.Effects.SwimSound>();
         flash.parents = [];
         flash.children = [];
 
@@ -378,6 +381,7 @@ internal class PlayerManager : IPlayerManager {
 
         // Reset the skin of the local player
         _skinManager.ResetLocalPlayerSkin();
+        Dress.Own(DressColours.Red);
     }
 
     /// <summary>
@@ -511,6 +515,7 @@ internal class PlayerManager : IPlayerManager {
 
         // Let the SkinManager update the skin
         _skinManager.UpdatePlayerSkin(playerObject, playerData.SkinId);
+        Dress.Put(playerObject, playerData.Dress);
 
         // Store the player data
         playerData.PlayerContainer = playerContainer;

@@ -70,6 +70,14 @@ internal static class ArrivedBreaks {
         // the other game's craft left it out here, and the friend crafted a second Tool Pouch at it (probe_craft_pouch);
         // its own Gone takes the table and its materials away
         if (name.StartsWith("Ladybug Craft Pickup") && fsm == "FSM" && stateEvents.Contains("INTERACT")) return new ArrivedBreak(null, "Gone");
+        // (0.7.3) the Citadel's and Bay_Island's cog levers (Control: Inert, Hit and Wind Back take LEVER HIT): a hit counts
+        // only with this game's own hero beside the lever, and the saved value is read in Init only, so the other game's
+        // finished lever stayed down here, its gate or door machine too (probe_arrived_doors). Complete is where the last
+        // hit sends it: then the game's own pause, shake and OPEN
+        if (name.StartsWith("cog_lever") && fsm == "Control" && stateEvents.Contains("LEVER HIT")) return new ArrivedBreak(null, "Complete");
+        // (0.7.3) and Bay_Island's door those levers ready (door_control: Idle takes INTERACT and MACHINE ACTIVATED): the
+        // press the other player made opens it here too, from the state past the hero's own press
+        if (name == "door_control" && fsm == "Control" && stateEvents.Contains("MACHINE ACTIVATED")) return new ArrivedBreak(null, "Open");
         return null;
     }
 
@@ -82,11 +90,11 @@ internal static class ArrivedBreaks {
     /// <summary>(0.7.1) How long an arrived break of this FSM's live wall waits for the copy of the other player's last
     /// swing, which breaks it with its own hit, break and secret sounds: the break came first in 5 of 12 real breaks
     /// (NOTES 2919), and QUICK BREAK skips them all. The one-way walls' last hit has sounds of its own too, which
-    /// entering Break skips (all 11 early breaks of 28 real ones, NOTES 3041). A swing that never lands leaves the break to fall after the wait. Only
+    /// entering Break skips (all 11 early breaks of 28 real ones, NOTES 3041); (0.7.3) a cog lever's too (far_hits). A swing that never lands leaves the break to fall after the wait. Only
     /// for a player already in the room (entered): one walking in finds the wall broken at once.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // wall_sounds reads its calls
     public static float HoldS(string name, string fsm, bool entered) =>
-        entered && (fsm is "breakable_wall_v2" or "break_floor" || name.StartsWith("One Way Wall Crystal")) && HoldsWalls()
+        entered && (fsm is "breakable_wall_v2" or "break_floor" || name.StartsWith("One Way Wall Crystal") || name.StartsWith("cog_lever")) && HoldsWalls()
             ? GeoRockHold.GraceS : 0f;
 
     /// <summary>The lost swing's switch (wall_sounds+lost skips it): a held wall falls by QUICK BREAK again, silent.</summary>

@@ -43,13 +43,20 @@ internal static class ThrownSends {
     /// (NOTES 2780). It ends itself about 2.5 s after the stomp.
     /// (0.7 hits) The Widow's bells fall through the floor and recycle themselves 1 s after they land; the friend's copy
     /// ended at the line about 0.5 s in, and the rock dust it left on the floor went with it (NOTES 2687).
+    /// (0.7.3) A dead pirate's loose cannon or ball (<see cref="FollowedCorpses.IsPiece"/>) that falls into the sea blows up
+    /// about 3 s after the death, up to 9 units past the line, with its boom and shake.
+    /// (0.7.3) A pirate Cannon's shot ball (<see cref="CannonballBursts.IsBall"/>) that falls out of Bay_Fort_03 bursts within
+    /// 2 s of its last touch, as deep as y -75.5; the friend's copy went at the line without its burst (NOTES 3689). It
+    /// recycles itself after the burst.
     /// </summary>
     private static readonly string[] RunsOnNames = ["Last Judge Flame Wave", "Last Judge Stomp Wave", "Spinner AtkBell"];
 
     /// <summary>Whether an object of this name is still sent past the prune line, down to
     /// <see cref="Deepest"/>.</summary>
     public static bool RunsOn(string name, float y) =>
-        KeepsRunners() && y >= -Deepest && System.Array.Exists(RunsOnNames, name.StartsWith);
+        KeepsRunners() && y >= -Deepest &&
+        (System.Array.Exists(RunsOnNames, name.StartsWith) || FollowedCorpses.IsPiece(name) ||
+         CannonballBursts.IsBall(name));
 
     /// <summary>The Flame Wave's twin switches it off with a patch: every object ends at the line again.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -45,8 +45,13 @@ internal static class StartleFollow {
     private static IEnumerator Free(NoiseResponder npc) {
         yield return null;
         if (npc.GetComponents<PlayMakerFSM>().FirstOrDefault(f => f.FsmName == StartleRule.Fsm) is not { } fsm) yield break;
-        foreach (var action in fsm.FsmStates.SelectMany(s => s.Actions)) {
-            if (LeavesOut(Copy, action.GetType().Name)) action.Enabled = false;
+        LeaveOutWaits(fsm);
+    }
+
+    /// <summary>A talk on a copied body no longer waits for the body's clips.</summary>
+    public static void LeaveOutWaits(PlayMakerFSM talk) {
+        foreach (var action in talk.FsmStates.SelectMany(s => s.Actions)) {
+            if (LeavesOut(BodyOf(talk), action.GetType().Name)) action.Enabled = false;
         }
     }
 

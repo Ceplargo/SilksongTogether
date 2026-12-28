@@ -73,6 +73,20 @@ public class SaveSyncRulesTests {
     [Fact]
     public void No_kind_falls_back_to_legacy() => Assert.True(SaveSyncRules.IsShared(null, true, false));
 
+    // (0.7.3) a join accepted while playing: the friend's part of a 0.7.2 mod save has no value of the bay's, so the
+    // friend's own save's would stay; those start over, the loadout by its own rule
+    [Fact]
+    public void Values_the_join_leaves_out_start_over() => Assert.Equal(
+        ["TavernDiceGameBank", "BoatbugGameScore"],
+        SaveSyncRules.LeftOut(["geo", "TavernDiceGameBank", Loadout.FieldName, "BoatbugGameScore"], name => name == "geo"));
+
+    // (0.7.3) the compiled checks are of fields that never change: the first join makes them, a later one keeps them
+    [Theory]
+    [InlineData(0, 1295, true)]
+    [InlineData(1295, 1295, false)]
+    public void The_field_checks_are_compiled_once(int made, int fields, bool compiles) =>
+        Assert.Equal(compiles, SaveSyncRules.CompilesChecks(made, fields));
+
     // (0.3.22) A join's save with one value that throws on apply: the values after it still land, and it is reported
     [Fact]
     public void One_bad_value_does_not_stop_the_rest() {

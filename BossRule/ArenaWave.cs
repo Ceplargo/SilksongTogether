@@ -83,6 +83,13 @@ internal static class ArenaWave {
     /// </summary>
     public static bool Gone(int? hp) => hp <= 0;
 
+    /// <summary>
+    /// (0.7.3) Whether a wave's child is scenery that holds a living enemy: Bay_Fort_04's hammocks, health 0 from the
+    /// start (began), are the wave's children and each has a pirate asleep in it. The takeover took all four for the
+    /// runner's kills, their pirates with them. inside: the health of the enemies in it.
+    /// </summary>
+    public static bool Holds(int? began, IEnumerable<int> inside) => began <= 0 && inside.Any(hp => hp > 0);
+
     /// <summary>Whether this game has just taken over the room's arenas: it followed them, and it runs the room now.</summary>
     public static bool TakesOver(bool followed, bool sceneHostNow) => followed && sceneHostNow;
 

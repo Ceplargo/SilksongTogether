@@ -73,7 +73,7 @@ internal class BossRuleClientAddon : ClientAddon {
         _sendReady = scene => sender.SendSingleData(BossPacketId.BossReady, new BossReady { Scene = scene });
         receiver.RegisterPacketHandler<Outcome>(BossPacketId.Outcome, packet => {
             _spectate.OnOutcome(packet);
-            if ((OutcomeKind) packet.Kind == OutcomeKind.Won) _gate?.EndFollowed(packet.Scene);
+            if ((OutcomeKind) packet.Kind == OutcomeKind.Won) _gate?.EndFollowed(packet.Scene, BossCatalog.EndsWhenSaved(_bosses, packet.Scene));
         });
 
         // print only (a gate's friend's ground bell up 0.69 s after the host's): each arena follow message with its
@@ -96,15 +96,15 @@ internal class BossRuleClientAddon : ClientAddon {
         };
         // A cutscene's states go as collection data, each one numbered: as single data a second state in one send
         // overwrote the first. The server sends them to the room's other players only
-        _cutscenes = new CutsceneFollower(_cutsceneCatalog, (scene, name, state, seq) => {
+        _cutscenes = new CutsceneFollower(_cutsceneCatalog, (scene, name, state, seq, to) => {
             if (_connected) {
                 sender.SendCollectionData(BossPacketId.CutsceneState,
-                    new CutsceneState { Scene = scene, Name = name, State = state, Seq = seq });
+                    new CutsceneState { Scene = scene, Name = name, State = state, Seq = seq, To = to });
             }
         }, () => clientApi.ClientManager.IsSceneHost);
         // SSMP hands a collection's items to the handler one by one, in their order
         receiver.RegisterPacketHandler<CutsceneState>(BossPacketId.CutsceneState,
-            s => _cutscenes?.Received(s.Scene, s.Name, s.State, s.Seq, s.From));
+            s => _cutscenes?.Received(s.Scene, s.Name, s.State, s.Seq, s.From, s.To));
         // (0.7 sounds B, NOTES 2154) a Silk Heart's +1 asked of the server at this game's own add, given on its grant
         CutsceneFollower.SendReward = (id, run) => {
             if (!_connected) return false;
@@ -124,6 +124,7 @@ internal class BossRuleClientAddon : ClientAddon {
         MultiHits.Send = message => DoorBells.Send(MultiHitPath.Stamp(message, MultiHits.Frozen()));
         MultiHits.NotSceneHost = GroundBells.NotSceneHost;
         MultiHits.SceneHost = () => _connected && clientApi.ClientManager.IsSceneHost;
+        AngelGrabEnd.SceneHost = () => clientApi.ClientManager.IsSceneHost;
         MultiHits.Username = () => clientApi.ClientManager.Username;
         MultiHits.PlayerObject = name => clientApi.ClientManager.Players
             .FirstOrDefault(p => p.Username == name && p.IsInLocalScene)?.PlayerObject;
@@ -138,6 +139,12 @@ internal class BossRuleClientAddon : ClientAddon {
             if (_connected) sender.SendCollectionData(BossPacketId.ArenaFollow, new ArenaFollow { Scene = scene, Flag = "", State = state });
         };
         FleaPictures.Send = LiftPictures.Send;  // (0.7.2) a Flea Festival game's sprites, to the room's other players
+        NpcPlaces.Send = LiftPictures.Send;  // (0.7.3) where the bay's bartender and attendant are, to the room's other players
+        NpcPlaces.SceneHost = () => clientApi.ClientManager.IsSceneHost;
+        NpcPlaces.Username = () => clientApi.ClientManager.Username;
+        NpcPlaces.Friends = into => HiddenAreas.Friends?.Invoke(into);
+        clientApi.ClientManager.PlayerEnterSceneEvent += _ => NpcPlaces.Came();
+        clientApi.ClientManager.PlayerLeaveSceneEvent += player => NpcPlaces.Left(player.Username);
         LampFollow.Send = TrapFollow.Send;  // (0.7 looks) a hero in or out of a weaver heat lamp, to the room's other players
         RumbleFollow.Send = TrapFollow.Send;  // (0.7.2) a world rumble or dust storm this game drew, to the room's other players
         RumbleFollow.NotSceneHost = GroundBells.NotSceneHost;
@@ -151,18 +158,37 @@ internal class BossRuleClientAddon : ClientAddon {
         RockBreaks.SceneHost = () => _connected && clientApi.ClientManager.IsSceneHost;
         RockBreaks.NotSceneHost = GroundBells.NotSceneHost;
         BrokenProps.Username = () => clientApi.ClientManager.Username;
+        ShipsBack.Send = TrapFollow.Send;  // (0.7.3) an airship made anew by a fall
+        ShipsBack.Company = () => BrokenProps.Company!();
+        BenchRests.Send = TrapFollow.Send;  // (0.7.3) this player's rest at a bench
+        BenchRests.Company = () => _connected && BrokenProps.Company!();
+        BenchRests.SceneHost = () => clientApi.ClientManager.IsSceneHost;
+        SubsRise.Send = TrapFollow.Send;  // (0.7.3) a submarine that rose for one player
+        SubsRise.Company = () => BrokenProps.Company!();
+        EggBreaks.Send = TrapFollow.Send;  // (0.7.3) a jelly egg that broke in this game
+        EggBreaks.Company = () => _connected && BrokenProps.Company!();
         BrokenProps.Company = () => clientApi.ClientManager.Players.Any(p => p.IsInLocalScene);
         BreakDraws.Company = () => _connected && BrokenProps.Company();
         TrapdoorFollow.Send = TrapFollow.Send;  // (0.7 sounds A) a dock pipe trapdoor opened, to the room's other players
         PlateFollow.Send = TrapFollow.Send;  // (0.4) a pressure plate pressed (Dock_15's steam door), to the room's other players
+        CocoonFollow.Send = LiftPictures.Send;  // (0.7.3) the scene host's Health Cocoon stirs, to the room's other players
+        CocoonFollow.NotSceneHost = GroundBells.NotSceneHost;
+        SporeFollow.Send = LiftPictures.Send;  // (0.7.3) a saltspore set off, to the room's other players; not logged
         MiteTrapFollow.Send = TrapFollow.Send;  // (0.7 hits) this game's hero in a waiting Mite Trap, to the room's other players
         JailerCatches.Send = TrapFollow.Send;  // (0.7.1 hits) this game's hero caught by a Slab Jailer, to the room's other players
         JailerCatches.SceneHost = MultiHits.SceneHost;
+        ClamGrabs.Send = TrapFollow.Send;  // (0.7.3) this game's hero in a Clam Goomba's mouth, to the room's other players
+        ClamGrabs.SceneHost = MultiHits.SceneHost;
         MiteTrapHold.Send = TrapFollow.Send;  // (0.7.1 looks, S20) that hero held in it and let go, to the room's other players
         ClockFollow.Send = TrapFollow.Send;  // (0.4 world Task 16) own-clock hazards' phases, to the room's other players
         ClockFollow.SceneHost = () => _connected && clientApi.ClientManager.IsSceneHost; ClockFollow.Connected = () => _connected;
         clientApi.ClientManager.SceneHostChangedEvent += _ => ClockFollow.HostChanged();  // (0.7 looks) another sender's clock
         StepFollow.Send = TrapFollow.Send;  // (0.5 World B) the grind platforms' and junk chutes' steps, to the room
+        // (0.7.3) the storm island's rising sea, one for the room; several words a second, so none is logged
+        SeaFollow.Send = LiftPictures.Send; SeaFollow.Client = clientApi.ClientManager;
+        clientApi.ClientManager.SceneHostChangedEvent += _ => SeaFollow.HostChanged();
+        // (0.7.3) the bay's lightning and passing islands, a few words a second: not logged either
+        SkyFollow.Send = LiftPictures.Send; SkyFollow.SceneHost = ClockFollow.SceneHost;
         StepFollow.SceneHost = ClockFollow.SceneHost; StepFollow.Connected = ClockFollow.Connected;
         MazeFollow.Send = TrapFollow.Send; MazeFollow.SceneHost = ClockFollow.SceneHost;  // (0.5 World B) the Dust Maze's trap layout
         LilyTrapFollow.Send = TrapFollow.Send; LilyTrapFollow.SceneHost = ClockFollow.SceneHost;  // (0.7.1) the lily pads that bite
@@ -233,6 +259,24 @@ internal class BossRuleClientAddon : ClientAddon {
             // (0.7.2) another player plays a Flea Festival game there; not logged, as it is sent
             if (packet.State.StartsWith(FleaPictures.Prefix)) {
                 if (GameManager.SilentInstance?.sceneName == packet.Scene) FleaPictures.Echo(packet.State.Substring(FleaPictures.Prefix.Length));
+                return;
+            }
+
+            // (0.7.3) where the bay's bartender and attendant are in the leading game, told every 2 s: not logged
+            if (packet.State.StartsWith(NpcPlaces.Prefix)) {
+                if (GameManager.SilentInstance?.sceneName == packet.Scene) NpcPlaces.Echo(packet.State.Substring(NpcPlaces.Prefix.Length));
+                return;
+            }
+
+            // (0.7.3) the rising sea: another player's start or catch, or the scene host's height
+            if (packet.State.StartsWith(RisingSea.Prefix)) {
+                SeaFollow.Echo(packet.State.Substring(RisingSea.Prefix.Length));
+                return;
+            }
+
+            // (0.7.3) the bay's sky: the scene host's draw, or an ask for it
+            if (packet.State.StartsWith(SkyPicks.Prefix)) {
+                if (GameManager.SilentInstance?.sceneName == packet.Scene) SkyFollow.Echo(packet.State.Substring(SkyPicks.Prefix.Length));
                 return;
             }
 
@@ -405,6 +449,17 @@ internal class BossRuleClientAddon : ClientAddon {
             // (0.7.1 world) a player who came in asks for the props broken there, and the answer to this game's ask
             if (packet.State.StartsWith(BrokenProps.AskPrefix)) {
                 BrokenProps.Asked(packet.Scene, packet.State.Substring(BrokenProps.AskPrefix.Length));
+                SubsRise.Asked();
+                EggBreaks.Asked(packet.Scene);
+                return;
+            }
+            // (0.7.3) a jelly egg broke in another game, or had before this player came in
+            if (packet.State.StartsWith(EggBreaks.Prefix)) {
+                EggBreaks.Heard(packet.Scene, packet.State.Substring(EggBreaks.Prefix.Length), late: false);
+                return;
+            }
+            if (packet.State.StartsWith(EggBreaks.TellPrefix)) {
+                EggBreaks.Heard(packet.Scene, packet.State.Substring(EggBreaks.TellPrefix.Length), late: true);
                 return;
             }
             if (BreakDraws.Heard(packet.Scene, packet.State)) return;
@@ -414,6 +469,21 @@ internal class BossRuleClientAddon : ClientAddon {
             }
             if (packet.State.StartsWith(BrokenProps.NewsPrefix)) {
                 BrokenProps.Heard(packet.Scene, packet.State.Substring(BrokenProps.NewsPrefix.Length));
+                return;
+            }
+            // (0.7.3) a fall made an airship anew in another game
+            if (packet.State.StartsWith(ShipsBack.Prefix)) {
+                ShipsBack.Heard(packet.Scene, packet.State.Substring(ShipsBack.Prefix.Length));
+                return;
+            }
+            // (0.7.3) another player rested at a bench
+            if (packet.State == BenchRests.Prefix) {
+                BenchRests.Heard(packet.Scene);
+                return;
+            }
+            // (0.7.3) a submarine rose in another game
+            if (packet.State.StartsWith(SubsRise.Prefix)) {
+                SubsRise.Heard(packet.Scene, packet.State.Substring(SubsRise.Prefix.Length));
                 return;
             }
             if (packet.State.StartsWith(BrokenProps.TellPrefix)) {
@@ -430,6 +500,16 @@ internal class BossRuleClientAddon : ClientAddon {
                 PlateFollow.Echo(packet.State.Substring(PlateFollow.Prefix.Length));
                 return;
             }
+            // (0.7.3) the scene host's Health Cocoon stirs: this game's too
+            if (packet.State.StartsWith(CocoonFollow.Prefix)) {
+                CocoonFollow.Echo(packet.Scene, packet.State.Substring(CocoonFollow.Prefix.Length));
+                return;
+            }
+            // (0.7.3) a saltspore was set off in another game there: this game's bursts too
+            if (packet.State.StartsWith(SporeFollow.Prefix)) {
+                SporeFollow.Echo(packet.Scene, packet.State.Substring(SporeFollow.Prefix.Length));
+                return;
+            }
             // (0.7 hits) another player stepped into a waiting Mite Trap: it springs here, if this game runs it
             if (packet.State.StartsWith(MiteTrapFollow.Prefix)) {
                 MiteTrapFollow.Echo(packet.State.Substring(MiteTrapFollow.Prefix.Length));
@@ -440,9 +520,19 @@ internal class BossRuleClientAddon : ClientAddon {
                 if (GameManager.SilentInstance?.sceneName == packet.Scene) MiteTrapHold.Echo(packet.State.Substring(MiteTrapHold.Prefix.Length));
                 return;
             }
+            // (0.7.3) another player in a Clam Goomba's mouth: the clam shows it here, if this game runs it
+            if (packet.State.StartsWith(ClamGrab.Prefix)) {
+                if (GameManager.SilentInstance?.sceneName == packet.Scene) ClamGrabs.Echo(packet.State.Substring(ClamGrab.Prefix.Length));
+                return;
+            }
             // (0.7.1 hits) another player caught by the room's Slab Jailer, or let go: he shows it here, if this game runs him
             if (packet.State.StartsWith(JailerCatch.Prefix)) {
                 JailerCatches.Echo(packet.State.Substring(JailerCatch.Prefix.Length));
+                return;
+            }
+            // (0.7.3) another player stuck in the Slab flies' spit, a step of it or its end: its copy here looks the same
+            if (packet.State.StartsWith(SpitPicture.Prefix)) {
+                SpitPictures.Echo(packet.Scene, packet.State.Substring(SpitPicture.Prefix.Length));
                 return;
             }
             // (0.4) another player's hero hidden or shown in its game: its copy here the same
@@ -550,6 +640,7 @@ internal class BossRuleClientAddon : ClientAddon {
         };
         clientApi.ClientManager.DisconnectEvent += () => {
             JailerCatches.Alone();
+            SpitPictures.Clear();
             _connected = false;
             HeartRooms.Told("");
             DialogueHooks.Send = null;
@@ -614,6 +705,7 @@ internal class BossRuleClientAddon : ClientAddon {
         }
 
         _gate.Tick();
+        StartGate.EndWaiting();
         _follower!.Tick();
         if (_connected) _cutscenes!.Tick();
         if (_connected) _roomEnd!.Tick(_bosses, GameManager.SilentInstance?.sceneName);
@@ -621,13 +713,20 @@ internal class BossRuleClientAddon : ClientAddon {
         GroundBells.Tick();
         GroundPins.Tick();
         BreakDraws.Tick();
+        NpcPlaces.Tick(_connected);
         if (_connected) BrokenProps.Tick();
+        if (_connected) ShipsBack.Tick();
+        if (_connected) SubsRise.Tick();
+        if (_connected) TownFarewell.Tick();
+        BenchRests.Tick();
+        SubsRise.LeaveTick();
         StrayConches.Tick();
         DirectorTakeover.Tick();
         MultiHits.Tick();
         ArenaWins.Tick();
         if (_connected) SlabCrests.Tick();
         if (_connected) SlabFights.Tick();
+        ArenaAhead.Tick();
         ArenaHold.Tick();
         LavaHold.Tick();
         LaceLift.Tick();
@@ -638,10 +737,13 @@ internal class BossRuleClientAddon : ClientAddon {
         if (_connected) TrapFollow.Tick();
         if (_connected) ClockFollow.Tick();
         if (_connected) LavaPlatform.Tick();
+        SkyFollow.Tick(_connected);  // out of a session too: a timer held as the connection went draws again
         LiftPictures.Tick();  // out of a session too: a picture up as the connection went still goes
         FleaPictures.Tick();  // the same
         JailerCatches.Tick();  // out of a session too: a hero held as the connection went is still carried off or let go
+        ClamGrabs.Tick();  // the same
         MiteTrapHold.Tick();  // out of a session too: a hero held as the connection went is let go
+        if (_connected) AngelGrabEnd.Tick();
         if (_connected) StepFollow.Tick();
         if (_connected) MazeFollow.Tick();
         LaceHeart.Tick();

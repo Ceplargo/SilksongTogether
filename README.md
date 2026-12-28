@@ -4,14 +4,14 @@
 
 It's an unofficial mod and a work in progress. **Acts 1, 2 and 3 are playable:** their areas, bosses and enemies were played with two players and fixed wherever the two screens played differently. Groups of three or four aren't tested yet ([roadmap](#roadmap)).
 
-It works with the game's Sea of Sorrow update. The new Sea of Sorrow area itself hasn't been tested in co-op yet, so expect more differences between screens there.
+It works with the game's Sea of Sorrow update, and the new Sea of Sorrow area is playable together too: its story, wishes, trips, enemies and bosses.
 
 **[Download the newest release](https://github.com/Ceplargo/SilksongTogether/releases/latest)**
 
 ## Get it
 
 1. Open [Releases](https://github.com/Ceplargo/SilksongTogether/releases/latest) and download `SilksongTogether-<version>.zip`.
-2. Unzip it and double-click `Install Silksong Together.bat`. It finds your Steam game, copies your saves to a backup folder and installs the mod. `INSTALL.txt` in the zip walks you through every step, and through installing by hand.
+2. Close the game and back up your saves (`INSTALL.txt` in the zip says how), then unzip everything into your game folder: in Steam, right-click the game, then Manage, then Browse local files. `winhttp.dll` must sit next to `Hollow Knight Silksong.exe`. `INSTALL.txt` walks you through every step.
 3. Everyone who plays together needs the same version. If yours differs from the host's, joining stops with a line that names both versions.
 
 You need the Steam version of the game, on Windows. Invites go through Steam.
@@ -61,7 +61,7 @@ You need the Steam version of the game, on Windows. Invites go through Steam.
 | 0.7 | Works with the game's Sea of Sorrow update; boss polish, part 1: the Act 1 bosses the same on every screen, sounds and effects included (out) |
 | 0.7.1 | Fixes for many of the small differences listed in 0.7's notes, and two Act 2 bosses, Trobbio and the Cogwork Dancers, the same on every screen (out) |
 | 0.7.2 | Fixes for known problems in 0.7.1's notes, the Sea of Sorrow crest first; reviving and finding each other; invite codes through Steam; then Act 2's cutscenes, memories and quests (out) |
-| 0.7.3 | Sea of Sorrow: the whole new area together |
+| 0.7.3 | Sea of Sorrow: the whole new area together (out) |
 | 0.8 | Boss polish part 2 (Acts 2 and 3), then the small differences between screens, a group of areas at a time |
 | 0.9 | Groups of 3 and 4 tested |
 | 1.0 | The whole game |
@@ -81,7 +81,7 @@ Please send problems with this mod here, not to the authors of SSMP.
 
 ## Remove the mod
 
-Close the game, then double-click `Uninstall Silksong Together.bat` (in the unzipped folder or in your game folder). By hand instead: delete `BepInEx`, `winhttp.dll`, `doorstop_config.ini` and `.doorstop_version` from your game folder. `INSTALL.txt` also says where the mod's own save files are. Steam's own game files are never changed.
+Close the game, then delete `BepInEx`, `winhttp.dll`, `doorstop_config.ini` and `.doorstop_version` from your game folder. `INSTALL.txt` says what to keep if you have other mods, and where the mod's own save files are. Steam's own game files are never changed.
 
 ## For developers
 

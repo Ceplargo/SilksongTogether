@@ -6,6 +6,7 @@ using MonoMod.RuntimeDetour;
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
+using TeamCherry.SharedUtils;
 using UnityEngine;
 using Logger = SSMP.Logging.Logger;
 
@@ -126,6 +127,18 @@ internal class HealthManagerComponent : EntityComponent {
     /// <summary>(coop, 0.6 world A) MonoMod hook for BlackThreadState.OnStart, made once: a copy's destroyed cached
     /// sprites go before its first threaded setup (<see cref="DropDestroyedSprites"/>).</summary>
     private static Hook? _threadStartHook;
+
+    /// <summary>(coop, 0.7.3) See <see cref="OnBlueUpdate"/>.</summary>
+    private static Hook? _blueHealHook;
+
+    /// <summary>(coop, 0.7.3) See <see cref="OnCorpseVoice"/>.</summary>
+    private static Hook? _corpseVoiceHook;
+
+    /// <summary>(coop, 0.7.3) See <see cref="OnCorpseBreaks"/>.</summary>
+    private static Hook? _corpseBreakHook;
+
+    /// <summary>(coop, 0.7.3) See <see cref="OnFlingOnStart"/>.</summary>
+    private static Hook? _flingOnStartHook;
 
     private static readonly FieldInfo? ThreadSpritesField = typeof(BlackThreadState).GetField("tk2dSprites", HookBindingFlags);
 
@@ -275,6 +288,22 @@ internal class HealthManagerComponent : EntityComponent {
         if (_threadStartHook == null &&
             typeof(BlackThreadState).GetMethod(nameof(BlackThreadState.OnStart), HookBindingFlags) is { } onStart) {
             _threadStartHook = new Hook(onStart, OnThreadStart);
+        }
+
+        if (_blueHealHook == null && typeof(LifebloodState).GetMethod("Update", HookBindingFlags) is { } blueUpdate) {
+            _blueHealHook = new Hook(blueUpdate, OnBlueUpdate);
+        }
+
+        if (_corpseVoiceHook == null && typeof(ActiveCorpse).GetMethod("PlayVoice", HookBindingFlags) is { } playVoice) {
+            _corpseVoiceHook = new Hook(playVoice, OnCorpseVoice);
+        }
+
+        if (_corpseBreakHook == null && typeof(FlingUtils).GetMethod(nameof(FlingUtils.FlingChildren), BindingFlags.Static | BindingFlags.Public) is { } breaks) {
+            _corpseBreakHook = new Hook(breaks, OnCorpseBreaks);
+        }
+
+        if (_flingOnStartHook == null && typeof(FlingChildrenOnStart).GetMethod("DoFling", HookBindingFlags) is { } fling) {
+            _flingOnStartHook = new Hook(fling, OnFlingOnStart);
         }
 
         MonoBehaviourUtil.Instance.OnUpdateEvent += OnUpdate;
@@ -654,7 +683,23 @@ internal class HealthManagerComponent : EntityComponent {
 
     /// <summary>The scene host's game: the thrown component's number for a corpse that is followed, else 0.</summary>
     private byte NumberCorpse(GameObject corpse) =>
-        FollowsCorpse(corpse.name) ? TrackCorpse?.Invoke(corpse) ?? 0 : (byte) 0;
+        FollowsCorpse(corpse.name) || Piece(corpse) != null ? TrackCorpse?.Invoke(Piece(corpse) ?? corpse) ?? 0 : (byte) 0;
+
+    /// <summary>(coop, 0.7.3) The piece of a corpse that follows the scene host's (FollowedCorpses.PieceOf), or null. Asked
+    /// as it dies: a new corpse throws its parts a frame later. One the pool gives again throws them as it is spawned, so its
+    /// piece has left already: it is among the parts thrown last (OnCorpseBreaks).</summary>
+    private static GameObject? Piece(GameObject corpse) {
+        if (FollowedCorpses.PieceOf(corpse.name) is not { } path) return null;
+        var piece = corpse.transform.Find(path);
+        if (piece == null && _thrown.Parts != null && _thrown.Frame == Time.frameCount) {
+            piece = _thrown.Parts.transform.Find(FollowedCorpses.InParts(path));
+        }
+
+        return piece != null ? piece.gameObject : null;
+    }
+
+    /// <summary>(coop, 0.7.3) The holder of the parts a corpse threw last, and the frame of it.</summary>
+    private static (GameObject? Parts, int Frame) _thrown;
 
     /// <summary>
     /// (0.7.2) The other games: a copied SimulateDeath's corpse follows the scene host's of that number, as a death's
@@ -663,7 +708,7 @@ internal class HealthManagerComponent : EntityComponent {
     internal static void FollowHostCorpse(GameObject enemy, byte number, GameObject corpse) {
         var manager = enemy.GetComponent<HealthManager>();
         if (number != 0 && manager != null && ByManager.TryGetValue(manager.GetInstanceID(), out var c)) {
-            c.FollowCorpse?.Invoke(number, corpse);
+            c.FollowCorpse?.Invoke(number, Piece(corpse) ?? corpse);
         }
     }
 
@@ -769,6 +814,7 @@ internal class HealthManagerComponent : EntityComponent {
             data.Packet.Write(_hostCorpse.transform.eulerAngles.z);
             data.Packet.Write(corpseRigidbody?.linearVelocity.x ?? 0f);
             data.Packet.Write(corpseRigidbody?.linearVelocity.y ?? 0f);
+            ShareCries(_hostCorpse, corpsePosition, corpseRigidbody?.linearVelocity ?? Vector2.zero);
             // (coop) the thrown component's number for it, 0 when it is not followed
             data.Packet.Write(NumberCorpse(_hostCorpse));
         }
@@ -799,6 +845,16 @@ internal class HealthManagerComponent : EntityComponent {
         var observedHealthManager = IsControlled ? _healthManager.Client : _healthManager.Host;
         if (observedHealthManager == null) {
             return;
+        }
+
+        // (coop, 0.7.3) the same drops as BattleWave.WaveStarted emptied on the original (WaveDrops)
+        if (_healthManager.Client is { } copy && copy && _healthManager.Host is { } original && original &&
+            WaveDrops.Empties(original.HasClearedItemDrops, copy.HasClearedItemDrops)) {
+            copy.SetGeoSmall(0);
+            copy.SetGeoMedium(0);
+            copy.SetGeoLarge(0);
+            copy.SetShellShards(0);
+            copy.ClearItemDropsBattleScene();
         }
 
         // (coop) another player's landed hits, here in every game: the scene host's of the others (B), and in the
@@ -999,8 +1055,9 @@ internal class HealthManagerComponent : EntityComponent {
 
                 if (hasCorpseSnapshot && _clientCorpse != null) {
                     ApplyCorpseSnapshot(_clientCorpse, corpsePosition, corpseRotation, corpseVelocity);
+                    ShareCries(_clientCorpse, corpsePosition, corpseVelocity);
                     if (corpseNumber != 0) {
-                        FollowCorpse?.Invoke(corpseNumber, _clientCorpse);
+                        FollowCorpse?.Invoke(corpseNumber, Piece(_clientCorpse) ?? _clientCorpse);
                         // (coop, 0.3.23) its fuse goes off with the scene host's corpse (CorpseFuse)
                         CorpseFuse.Start(_clientCorpse);
                     }
@@ -1115,7 +1172,7 @@ internal class HealthManagerComponent : EntityComponent {
         var kind = data.Packet.ReadInt();
 
         if (alreadyInSceneUpdate) {
-            ResetHealthOrderingForEpoch(healthEpoch, "in-scene update");
+            ResetHealthOrderingForEpoch(TakeoverHealth.SnapshotEpoch(_lastReceivedHealthEpoch, healthEpoch), "in-scene update");
             ApplyHp(newHp, triggerHostDeath: false);
         } else {
             // Cache once; avoids re-evaluating the IsControlled check twice below on every packet
@@ -1175,6 +1232,7 @@ internal class HealthManagerComponent : EntityComponent {
 
             var before = GetCurrentHp();
             ApplyHp(currentHp + change, triggerHostDeath: true);
+            if (isControlled) ShowBlueHeal(change);
             if (merges) {
                 _lastHp = lastSent + change;
             }
@@ -1187,6 +1245,137 @@ internal class HealthManagerComponent : EntityComponent {
                              $"last sent {lastSent} to {_lastHp}, controlled {isControlled}, stun {stun}, kind {kind}");
             }
         }
+    }
+
+    /// <summary>(coop, 0.7.3) A blue enemy's copy leaves its healing to the scene host's game (BlueHeal).</summary>
+    private static void OnBlueUpdate(Action<LifebloodState> orig, LifebloodState self) {
+        var manager = self.healthManager;
+        if (manager == null || !ByManager.TryGetValue(manager.GetInstanceID(), out var c)) {
+            orig(self);
+            return;
+        }
+
+        var copy = c._clientId == manager.GetInstanceID();
+        if (!BlueHeal.HealsAlone(copy && c.IsControlled)) return;
+        var before = manager.hp;
+        orig(self);
+        if (!copy && !c.IsControlled && BlueHeal.TellsNow(before, manager.hp)) c.SendHealth(manager);
+    }
+
+    /// <summary>(coop, 0.7.3) A corpse that picks its cries by its death's message (DeathCry): the numbers, and how many
+    /// it gave.</summary>
+    private sealed class Cry {
+        public float X, Y, SpeedX, SpeedY;
+        public int Given;
+    }
+
+    private static readonly ConditionalWeakTable<ActiveCorpse, Cry> Cries = new();
+
+    /// <summary>(coop, 0.7.3) In both games, as a death's message goes out and as it comes in: the corpse's cries are picked
+    /// by it. A fresh corpse cries first in its Start, after this; a pooled one has cried by now, and only its landing
+    /// follows.</summary>
+    private static void ShareCries(GameObject corpse, Vector2 at, Vector2 speed) {
+        foreach (var body in corpse.GetComponentsInChildren<ActiveCorpse>(true)) {
+            Cries.Remove(body);
+            Cries.Add(body, new Cry { X = at.x, Y = at.y, SpeedX = speed.x, SpeedY = speed.y });
+        }
+
+        if (!DeathCry.SharesPieces() || !corpse.TryGetComponent<Corpse>(out _)) return;
+        var broken = Breaks.GetOrCreateValue(corpse.transform);
+        broken.Death = new Cry { X = at.x, Y = at.y, SpeedX = speed.x, SpeedY = speed.y };
+        // one that breaks as it dies threw them in this frame, before its message: from where the scene host's died, and
+        // again by that message
+        if (broken.Frame != Time.frameCount || broken.Threw.Parent == null) return;
+        broken.Threw.Parent.transform.position += (Vector3) (at - broken.From);
+        _breaking = corpse.transform;
+        try {
+            FlingUtils.FlingChildren(broken.Threw, corpse.transform, Vector3.zero, broken.Depths);
+        } finally {
+            _breaking = null;
+        }
+    }
+
+    /// <summary>(coop, 0.7.3) A corpse whose pieces fly alike in every game (DeathCry.Pieces): its death's message, and its
+    /// latest throw, the frame of it and where the corpse was then.</summary>
+    private sealed class Broken {
+        public Cry? Death;
+        public FlingUtils.ChildrenConfig Threw;
+        public MinMaxFloat? Depths;
+        public Vector2 From;
+        public int Frame = -1;
+    }
+
+    private static readonly ConditionalWeakTable<Transform, Broken> Breaks = new();
+
+    private delegate void FlingHook(FlingUtils.ChildrenConfig config, Transform from, Vector3 offset, MinMaxFloat? depths);
+
+    /// <summary>(coop, 0.7.3) The corpse whose FlingChildrenOnStart throws just now: it names the pieces' own holder as the
+    /// throw's place, which has left the corpse by then (a Clam Air's shell).</summary>
+    private static Transform? _breaking;
+
+    private static void OnFlingOnStart(Action<FlingChildrenOnStart> orig, FlingChildrenOnStart self) {
+        _breaking = self.transform;
+        try {
+            orig(self);
+        } finally {
+            _breaking = null;
+        }
+    }
+
+    /// <summary>(coop, 0.7.3) A corpse of any kind (CorpseChunker, CorpseRegular, FlingChildrenOnStart) throws its pieces: by
+    /// its death's message once that is known, else kept for it (ShareCries).</summary>
+    private static void OnCorpseBreaks(FlingHook orig, FlingUtils.ChildrenConfig config, Transform from, Vector3 offset,
+        MinMaxFloat? depths) {
+        _thrown = (config.Parent, Time.frameCount);
+        var corpse = _breaking != null ? _breaking : from;
+        if (corpse == null || !DeathCry.SharesPieces() || !corpse.TryGetComponent<Corpse>(out _)) {
+            orig(config, from!, offset, depths);
+            return;
+        }
+
+        var broken = Breaks.GetOrCreateValue(corpse);
+        (broken.Threw, broken.Depths, broken.From, broken.Frame) = (config, depths, corpse.position, Time.frameCount);
+        if (broken.Death is not { } death) {
+            orig(config, from, offset, depths);
+            return;
+        }
+
+        var own = UnityEngine.Random.state;
+        UnityEngine.Random.InitState(DeathCry.Pick(death.X, death.Y, death.SpeedX, death.SpeedY, DeathCry.Pieces));
+        try {
+            orig(config, from, offset, depths);
+        } finally {
+            UnityEngine.Random.state = own;
+        }
+    }
+
+    /// <summary>(coop, 0.7.3) A corpse's cry: the table's pick, pitch and volume by the death's message, and as if it were the
+    /// table's first, since the two games' tables remember different picks before it.</summary>
+    private static void OnCorpseVoice(Action<ActiveCorpse, RandomAudioClipTable> orig, ActiveCorpse self, RandomAudioClipTable table) {
+        if (table == null || !Cries.TryGetValue(self, out var cry) || !DeathCry.Shares()) {
+            orig(self, table!);
+            return;
+        }
+
+        var own = UnityEngine.Random.state;
+        UnityEngine.Random.InitState(DeathCry.Pick(cry.X, cry.Y, cry.SpeedX, cry.SpeedY, cry.Given++));
+        table.previousClip = null;
+        table.currentProbabilities = null;
+        try {
+            orig(self, table);
+        } finally {
+            UnityEngine.Random.state = own;
+        }
+    }
+
+    /// <summary>(coop, 0.7.3) The scene host's blue enemy healed itself: its copy's glow and sound, as the game's own.</summary>
+    private void ShowBlueHeal(int change) {
+        var copy = _healthManager.Client;
+        if (copy == null || copy.hp <= 0 || !copy.TryGetComponent<LifebloodState>(out var blue) ||
+            blue.healEffect == null || !BlueHeal.Shows(change, blue.healAmount)) return;
+        blue.healEffect.SetActive(false);
+        blue.healEffect.SetActive(true);
+        if (blue.spriteFlash != null) blue.spriteFlash.flashHealBlue();
     }
 
     /// <summary>

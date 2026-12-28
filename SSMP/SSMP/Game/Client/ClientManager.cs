@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using GlobalEnums;
 using Steamworks;
 using SSMP.Animation;
@@ -126,6 +128,10 @@ internal class ClientManager : IClientManager {
     /// This is used to determine whether to apply save data from the server to the client and warp them to a bench.
     /// </summary>
     private bool _autoConnect;
+
+    /// <summary>(coop, 0.7.3) The join that waits for the player's own game to be saved (<see cref="SaveThenJoin"/>), or null.
+    /// </summary>
+    private Action? _joinAfterSave;
 
     /// <summary>
     /// The username that was last used to connect with.
@@ -289,14 +295,37 @@ internal class ClientManager : IClientManager {
         // Register handlers for events from UI
         _uiManager.RequestClientConnectEvent +=
             (address, port, username, transportType, autoConnect, inviteSecret) => {
-                _autoConnect = autoConnect;
-                Connect(address, port, username, transportType, inviteSecret);
+                // (coop, 0.7.3) every way into a join comes through here: a Steam invite, a code, Direct IP
+                if (!autoConnect && RefusesHost()) return;
+
+                void Join() {
+                    _autoConnect = autoConnect;
+                    Connect(address, port, username, transportType, inviteSecret);
+                }
+
+                if (autoConnect || !OwnSave.SavesFirst() || !OwnSave.InOwnGame(_netClient.IsConnected)) {
+                    _joinAfterSave = null;
+                    Join();
+                    return;
+                }
+
+                var waits = _joinAfterSave != null;
+                _joinAfterSave = Join; // of two invites the later one
+                if (!waits) MonoBehaviourUtil.Instance.StartCoroutine(SaveThenJoin());
             };
         _uiManager.RequestClientDisconnectEvent += Disconnect;
         _uiManager.RequestServerStartHostEvent += (_, _, _, _, _) => { _saveManager.IsHostingServer = true; };
         _uiManager.RequestServerStopHostEvent += () => { _saveManager.IsHostingServer = false; };
 
         UiManager.ChatInputEvent += OnChatInput;
+
+        try {
+            OwnSave.Register();
+        } catch (Exception e) {
+            Logger.Error($"Could not hook the game's saves, a join doesn't see one still being written:\n{e}");
+        }
+
+        SteamManager.RefusesInvite = RefusesHost; // before the invite's lobby is entered, which leaves the host's own
 
         _netClient.ConnectEvent += _ => _uiManager.OnSuccessfulConnect();
         _netClient.ConnectFailedEvent += OnConnectFailed;
@@ -476,6 +505,49 @@ internal class ClientManager : IClientManager {
         }
     }
 
+    /// <summary>(coop, 0.7.3) A join taken while playing a save of one's own: that save first, then the connect.</summary>
+    private IEnumerator SaveThenJoin() {
+        var save = new OwnSave(Time.realtimeSinceStartupAsDouble);
+        try {
+            while (_joinAfterSave is { } join) {
+                switch (save.Next()) {
+                    case OwnSave.Step.Save:
+                        save.Begin();
+                        break;
+                    case OwnSave.Step.Join:
+                        _joinAfterSave = null;
+                        join();
+                        yield break;
+                    case OwnSave.Step.Refuse:
+                        RefuseJoin(OwnSave.Refusal);
+                        yield break;
+                }
+
+                yield return null;
+            }
+        } finally {
+            _joinAfterSave = null;
+        }
+    }
+
+    /// <summary>(coop, 0.7.3) Whether this player hosts, and so takes no join; tells them if so.</summary>
+    private bool RefusesHost() {
+        if (!OwnSave.HostStaysHere(_saveManager.IsHostingServer)) return false;
+        RefuseJoin(OwnSave.HostRefusal);
+        return true;
+    }
+
+    /// <summary>(coop, 0.7.3) Tells a player who took a join that they did not join, and why.</summary>
+    private void RefuseJoin(string why) {
+        Logger.Warn($"(coop) No join: {why}");
+        // an invite has entered the other host's lobby already; a lobby of our own stays
+        if (SteamManager.IsInLobby && !SteamManager.IsHostingLobby) SteamManager.LeaveLobby();
+        _uiManager.OnFailedConnect(new ConnectionFailedMessageResult {
+            Reason = ConnectionFailedReason.Other, Message = why
+        });
+        UiManager.InternalChatBox.AddMessage(why);
+    }
+
     /// <summary>
     /// Connect the client to the server with the given address, port, username and TransportType.
     /// </summary>
@@ -506,7 +578,8 @@ internal class ClientManager : IClientManager {
         // Stop existing client
         if (_netClient.IsConnected) {
             Logger.Info("Client was already connected, disconnecting first");
-            Disconnect();
+            // (coop, 0.7.3) by Steam the lobby we are in is already the new game's (SteamManager.OnLobbyEnter)
+            Disconnect(transportType != TransportType.Steam);
         }
 
         // Store username, so we know what to send the server if we are connected
@@ -546,20 +619,26 @@ internal class ClientManager : IClientManager {
     }
 
     /// <inheritdoc />
-    public void Disconnect() {
+    public void Disconnect() => Disconnect(true);
+
+    /// <summary>
+    /// Disconnect from the server.
+    /// </summary>
+    /// <param name="leaveLobby">Whether to leave the Steam lobby we are in, if any.</param>
+    private void Disconnect(bool leaveLobby) {
         if (_netClient.IsConnected) {
             // Send the server that we are disconnecting
             Logger.Info("Sending PlayerDisconnect packet");
             _netClient.UpdateManager.SetPlayerDisconnect();
 
-            InternalDisconnect();
+            InternalDisconnect(leaveLobby);
         }
     }
 
     /// <summary>
     /// Internal logic for disconnecting from the server.
     /// </summary>
-    private void InternalDisconnect() {
+    private void InternalDisconnect(bool leaveLobby = true) {
         Logger.Info("Disconnecting from server");
 
         _autoConnect = false;
@@ -567,7 +646,7 @@ internal class ClientManager : IClientManager {
         _netClient.Disconnect();
 
         // Leave Steam Lobby in case we are connected
-        if (SteamManager.IsInLobby) {
+        if (leaveLobby && SteamManager.IsInLobby) {
             Logger.Info("Leaving Steam lobby.");
             SteamManager.LeaveLobby();
         }
@@ -685,6 +764,14 @@ internal class ClientManager : IClientManager {
         RegisterHooks();
         RegisterPacketHandlers();
 
+        // (coop, 0.7.3) a save the game began since, at a bench: the host's values would go into the player's own slot
+        if (!_autoConnect && OwnSave.Writing && OwnSave.InOwnGame(false)) {
+            _netClient.UpdateManager.SetPlayerDisconnect();
+            InternalDisconnect();
+            RefuseJoin(OwnSave.Refusal);
+            return;
+        }
+
         // Relay the addon order from the server info to the addon manager
         _addonManager.UpdateNetworkedAddonOrder(serverInfo.AddonOrder);
 
@@ -725,9 +812,12 @@ internal class ClientManager : IClientManager {
                 Username = playerInfo.Username,
                 Team = playerInfo.Team,
                 SkinId = playerInfo.SkinId,
-                CrestType = playerInfo.CrestType
+                CrestType = playerInfo.CrestType,
+                Dress = playerInfo.Dress
             };
         }
+
+        Dress.Own(serverInfo.Dress);
 
         // Add the username to the player if we are in-game already
         if (HeroController.instance && HeroController.instance.gameObject) {
@@ -811,6 +901,7 @@ internal class ClientManager : IClientManager {
         var playerData = new ClientPlayerData {
             Id = playerConnect.Id,
             Username = playerConnect.Username,
+            Dress = playerConnect.Dress
         };
         _playerData[playerConnect.Id] = playerData;
 
@@ -931,6 +1022,11 @@ internal class ClientManager : IClientManager {
             return;
         }
 
+        if (LeftAlready(enterSceneData.SceneName)) {
+            Logger.Info($"Player {id} entered {enterSceneData.SceneName}, which we have left, ignoring");
+            return;
+        }
+
         Logger.Info($"Player {id} entered scene");
 
         playerData.IsInLocalScene = true;
@@ -952,6 +1048,13 @@ internal class ClientManager : IClientManager {
             );
         }
     }
+
+    /// <summary>
+    /// (coop, 0.7.3) Whether this game has left that room: the server still sends its players until it hears of the new
+    /// room, and a player entering it then stood in the new room as a ghost. The switch left_ghost's twin skips.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool LeftAlready(string sceneName) => SceneManager.GetActiveScene().name != sceneName;
 
     /// <summary>
     /// Callback method for when a player leaves our scene.
@@ -1014,14 +1117,10 @@ internal class ClientManager : IClientManager {
             _mapManager.UpdatePlayerIcon(playerUpdate.Id, playerUpdate.MapPosition);
         }
 
-        if (playerUpdate.UpdateTypes.Contains(PlayerUpdateType.Animation)) {
-            foreach (var animationInfo in playerUpdate.AnimationInfos) {
-                _animationManager.OnPlayerAnimationUpdate(
-                    playerUpdate.Id,
-                    animationInfo.ClipId,
-                    animationInfo.Frame,
-                    animationInfo.EffectInfo
-                );
+        if (playerUpdate.UpdateTypes.Contains(PlayerUpdateType.Animation)
+            && _playerData.TryGetValue(playerUpdate.Id, out var playerData)) {
+            foreach (var move in playerUpdate.AnimationInfos) {
+                _animationManager.OnPlayerMove(playerUpdate.Id, move, playerData.Moves);
             }
         }
     }

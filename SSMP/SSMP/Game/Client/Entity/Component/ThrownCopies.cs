@@ -8,9 +8,19 @@ internal static class ThrownCopies {
     /// (coop, 0.7.1 looks) Whether a thrown copy's parts are its own animation's alone, as the dancers' dives are
     /// (DanceDives.OwnParts): Karmelita's row of 17 bone spears (Spear Slam), which has no FSM. The follow set each
     /// spear's parts as the scene host's last word had them, a moment behind, and its animation set them back: a clatter
-    /// at each, 81 tries for the host's 10 as a row came out, and hurt boxes 0.06 s late.
+    /// at each, 81 tries for the host's 10 as a row came out, and hurt boxes 0.06 s late. (0.7.3) And the Hulk's
+    /// jelly bomb's (OwnAhead.IsBlast): burst by its own touch, then by the host's word, its hurt box stayed on longer.
     /// </summary>
-    internal static bool OwnParts(string name) => name == "Hunter_Queen_ground_spear_set(Clone)" && PlaysSpears();
+    internal static bool OwnParts(string name) => name == "Hunter_Queen_ground_spear_set(Clone)" && PlaysSpears() ||
+                                                  CannonballBursts.IsBall(name) && CannonballBursts.Shares() ||
+                                                  name.StartsWith("Bay Kelp Jelly Bomb", System.StringComparison.Ordinal) ||
+                                                  name.StartsWith(OwnAhead.CaptainsBall, System.StringComparison.Ordinal) ||
+                                                  FollowedCorpses.IsPiece(name);
+
+    /// <summary>(0.7.3) Whether that part of a thrown copy, and what is under it, is its own animation's: a Blue Whale's
+    /// boulder's splash, set off once as it lands. Its rock's picture and hurt box stay the host's word's.</summary>
+    internal static bool OwnPart(string name, string part) =>
+        part == "Splash Effects" && name.StartsWith("Bone_Boulder BlueWhale(", System.StringComparison.Ordinal);
 
     /// <summary>(0.7.1 looks) Not inlined: a twin skips it, which gives false (the parts follow the word, as before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

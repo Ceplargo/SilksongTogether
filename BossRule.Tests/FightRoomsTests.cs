@@ -24,7 +24,7 @@ public class FightRoomsTests {
             return thread;
         }
 
-        var starts = Run(i => rooms.Start($"Room_{i}", "flag", new ushort[] { 1, 2 }));
+        var starts = Run(i => rooms.Start($"Room_{i}", "flag", new ushort[] { 1, 2 }, out _));
         var leaves = Run(_ => rooms.Left(1));
         Assert.True(starts.Join(TimeSpan.FromSeconds(60)) && leaves.Join(TimeSpan.FromSeconds(60)), "a thread hung");
         Assert.Empty(errors);
@@ -33,8 +33,8 @@ public class FightRoomsTests {
     [Fact]
     public void A_leave_ends_the_fights_it_empties_in_other_rooms_only() {
         var rooms = new FightRooms();
-        rooms.Start("Ant_19", "defeatedBoneFlyerGiant", new ushort[] { 1, 2 });
-        rooms.Start("Library_13", "defeatedTrobbio", new ushort[] { 1 });
+        rooms.Start("Ant_19", "defeatedBoneFlyerGiant", new ushort[] { 1, 2 }, out _);
+        rooms.Start("Library_13", "defeatedTrobbio", new ushort[] { 1 }, out _);
         Assert.Equal(OutcomeKind.Watch, rooms.Downed("Ant_19", 2)!.Kind);
         var ended = rooms.Left(1, stillIn: "Library_13");
         var (scene, outcome) = Assert.Single(ended);

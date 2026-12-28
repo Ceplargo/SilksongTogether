@@ -13,8 +13,8 @@ namespace SSMP.Game.Client.Entity.Component;
 
 /// <summary>(coop, 0.7 looks) The hooks on a Rubble Field's boulder spawns (SilkRubble.cs).</summary>
 internal static partial class SilkRubble {
-    private static readonly AccessTools.FieldRef<SpawnObjectFromGlobalPoolOverTimeV2, float> Timer =
-        AccessTools.FieldRefAccess<SpawnObjectFromGlobalPoolOverTimeV2, float>("timer");
+    /// <summary>The wave's own Wait, 0 as its state starts; it runs after the spawns, so a frame behind them.</summary>
+    private static readonly AccessTools.FieldRef<Wait, float> Waited = AccessTools.FieldRefAccess<Wait, float>("timer");
 
     /// <summary>The scene host's seeds.</summary>
     private static readonly System.Random Draws = new();
@@ -74,7 +74,7 @@ internal static partial class SilkRubble {
     }
 
     /// <summary>
-    /// A field's spawn with a seed: the game's own OnUpdate (SpawnObjectFromGlobalPoolOverTimeV2), its draws seeded.
+    /// A field's spawn with a seed: the game's own OnUpdate (SpawnObjectFromGlobalPoolOverTimeV2), its draws seeded, its time by Due.
     /// The boulder's FSM draws its sprite, depth, flip and whether it meets the ledges (Init, Collider?) when it
     /// starts: inside the spawn for a reused boulder, a frame later for a new one; both on the spawn's seed. Its
     /// offsets and scale come after, on a seed of their own, so neither changes how many draws the other takes.
@@ -82,17 +82,16 @@ internal static partial class SilkRubble {
     private static void Update(Action<SpawnObjectFromGlobalPoolOverTimeV2> orig, SpawnObjectFromGlobalPoolOverTimeV2 self) {
         var owner = self.Owner;
         var action = owner == null ? -1 : Array.IndexOf(self.State.Actions, self);
-        if (owner == null || SpawnSeed(owner.GetInstanceID(), action) is not { } seed) {
+        if (owner == null || SpawnSeed(owner.GetInstanceID(), action) is not { } seed ||
+            Array.Find(self.State.Actions, a => a is Wait) is not Wait wait) {
             orig(self);
             return;
         }
 
-        Timer(self) += Time.deltaTime;
-        if (Timer(self) < self.frequency.Value) {
+        if (!Due(owner.GetInstanceID(), action, Waited(wait) + Time.deltaTime, self.frequency.Value, wait.time.Value)) {
             return;
         }
 
-        Timer(self) = 0f;
         if (self.gameObject.Value == null) {
             return;
         }

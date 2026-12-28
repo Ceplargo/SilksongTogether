@@ -90,7 +90,7 @@ internal partial class GamePatcher {
     /// Cache mapping AlertRange instances to their CachedCollider to avoid frame-by-frame GetComponent allocations.
     /// Uses ConditionalWeakTable to prevent memory leaks from keeping alive AlertRange instances that should be GC'ed.
     /// </summary>
-    private static readonly ConditionalWeakTable<AlertRange, CachedCollider> AlertColliderCache = [];
+    private static readonly ConditionalWeakTable<TrackTriggerObjects, CachedCollider> AlertColliderCache = [];
 
     /// <summary>
     /// Cache mapping player GameObjects to their CachedPlayerInfo to avoid frame-by-frame native calls.
@@ -211,13 +211,29 @@ internal partial class GamePatcher {
     }
 
     /// <summary>
+    /// (coop, 0.7.3) Hook for <see cref="HutongGames.PlayMaker.Actions.CheckTrackTriggerCountV2.CheckCount"/>: a breakable
+    /// wall takes a hit with any player in its range, not only this game's own hero (<see cref="HitRanges"/>).
+    /// </summary>
+    private static bool TrackTriggerCountOnCheck(Func<HutongGames.PlayMaker.Actions.CheckTrackTriggerCountV2, bool> orig,
+        HutongGames.PlayMaker.Actions.CheckTrackTriggerCountV2 self) =>
+        orig(self) || HitRanges.IsWalls(self.Fsm.Name) && HitRanges.CopiesCount() && self.track &&
+        GetNearestPlayerInsideAlertRange(self.track) != null;
+
+    /// <summary>
     /// (coop) Whether an alert range belongs to an NPC (an <see cref="NPCControlBase"/> on it or above it), so it sees only
     /// the local hero. Cached per range, as the hook runs every frame.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     internal static bool NpcRangeSeesLocalHeroOnly(AlertRange range) {
         if (!NpcAlertRanges.TryGetValue(range, out var boxed)) {
-            boxed = new BoxedBool { Value = range.GetComponentInParent<NPCControlBase>(true) != null };
+            boxed = new BoxedBool {
+                // (0.7.3) a lever's hit range under a door's prompt is no talk range, nor is a one-way wall's under a
+                // crest's shrine (Bay_Fort_08)
+                Value = range.GetComponentInParent<NPCControlBase>(true) != null &&
+                        !(HitRanges.CopiesCount() && (HitRanges.IsLevers(range.name) || range.transform.parent &&
+                            range.transform.parent.GetComponents<PlayMakerFSM>()
+                                .Any(fsm => HitRanges.IsOneWayWalls(range.name, fsm.FsmName))))
+            };
             NpcAlertRanges.Add(range, boxed);
         }
 
@@ -344,7 +360,7 @@ internal partial class GamePatcher {
     /// </summary>
     /// <param name="alertRange">The alert range to test.</param>
     /// <returns>The nearest valid player inside the alert range, or <see langword="null"/>.</returns>
-    private static GameObject? GetNearestPlayerInsideAlertRange(AlertRange alertRange) {
+    private static GameObject? GetNearestPlayerInsideAlertRange(TrackTriggerObjects alertRange) {
         GameObject? bestPlayer = null;
         var bestDistance = float.PositiveInfinity;
 
@@ -380,7 +396,7 @@ internal partial class GamePatcher {
     /// <see langword="true"/> when the player is already tracked by the vanilla alert range or one of its colliders
     /// overlaps the alert range collider; otherwise <see langword="false"/>.
     /// </returns>
-    private static bool IsPlayerInsideAlertRange(AlertRange alertRange, GameObject player) {
+    private static bool IsPlayerInsideAlertRange(TrackTriggerObjects alertRange, GameObject player) {
         if (player == null || !player.activeInHierarchy) {
             return false;
         }

@@ -44,10 +44,13 @@ internal static class ArenaWins {
     private static readonly HashSet<string> WonHere = new();
     private static string? _room;
 
+    /// <summary>(0.7.3) Seconds from a win to the first ArenaStarts.TellSpeaker: the game's own BATTLE END comes first.</summary>
+    private const float TellAfter = 5f;
+
     /// <summary>(0.7.2) This room loads again under its own name (RoomAgain): a new room to this follow.</summary>
     public static void LeftRoom() => _room = null;
 
-    private static float _nextLook, _nextSend;
+    private static float _nextLook, _nextSend, _nextTell;
     private static readonly RoomCatalog Rooms = new();
 
     /// <summary>
@@ -60,6 +63,7 @@ internal static class ArenaWins {
             StartGate.BattleCompleted(__instance)) return;
         NewRoom(room);
         WonHere.Add(PathOf(__instance.transform));
+        _nextTell = Time.unscaledTime + TellAfter;
         try {
             Send?.Invoke(room, Prefix + PathOf(__instance.transform));
         } catch (InvalidOperationException e) {
@@ -95,6 +99,13 @@ internal static class ArenaWins {
             }
         }
 
+        if (WonHere.Count > 0 && Time.unscaledTime >= _nextTell) {  // in the game that runs the room too
+            _nextTell = Time.unscaledTime + 1f;
+            foreach (var battle in RoomScan.All<BattleScene>()) {
+                if (WonHere.Contains(PathOf(battle.transform))) ArenaStarts.TellSpeaker(battle);
+            }
+        }
+
         if (room == null || Time.unscaledTime < _nextLook || NotSceneHost?.Invoke() != true ||
             Rooms.Skipped(room, CatalogRoom)) return;
         _nextLook = Time.unscaledTime + 0.5f;
@@ -114,6 +125,7 @@ internal static class ArenaWins {
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     public static void EndHere(BattleScene battle, ArenaStep step) {
         WonHere.Add(PathOf(battle.transform));
+        _nextTell = Time.unscaledTime + TellAfter;
         if (step == ArenaStep.End) {
             ArenaWaves.CatchUp(battle);  // a last wave that came with the win (the Slab Key)
             battle.DoEndBattle();
@@ -123,6 +135,7 @@ internal static class ArenaWins {
             if (EndsRest() && battle.isActiveAndEnabled) battle.StartCoroutine(Rest(battle));
         }
 
+        ArenaStarts.PutStarterAway(battle);
         var spent = SpendClosers(battle);
         Debug.Log($"[BossRule] The arena {PathOf(battle.transform)} was won in the room: {step} here" +
                   (spent > 0 ? $", {spent} door closers spent" : ""));

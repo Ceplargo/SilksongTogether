@@ -80,7 +80,21 @@ internal static class ThroughStates {
         // Launch Pause flew without both: 6 of 10 (2026-12-23_082822 and _083132-sweep-pair2). Fall: the same, where
         // the update that names Launch is lost
         ("Chef Maggot Blob", "Control", "Launch Pause", "Wall Bump", "Launch", true),
-        ("Chef Maggot Blob", "Control", "Launch Pause", "Fall", "Launch", true)
+        ("Chef Maggot Blob", "Control", "Launch Pause", "Fall", "Launch", true),
+        // (0.7.3) the Blue Whale's vines, crushed as she comes within 7 units: Destroy takes the vine down and finishes the
+        // same frame. The copy given Idle would keep it standing, hurting, for the rest of its 8 s
+        ("Lifeblood Vines Parent", "Control", "Grow Regular", "Idle", "Destroy", false),
+        ("Lifeblood Vines Parent", "Control", "Grow Alt", "Idle", "Destroy", false),
+        // (0.7.3) the Blue Angel's floor: each break is one frame, with its sound, its dust and, at the roof, its shake. The
+        // friend's lifted platforms went without one (NOTES 3741)
+        ("Drop Plat ", "Control", "Drop", "Splash", "Break Prev", false),
+        ("Drop Plat ", "Control", "Splash", "Inactive", "Break", false),
+        ("Drop Plat ", "Control", "Lift", "Inactive", "Lift Break", false),
+        // (0.7.3) a pirate cannon's ball that meets the sea: Water plays the splash and finishes into Explode the same frame.
+        // Each game's waves stand elsewhere, so a copy was often still above them (AtSeaOnly: a burst in the air has none)
+        ("Bay Pirate Cannonball", "Control", "Air", "Explode", "Water", false),
+        // (0.7.3) Grand Mother Silk's floor spikes: Slam, one frame, plays their sound and shake and tilts them
+        ("Spike Floor ", "Control", "Yank", "Spikes Out", "Slam", false)
     ];
 
     /// <summary>The state to set in place of <paramref name="to"/>, or null to set <paramref name="to"/> itself.</summary>
@@ -114,6 +128,16 @@ internal static class ThroughStates {
     [MethodImpl(MethodImplOptions.NoInlining)] // a probe switches it off with a patch
     public static string? Proof(string name, string? through) =>
         through == "Wall End" && name.StartsWith("Song Knight Projectile", StringComparison.Ordinal) ? "Wall Break Effect" : null;
+
+    /// <summary>(0.7.3) Whether the copy goes through that state only with the host's object at the sea: a cannon's ball
+    /// comes to Explode off a player, a needle or its fuse too.</summary>
+    public static bool AtSeaOnly(string name, string? through) =>
+        through == "Water" && name.StartsWith("Bay Pirate Cannonball", StringComparison.Ordinal);
+
+    /// <summary>The sea's own tag, and how near it the host's object stands, in units: two games' waves differ by up to 1.
+    /// </summary>
+    public const string Sea = "Water Surface";
+    public const float SeaReach = 1.5f;
 
     /// <summary>The switch a twin skips: the host's state is set straight again.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

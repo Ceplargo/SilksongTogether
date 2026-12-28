@@ -188,6 +188,10 @@ internal class ModServerManager : ServerManager {
                 );
             }
 
+            // (0.7.3) which story scenes each player has seen
+            var pd = PlayerData.instance;
+            ServerSaveData.FillOwnScenes(pd.unlockedBossScenes ??= [], _modSettings.AuthKey, pd.GetBool);
+
             // Lastly, we get the player save data from the save manager, which obtains the player save data from the
             // loaded save file that the user selected. We add this data to the server save as the local player
             ServerSaveData.PlayerSaveData[_modSettings.AuthKey!] =

@@ -55,4 +55,33 @@ public class BlastSettleTests {
         Assert.False(BlastSettle.Fresh(BlastSettle.WithFresh(BlastSettle.FacesLeft, false)));
         Assert.Equal(BlastSettle.FacesLeft, BlastSettle.WithFresh(BlastSettle.FacesLeft, false));
     }
+
+    // the kelp hulk's stomp: its three explosions turn left or right at random as they come on; the host's side goes with it
+    [Fact]
+    public void A_random_flip_reads_back_beside_the_other_bits() {
+        var left = BlastSettle.WithRoll(BlastSettle.WithFresh(BlastSettle.FacesRight, true), true, -1.4f);
+        Assert.Equal(-1f, BlastSettle.Roll(left));
+        Assert.Equal(1f, BlastSettle.Sign(left));
+        Assert.True(BlastSettle.HasPlace(left));
+        Assert.True(BlastSettle.Fresh(left));
+        Assert.Equal(1f, BlastSettle.Roll(BlastSettle.WithRoll(BlastSettle.NoPlace, true, 1f)));
+        Assert.False(BlastSettle.HasPlace(BlastSettle.WithRoll(BlastSettle.NoPlace, true, -1f)));
+        Assert.Equal(0f, BlastSettle.Roll(BlastSettle.WithRoll(BlastSettle.FacesLeft, false, -1f)));  // nothing turns it at random
+    }
+
+    // a small gull wakes: the host flips "Off Plane" to false and switches its box by it, off; the copy's own "Off Plane"
+    // still says true, and the host's way wins. The other bits read back beside it
+    [Fact]
+    public void The_hosts_way_wins_over_the_copys_own_value() {
+        Assert.False(BlastSettle.On(BlastSettle.WithValue(BlastSettle.NoPlace, false), true));
+        Assert.True(BlastSettle.On(BlastSettle.WithValue(BlastSettle.NoPlace, true), false));
+        var on = BlastSettle.WithValue(BlastSettle.WithRoll(BlastSettle.WithFresh(BlastSettle.FacesLeft, true), true, 1f), true);
+        Assert.True(BlastSettle.On(on, false));
+        Assert.Equal(-1f, BlastSettle.Sign(on));
+        Assert.Equal(1f, BlastSettle.Roll(on));
+        Assert.True(BlastSettle.Fresh(on));
+        Assert.False(BlastSettle.HasPlace(BlastSettle.WithValue(BlastSettle.NoPlace, false)));
+        Assert.False(BlastSettle.Fresh(BlastSettle.WithValue(BlastSettle.NoPlace, false)));
+        Assert.Equal(0f, BlastSettle.Roll(BlastSettle.WithValue(BlastSettle.NoPlace, false)));
+    }
 }

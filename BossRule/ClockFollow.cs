@@ -41,6 +41,8 @@ internal static class ClockFollow {
     private static readonly Dictionary<string, Animator> Cogs = new();
     private static readonly Dictionary<string, PlayMakerFSM> Loops = new();
     private static readonly Dictionary<string, (Animator Animator, DeactivateAfterDelay Off)> Bursts = new();
+    // (0.7.3) flame vents (TimedTicker) and the Bay's sea (CurveOffsetAnimation): the seconds into a round, and its length
+    private static readonly Dictionary<string, (MonoBehaviour On, Traverse<float> Elapsed, float Length)> Tickers = new();
     /// <summary>(0.7.1 looks, S30) A TimedTicker the Citadel's metronome platforms swing on, with one of its platforms.</summary>
     private sealed class Metronome(TimedTicker ticker, Animator plat, bool inverted) {
         public readonly TimedTicker Ticker = ticker;
@@ -93,7 +95,7 @@ internal static class ClockFollow {
     private static readonly HashSet<string> Deferred = new();  // (0.7 sounds A) a burst's word held back a long frame
     private static int _tellHeldIn = -1;  // (0.7.1 sounds A) the frame a tell of every phase was last held back in
 
-    private static int Followed => Cogs.Count + Loops.Count + Bursts.Count + Metronomes.Count;
+    private static int Followed => Cogs.Count + Loops.Count + Bursts.Count + Metronomes.Count + Tickers.Count + ShipClocks.Count;
 
     /// <summary>Every frame: this room's own-clock hazards, and whether this game's clock just jumped.</summary>
     public static void Tick() {
@@ -106,6 +108,8 @@ internal static class ClockFollow {
             Loops.Clear();
             Bursts.Clear();
             Metronomes.Clear();
+            Tickers.Clear();
+            ShipClocks.Entered(scene);
             OnSince.Clear();
             Deferred.Clear();
             _answered = false;
@@ -200,6 +204,12 @@ internal static class ClockFollow {
             if (fsm == null || !fsm.enabled || fsm.ActiveStateName is not { } state) continue;
             Say(scene, OwnClocks.Word(path, state, WaitTime(fsm) ?? 0f));
         }
+
+        foreach (var (path, ticker) in Tickers) {
+            if (ticker.On != null && ticker.On.isActiveAndEnabled) Say(scene, OwnClocks.Word(path, "tick", ticker.Elapsed.Value));
+        }
+
+        foreach (var (path, time) in ShipClocks.Now(scene)) Say(scene, OwnClocks.Word(path, ShipClocks.State, time));
 
         // after the loops: a loop's state taken can turn one on, and its burst word then sets its time
         foreach (var (path, (animator, off)) in Bursts) {
@@ -303,6 +313,13 @@ internal static class ClockFollow {
         }
     }
 
+    /// <summary>(0.7.3) A ship that came out later (a group's, after its fight): told by the scene host. As a room loads, each
+    /// game asks.</summary>
+    public static void TellShip(string path, float time) {
+        if (_scene != null && Time.unscaledTime > _sceneAt + LookFor && SceneHost?.Invoke() == true)
+            Say(_scene, OwnClocks.Word(path, ShipClocks.State, time));
+    }
+
     private static bool JustOn(string path) => OnSince.TryGetValue(path, out var since) && since == Time.frameCount;
 
     /// <summary>A game that is not its room's scene host: a followed burst takes the scene host's flip, not its own
@@ -389,6 +406,11 @@ internal static class ClockFollow {
         // lands older than half an ask's round trip (own_clock under 50 ms lag: 0.256 s against a 0.052 s lead)
         var lead = !float.IsNaN(sentAt) && _offsetRoundTrip < float.PositiveInfinity ? OwnClocks.Age(Time.unscaledTime, sentAt, _offset) : _lead;
 
+        if (state == ShipClocks.State) {
+            ShipClocks.Take(scene, path, value + lead);
+            return;
+        }
+
         if (Bursts.TryGetValue(path, out var burst) && burst.Animator != null && burst.Off != null) {
             TakeBurst(path, burst.Animator, burst.Off, state, value, lead, scene);
             return;
@@ -409,6 +431,16 @@ internal static class ClockFollow {
             metronome.SwingAt = Time.unscaledTime + OwnClocks.SwingIn(metronome.Delay, lead);
             metronome.SwingFrom = state == "1";
             metronome.HostSideAt = Time.unscaledTime - lead;
+            return;
+        }
+
+        if (Tickers.TryGetValue(path, out var ticker)) {
+            if (ticker.On == null || !ticker.On.isActiveAndEnabled) return;
+            value = OwnClocks.Ahead(OwnClocks.Kind.Ticker, state, value, lead, 0f).Value;
+            var was = ticker.Elapsed.Value;
+            if (!OwnClocks.TickApart(was, value, ticker.Length)) return;
+            ticker.Elapsed.Value = value % ticker.Length;
+            Debug.Log($"[BossRule] Own clock taken: {path} {value % ticker.Length:0.00} s into its round, was {was:0.00} ({scene})");
             return;
         }
 
@@ -496,7 +528,7 @@ internal static class ClockFollow {
 
     /// <summary>This room's own-clock hazards not seen yet; returns how many were added.</summary>
     private static int Look() {
-        var added = 0;
+        var added = ShipClocks.Found();
         foreach (var animator in RoomScan.All<Animator>()) {
             if (OwnClocks.KindOf(animator.gameObject.name, "") != OwnClocks.Kind.Animator) continue;
             if (Cogs.TryAdd(PathOf(animator.transform), animator)) added++;
@@ -505,6 +537,19 @@ internal static class ClockFollow {
         foreach (var fsm in RoomScan.All<PlayMakerFSM>()) {
             if (OwnClocks.KindOf(fsm.gameObject.name, fsm.FsmName) != OwnClocks.Kind.Loop) continue;
             if (Loops.TryAdd(PathOf(fsm.transform), fsm)) added++;
+        }
+
+        foreach (var ticker in RoomScan.All<TimedTicker>()) {
+            AddTicker(ticker, "timeElapsed", ticker.TickDelay);
+        }
+
+        foreach (var sea in RoomScan.All<CurveOffsetAnimation>()) {
+            AddTicker(sea, "elapsed", Traverse.Create(sea).Field<float>("duration").Value);
+        }
+
+        void AddTicker(MonoBehaviour on, string elapsed, float length) {
+            if (OwnClocks.KindOf(on.gameObject.name, "") != OwnClocks.Kind.Ticker || length <= 0f) return;
+            if (Tickers.TryAdd(PathOf(on.transform), (on, Traverse.Create(on).Field<float>(elapsed), length))) added++;
         }
 
         foreach (var plat in RoomScan.All<MetronomePlat>()) {
@@ -525,5 +570,5 @@ internal static class ClockFollow {
         return added;
     }
 
-    private static string PathOf(Transform t) => t.parent == null ? t.name : PathOf(t.parent) + "/" + t.name;
+    public static string PathOf(Transform t) => t.parent == null ? t.name : PathOf(t.parent) + "/" + t.name;
 }

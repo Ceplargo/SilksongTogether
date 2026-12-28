@@ -1,5 +1,6 @@
 using SSMP.Api.Client;
 using SSMP.Internals;
+using SSMP.Networking;
 using UnityEngine;
 
 namespace SSMP.Game.Client;
@@ -37,6 +38,16 @@ internal class ClientPlayerData : IClientPlayer {
     /// <inheritdoc />
     public byte SkinId { get; set; }
 
+    /// <summary>
+    /// (coop, 0.7.3) The colour of this player's dress (<see cref="DressColours"/>).
+    /// </summary>
+    public byte Dress { get; init; }
+
     /// <inheritdoc />
     public CrestType CrestType { get; set; }
+
+    /// <summary>
+    /// (coop, 0.7.3) Which of this player's moves are still to be played here: each comes in three sends.
+    /// </summary>
+    public MoveOrder Moves { get; } = new();
 }

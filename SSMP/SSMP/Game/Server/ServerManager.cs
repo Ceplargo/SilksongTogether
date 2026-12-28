@@ -87,6 +87,11 @@ internal abstract class ServerManager : IServerManager {
     private readonly Dictionary<string, AppliedSaveNumbers> _appliedSaveNumbers = new();
 
     /// <summary>
+    /// (coop, 0.7.3) The dress colour each friend last had in this server run, by auth key.
+    /// </summary>
+    private readonly Dictionary<string, byte> _dresses = new();
+
+    /// <summary>
     /// (coop) Which player each one-of-a-kind action of this server run belongs to (decision "The lock"). Read and
     /// written under the ServerSaveData lock.
     /// </summary>
@@ -466,6 +471,7 @@ internal abstract class ServerManager : IServerManager {
 
             FullSynchronisation = fullSynchronisation;
             _runId = (ulong) DateTime.UtcNow.Ticks;
+            _dresses.Clear();
             lock (ServerSaveData) {
                 _appliedSaveNumbers.Clear();
                 _actionClaims = new ActionClaims();
@@ -592,6 +598,7 @@ internal abstract class ServerManager : IServerManager {
 
                 _netServer.GetUpdateManagerForClient(key)?.AddPlayerEnterSceneData(
                     playerData.Id,
+                    playerData.CurrentScene,
                     playerData.Position ?? Vector2.Zero,
                     playerData.Scale,
                     playerData.AnimationId
@@ -606,6 +613,7 @@ internal abstract class ServerManager : IServerManager {
                 enterSceneList.Add(
                     new ClientPlayerEnterScene {
                         Id = key,
+                        SceneName = otherPlayerData.CurrentScene,
                         Position = otherPlayerData.Position ?? Vector2.Zero,
                         Scale = otherPlayerData.Scale,
                         AnimationClipId = otherPlayerData.AnimationId
@@ -835,7 +843,9 @@ internal abstract class ServerManager : IServerManager {
         }
 
         if (playerUpdate.UpdateTypes.Contains(PlayerUpdateType.Animation)) {
-            var animationInfos = playerUpdate.AnimationInfos;
+            // (coop, 0.7.3) each move comes in three sends and is relayed once, in three sends of the server's own
+            var animationInfos = playerUpdate.AnimationInfos
+                .Where(move => playerData.Moves.Takes(move, MoveRepeats.NowMs)).ToList();
 
             // Check whether there is any animation info to be stored
             if (animationInfos.Count != 0) {
@@ -843,7 +853,7 @@ internal abstract class ServerManager : IServerManager {
                 // Since that is the last clip that the player updated
                 for (var i = animationInfos.Count - 1; i >= 0; i--) {
                     var clipId = animationInfos[i].ClipId;
-                    if (clipId < (ushort) AnimationClip.DashEnd) {
+                    if (AnimationClips.IsPose(clipId)) {
                         playerData.AnimationId = clipId;
                         break;
                     }
@@ -866,7 +876,9 @@ internal abstract class ServerManager : IServerManager {
                                 id,
                                 animationInfo.ClipId,
                                 animationInfo.Frame,
-                                animationInfo.EffectInfo
+                                animationInfo.EffectInfo,
+                                animationInfo.Number,
+                                animationInfo.Age
                             );
                         }
                     }
@@ -1293,6 +1305,7 @@ internal abstract class ServerManager : IServerManager {
         foreach (var pair in scenePlayers) {
             Logger.Info($"Sending leave scene packet to {pair.Key}");
             var updateManager = _netServer.GetUpdateManagerForClient(pair.Key);
+            updateManager?.EndMoveRepeats(id);
             if (disconnected) {
                 updateManager?.AddPlayerDisconnectData(id, username, timeout);
             } else {
@@ -1768,6 +1781,9 @@ internal abstract class ServerManager : IServerManager {
         serverInfo.FullSynchronisation = FullSynchronisation;
         serverInfo.RunId = _runId;
 
+        var dress = serverInfo.Dress = DressColours.Pick(clientInfo.AuthKey, clientInfo.AuthKey == ServerSaveData.HostAuthKey,
+            _dresses, _playerData.Values.Select(player => player.Dress).ToArray());
+
         // Construct the player info to send to the new client in the server info
         var playerInfo = new List<ServerInfo.PlayerInfo>();
 
@@ -1785,14 +1801,16 @@ internal abstract class ServerManager : IServerManager {
                     Username = otherPd.Username,
                     Team = otherPd.Team,
                     SkinId = otherPd.SkinId,
-                    CrestType = otherPd.CrestType
+                    CrestType = otherPd.CrestType,
+                    Dress = otherPd.Dress
                 }
             );
 
             // Send to the other players that this client has just connected
             _netServer.GetUpdateManagerForClient(otherId)?.AddPlayerConnectData(
                 netServerClient.Id,
-                clientInfo.Username
+                clientInfo.Username,
+                dress
             );
         }
 
@@ -1818,7 +1836,7 @@ internal abstract class ServerManager : IServerManager {
             clientInfo.Username,
             clientInfo.AuthKey,
             _authorizedList
-        );
+        ) { Dress = dress };
         _playerData[netServerClient.Id] = playerData;
 
         try {
@@ -2610,7 +2628,7 @@ internal abstract class ServerManager : IServerManager {
 
             if (SaveDataMapping.Instance.PersistentIntIndices.ContainsSecond(index)) {
                 if (value.Length < 1) return null;
-                return SemiPersistence.Normalize(value[0], value);
+                return SemiPersistence.Normalize(SemiPersistence.IntOf(value), value);
             }
         } catch (Exception e) {
             Logger.Warn($"Failed to validate and normalize save data for index {index}: {e}");

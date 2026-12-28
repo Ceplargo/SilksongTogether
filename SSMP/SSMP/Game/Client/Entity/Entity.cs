@@ -169,6 +169,12 @@ internal class Entity {
     /// </summary>
     private readonly Dictionary<PlayMakerFSM, HutongGames.PlayMaker.Fsm> _hookedFsms = new();
 
+    /// <summary>(coop, 0.7.3) Each copy's FSM's Fsm as its Init was run; its own Init replaces it (KeepFound).</summary>
+    private readonly Dictionary<PlayMakerFSM, HutongGames.PlayMaker.Fsm> _initFsms = new();
+
+    /// <summary>(coop, 0.7.3) A wind clam's copy's own air (ClamWind), else null.</summary>
+    private GameObject? _wind;
+
     /// <summary>
     /// Set of FSM action types that have been hooked to prevent duplicate hooks.
     /// </summary>
@@ -423,6 +429,11 @@ internal class Entity {
         // enemies do (CopySaves)
         var copyHealth = Object.Client.GetComponent<HealthManager>();
         if (copyHealth != null && CopySaves.Ignored()) copyHealth.ignorePersistence = true;
+        var hostHealth = Object.Host.GetComponent<HealthManager>();
+        if (hostHealth != null && CopySaves.IgnoredInWave(
+                Object.Host.TryGetComponent<PersistentBoolItem>(out var item) && item.GetIsSemiPersistent(),
+                Object.Host.GetComponentInParent<BattleWave>(true) != null
+            )) hostHealth.ignorePersistence = true;
 
         // (coop, 0.6 enemies A) a lantern's copy saves its break under its lantern's id, so the break is sent (LanternBreaks)
         if (LanternBreaks.KeepsId(Object.Host.name)) {
@@ -581,6 +592,13 @@ internal class Entity {
     /// <param name="fsm">The Playmaker FSM whose actions to hook.</param>
     private void HookHostActions(PlayMakerFSM fsm) {
         _hookedFsms[fsm] = fsm.Fsm;
+        // (coop, 0.7.3) heard by type: an inner script's actions may not be there yet (HookedInner finds them as they run)
+        if (fsm.FsmStates.Any(s => InnerSounds.Sends(s.Name))) {
+            foreach (var type in new[] { typeof(PlayAudioEvent), typeof(PlayRandomAudioClipTable) }) {
+                if (_hookedTypes.Add(type)) FsmActionHooks.RegisterFsmStateActionType(type, OnActionEntered);
+            }
+        }
+
         for (var i = 0; i < fsm.FsmStates.Length; i++) {
             var state = fsm.FsmStates[i];
             //var stateName = state.Name;
@@ -629,13 +647,41 @@ internal class Entity {
         var parent = copy.parent;
         var children = _inBattleWave ? new HashSet<Transform>(copy.GetComponentsInChildren<Transform>(true)) : null;
         EntityInitializer.InitializeFsm(fsm);
+        if (ClamWind.Has(Type) && fsm.FsmVariables.FindFsmGameObject(ClamWind.Variable)?.Value is { } wind && wind) {
+            // renamed: BossRule ends a shut clam's air by its path, the runner's ten are all "Updraft Region", and here
+            // that ended any open clam's
+            _wind = wind;
+            wind.name += "(Clone)";
+        }
+
         // (coop, 0.5 enemies B) a wave copy's Init does not hang it from its own child, as the game's leaves first
         if (copy.parent != parent && NativeStartup.UndoesWaveHang(_inBattleWave, children?.Contains(copy.parent) == true)) {
             Logger.Info($"(coop) {copy.name}'s init hung it from its own {copy.parent.name}: put back (a wave's Init leaves first)");
             copy.SetParent(parent, true);
         }
 
+        if (CopyLooks.Runs(Type, fsm.FsmName)) return; // (coop, 0.7.3) the Blue Whale's mouth moves on the copy
         fsm.enabled = false;
+        _initFsms[fsm] = fsm.Fsm;
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) Gives a copy's FSM that its template built anew since its Init was run the objects that Init had found
+    /// (TemplateRehook.Restores). Run before anything is played on it, however the copy was woken.
+    /// </summary>
+    private void KeepFound(PlayMakerFSM fsm) {
+        if (!_initFsms.TryGetValue(fsm, out var was) || !TemplateRehook.Needed(was, fsm.Fsm)) return;
+        _initFsms[fsm] = fsm.Fsm;
+        var kept = 0;
+        foreach (var found in was.Variables.GameObjectVariables) {
+            var rebuilt = fsm.FsmVariables.FindFsmGameObject(found.Name);
+            if (rebuilt == null || !TemplateRehook.Restores(rebuilt.Value ? rebuilt.Value : null,
+                    found.Value ? found.Value : null)) continue;
+            rebuilt.Value = found.Value;
+            kept++;
+        }
+
+        Logger.Info($"(coop) {fsm.gameObject.name}'s {fsm.FsmName} was built anew as it woke: {kept} objects given back");
     }
 
     /// <summary>
@@ -757,6 +803,7 @@ internal class Entity {
                                          damageHeroComponent.OwnsActivation(target)))
                 .Select(activation => $"{activation.Fsm.Name}/{activation.State?.Name}"));
             _components[EntityComponentType.DamageHero] = damageHeroComponent;
+            if (HeroHits.Shares(Type)) SharesHeroHits(hostDamageHeroes, clientDamageHeroes);
 
             //addedComponentsString += " DamageHero";
         }
@@ -975,6 +1022,25 @@ internal class Entity {
         return _hookedActions.TryGetValue(self, out hooked);
     }
 
+    /// <summary>(coop, 0.7.3) The sounds of the inner scripts that an FSM's states run (InnerSounds), in their order there,
+    /// the same in every game.</summary>
+    private static List<FsmStateAction> InnerSoundsOf(PlayMakerFSM fsm) => fsm.FsmStates
+        .Where(s => InnerSounds.Sends(s.Name)).SelectMany(s => s.Actions).OfType<RunFSM>()
+        .Select(run => RunFsmInner?.GetValue(run)).OfType<HutongGames.PlayMaker.Fsm>()
+        .SelectMany(inner => inner.States).SelectMany(s => s.Actions)
+        .Where(a => a.Enabled && a is PlayAudioEvent or PlayRandomAudioClipTable).ToList();
+
+    /// <summary>(coop, 0.7.3) Whether an action is such a sound of this entity's host FSMs, and where it is sent as.</summary>
+    private bool HookedInner(FsmStateAction self, out HookedEntityAction hooked) {
+        hooked = null!;
+        if (self.Fsm?.Host is not { } outer) return false;
+        var index = _fsms.Host.FindIndex(f => f != null && f.Fsm == outer);
+        var sound = index < 0 ? -1 : InnerSoundsOf(_fsms.Host[index]).IndexOf(self);
+        if (sound < 0) return false;
+        hooked = new HookedEntityAction { Action = self, FsmIndex = index, StateIndex = InnerSounds.State, ActionIndex = sound };
+        return true;
+    }
+
     /// <summary>(coop, 0.7.2) Whether a Gloom Beast let this Gloomfly out (EntitySpawnRules.LetsFlyOut).</summary>
     internal bool LetOut { get; set; }
 
@@ -998,7 +1064,8 @@ internal class Entity {
     }
 
     private void OnActionEntered(FsmStateAction self) {
-        if (!_hookedActions.TryGetValue(self, out var hookedEntityAction) && !Rehooked(self, out hookedEntityAction)) return;
+        if (!_hookedActions.TryGetValue(self, out var hookedEntityAction) && !Rehooked(self, out hookedEntityAction) &&
+            !HookedInner(self, out hookedEntityAction)) return;
         if (_isControlled) {
             if (TakeoverStates.ReportsSpawnAtTakeover(_takeoverCreates != null, self is CreateObject)) {
                 _takeoverCreates!.Add((CreateObject) self);
@@ -1819,6 +1886,15 @@ internal class Entity {
         } else {
             //Logger.Debug("  Entity has no parent, calculating transform");
 
+            // (coop, 0.7.3) A pirate hangs itself from its arena's wave as it jumps out of its hammock, and that SetParent
+            // was copied: its original goes there now, and the copy, hidden below, leaves. The arena counts its waves'
+            // children, so a copy left there kept the wave from ending, its player shut in (Bay_Fort_04, NOTES 3663)
+            if (Object.Client.transform.parent is { } wave && wave.GetComponent<BattleWave>() != null) {
+                Logger.Info($"(coop) takeover of {Object.Host.name}: into {wave.name} in its copy's place");
+                Object.Host.transform.SetParent(wave, true);
+                Object.Client.transform.SetParent(null, true);
+            }
+
             if (TakeoverStates.PlacesByWorld()) {
                 // (coop, 0.4) the copy may have been moved under a parent (TakeoverStates.PlacesByWorld)
                 Object.Host.transform.position = Object.Client.transform.position;
@@ -2211,7 +2287,10 @@ internal class Entity {
 
         // (coop, 0.7.1 hits, K5) its Death gives the caught hero control back while this is set
         foreach (var fsm in _fsms.Host) {
-            if (letGo && fsm.FsmVariables.FindFsmBool("Catching Hero") is { } catching) catching.Value = false;
+            if (!letGo) break;
+            foreach (var name in new[] { "Catching Hero", "Grabbing Hero" }) {  // a Jailer's, a Clam Goomba's
+                if (fsm.FsmVariables.FindFsmBool(name) is { } catching) catching.Value = false;
+            }
         }
 
         //Logger.Debug("  Restoring FSM states from snapshots");
@@ -2406,6 +2485,19 @@ internal class Entity {
             }
         }
 
+        // (coop, 0.7.3) a step of a state's inner script waiting on its own clip starts it again (TakeoverStates)
+        foreach (var run in _fsms.Host.Where(_ => Object.Host.activeInHierarchy)
+                     .SelectMany(fsm => fsm.Fsm.ActiveState?.Actions ?? []).OfType<RunFSM>()) {
+            foreach (var wait in (RunFsmInner?.GetValue(run) as HutongGames.PlayMaker.Fsm)?.ActiveState?.Actions
+                         .OfType<Tk2dPlayAnimationWait>().Where(a => a.Enabled && a.Active && !a.Finished) ?? []) {
+                var again = TakeoverStates.ReplaysInnerClips();
+                Logger.Info($"(coop) takeover of {Object.Host.name}: its inner script waits in {wait.State.Name} on {wait.ClipName.Value}, played again: {again}");
+                if (!again) continue;
+                wait.OnExit();
+                wait.OnEnter();
+            }
+        }
+
         // (coop, 0.4) a WalkerV2 walking in the runner's state walks on (TakeoverCrawlers.StartsWalkers)
         var walker = TakeoverCrawlers.StartsWalkers() && Object.Host.activeInHierarchy
             ? Object.Host.GetComponent<WalkerV2>()
@@ -2440,6 +2532,18 @@ internal class Entity {
         //Logger.Debug($"  Set Active of host object to: {clientActive}, disabling client object");
 
         _lastIsActive = _hasParent ? Object.Host.activeSelf : Object.Host.activeInHierarchy;
+        if (TakeoverStates.TellsOff(clientActive && !ownUnderOff, _lastIsActive, _hasParent, _inBattleWave)) {
+            Logger.Info($"(coop) takeover of {Object.Host.name}: off under its parent here, the others told");
+            SendActive(false);
+        }
+
+        // (coop, 0.7.3) an open wind clam taken over: its own air blows on, the copy's ends (ClamWind)
+        if (_wind != null) {
+            SettleWind(_wind, "Close");
+            for (var i = 0; i < _fsms.Host.Count; i++) {
+                SettleWind(_fsms.Host[i].FsmVariables.FindFsmGameObject(ClamWind.Variable)?.Value, _fsmSnapshots[i].CurrentState);
+            }
+        }
 
         foreach (var component in _components.Values) {
             component.InitializeHost(sceneHostEpoch);
@@ -2950,6 +3054,13 @@ internal class Entity {
         }
     }
 
+    /// <summary>(coop, 0.7.3) Whether this enemy comes back at this player's bench rest (BenchRespawns).</summary>
+    internal static bool AnswersBench(GameObject obj) {
+        if (CopyObjects.ContainsKey(obj)) return BenchRespawns.Answers(true, false, true);
+        var of = CopyObjects.Values.FirstOrDefault(e => e.Object.Host == obj);
+        return BenchRespawns.Answers(false, of != null, of is { _isControlled: true });
+    }
+
     private static void SharedRecycle(Action<GameObject> orig, GameObject obj) {
         if (CopyObjects.Count > 0 && obj is not null && CopyObjects.TryGetValue(obj, out var entity)) {
             entity.ObjectPoolOnRecycleGameObject(orig, obj);
@@ -3079,12 +3190,32 @@ internal class Entity {
             if (active) _seenDeadAt = null;
             // (coop, 0.7 hits) print only, NOTES 2040
             if (active && !Object.Client.activeSelf) Component.TurnOnPrint.Line("Active take", Object.Client);
+            if (active) RevivesAtRest(Object.Client);
             Component.SelfOffWatch.BySsmp(() => Object.Client.SetActive(active));
             if (active) SetsUpItems(Object.Client);
             if (active && _isControlled && !_announced) Announce();
         } else {
             //Logger.Warn($"Entity ({Id}, {Type}) could not update active, because client object is null");
         }
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) An enemy a bench rest brought back in the scene host's game: its copy had died by the game's own Die, and
+    /// HealthManager switches one marked dead off again as it comes on. As RespawnEnemyInScene does to the original: alive,
+    /// and its body gone. Its health and place come with the scene host's.
+    /// </summary>
+    private static void RevivesAtRest(GameObject copy) {
+        if (copy.activeSelf || !copy.TryGetComponent<RespawnEnemyInScene>(out var respawn) || respawn.healthManager == null ||
+            !respawn.healthManager.isDead || !BenchRespawns.CopiesRevive()) return;
+        respawn.healthManager.SetIsDead(false);
+        if (respawn.emittedCorpse != null) {
+            if (respawn.deathEffects.IsCorpseRecyclable) respawn.emittedCorpse.Recycle();
+            else respawn.emittedCorpse.SetActive(false);
+        }
+
+        respawn.emittedCorpse = null;
+        respawn.corpseVisibility = null;
+        Logger.Info($"(coop) bench rest: {copy.name} is back, as in the scene host's game");
     }
 
     /// <summary>(coop, 0.4 enemies Task 6) Notes when the copy that follows its scripted death is first seen dead here,
@@ -3190,11 +3321,40 @@ internal class Entity {
         _fsms.Client.Any(f => f != null && f.enabled && TakeoverStates.RunsOwnCatch(
             true, f.ActiveStateName, f.GetStateOrNull("Start Caged Sequence") != null));
 
+    /// <summary>(coop, 0.7.3) The original's hurt boxes, in the order a HeroHit names them; empty for other kinds.</summary>
+    private DamageHero[] _hurtBoxes = [];
+
+    /// <summary>(coop, 0.7.3) Tells the scene host when a box of this copy hurts this game's player (HeroHits).</summary>
+    private void SharesHeroHits(DamageHero[] originals, DamageHero[] boxes) {
+        _hurtBoxes = originals;
+        for (var i = 0; i < boxes.Length; i++) {
+            if (boxes[i] == null) continue;
+            var box = (byte) i;
+            boxes[i].HeroDamaged += () => {
+                if (!_isControlled) return;
+                Logger.Info($"(coop) {Object.Client.name} hurt this game's player, box {box}: sent to the scene host");
+                var data = new EntityNetworkData { Type = EntityComponentType.HeroHit };
+                data.Packet.Write(box);
+                _netClient.UpdateManager.AddEntityData(Id, data);
+            };
+        }
+    }
+
     /// <summary>One item of an entity update applied (UpdateData).</summary>
     private void UpdateItem(EntityNetworkData data, bool alreadyInSceneUpdate, bool late) {
         if (data.Type == EntityComponentType.ThrownBreak) {
             // (coop, 0.6) another game's copy of a throw broke on that game's player (see ThrownBreaks)
             Thrown?.Update(data, alreadyInSceneUpdate);
+            return;
+        }
+
+        if (data.Type == EntityComponentType.HeroHit) {
+            // (coop, 0.7.3) another game's copy hurt that game's player; a late entry's catch-up holds an old one
+            if (_isControlled || alreadyInSceneUpdate || data.Packet.Length != 1 || Object.Host == null) return;
+            var box = data.Packet.ReadByte();
+            Logger.Info($"(coop) {Object.Host.name} hurt another game's player, box {box} of {_hurtBoxes.Length}, in " +
+                        $"{ControlState(Object.Host)}");
+            if (box < _hurtBoxes.Length && _hurtBoxes[box] != null) _hurtBoxes[box].SendHeroDamagedEvent();
             return;
         }
 
@@ -3218,7 +3378,10 @@ internal class Entity {
 
         if (data.Type == EntityComponentType.PropHit) {
             // a late entry's catch-up passes it by: the room it loads has its own props
-            if (_isControlled && !alreadyInSceneUpdate && PropShare.Shares()) PropHits.Apply(data, Object.Client, (n, i) => Thrown?.CopyDamager(n, i));
+            if (alreadyInSceneUpdate || !PropShare.Shares()) return;
+            if (_isControlled) PropHits.Apply(data, Object.Client, (n, i) => Thrown?.CopyDamager(n, i), (n, i, s) => Thrown?.TakesPustule(n, i, s));
+            else PropHits.ApplyToOriginal(data, n => Thrown?.Original(n), (n, e, s, h) => Thrown?.TakesSpikes(n, e, s, h),
+                (n, i, s) => Thrown?.TakesPustule(n, i, s));
             return;
         }
 
@@ -3278,8 +3441,16 @@ internal class Entity {
                 return;
             }
 
+            KeepFound(fsm);
             var stateIndex = data.Packet.ReadByte();
             var actionIndex = data.Packet.ReadByte();
+
+            // (coop, 0.7.3) a sound of the copy's own inner script (InnerSounds)
+            if (stateIndex == InnerSounds.State) {
+                var sounds = InnerSoundsOf(fsm);
+                if (actionIndex < sounds.Count) EntityFsmActions.ApplyNetworkDataFromAction(data, sounds[actionIndex]);
+                return;
+            }
 
             if (stateIndex >= fsm.FsmStates.Length) {
                 return;
@@ -3379,6 +3550,14 @@ internal class Entity {
         }
     }
 
+    /// <summary>(coop, 0.7.3) A wind clam's air told what the clam's state asks of it (ClamWind).</summary>
+    private static void SettleWind(GameObject? wind, string? clamState) {
+        if (!wind || !ClamWind.Follows()) return;
+        foreach (var fsm in wind.GetComponents<PlayMakerFSM>()) {
+            if (fsm.FsmName == ClamWind.Script && ClamWind.Tell(clamState, fsm.ActiveStateName) is { } told) fsm.SendEvent(told);
+        }
+    }
+
     /// <param name="hostFsmData">Dictionary mapping FSM index to data.</param>
     public void UpdateHostFsmData(Dictionary<byte, EntityHostFsmData> hostFsmData) {
         foreach (var (fsmIndex, data) in hostFsmData) {
@@ -3391,6 +3570,7 @@ internal class Entity {
                 continue;
             }
 
+            KeepFound(_fsms.Client[fsmIndex]);
             var hostFsm = _fsms.Host[fsmIndex];
             var snapshot = _fsmSnapshots[fsmIndex];
 
@@ -3405,6 +3585,7 @@ internal class Entity {
                         DanceArena.OnState(Object.Host, Object.Client, snapshot.CurrentState, stateName);
                     snapshot.CurrentState = stateName;
                     snapshot.StateSent = true;
+                    SettleWind(_wind, stateName);
 
                     // Also propagate this state change to the EntityFsmActions class with the client FSM for the
                     // same index

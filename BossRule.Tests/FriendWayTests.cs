@@ -42,7 +42,6 @@ public class FriendWayTests {
 
     /// <summary>Rooms a door names and the table has no line for. The search stops there, so each needs its reason.</summary>
     private static readonly string[] KnownEnds = [
-        "Bay_04", "Bay_05", // the Sea of Sorrow's own rooms: 0.7.3
         "Belltown_Room_Fisher" // the game has no such room
     ];
 

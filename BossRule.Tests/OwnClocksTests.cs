@@ -11,11 +11,41 @@ public class OwnClocksTests {
     public void The_cogs_and_the_lava_sets_are_followed_and_nothing_else() {
         Assert.Equal(OwnClocks.Kind.Animator, OwnClocks.KindOf("Greymoor_windmill_cog", ""));
         Assert.Equal(OwnClocks.Kind.Animator, OwnClocks.KindOf("Greymoor_windmill_cog (1)", ""));
+        Assert.Equal(OwnClocks.Kind.Animator, OwnClocks.KindOf("pirate_ship_bg_cannon (3)", ""));
         Assert.Equal(OwnClocks.Kind.Loop, OwnClocks.KindOf("Lava_Waterfall Set (2)", "Control"));
         Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("Lava_Waterfall Set", "FSM"));
         Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("Lava_Waterfall L", "Control"));
         Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("Drop Bell (2)", "Control"));
     }
+
+    // (0.7.3) Bay_Ship_07: 52 flame vents on four TimedTickers (2.6 s, the top left's 1.8 s), each game's from its own
+    // player's entry: 1.07 s apart
+    [Fact]
+    public void The_flame_vents_are_followed_by_their_ticker() {
+        Assert.Equal(OwnClocks.Kind.Ticker, OwnClocks.KindOf("flame vent sequence bot R", ""));
+        Assert.Equal(OwnClocks.Kind.Ticker, OwnClocks.KindOf("flame vent sequence top L", ""));
+        Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("flame vent sequence mid", "Control"));  // only its sounds
+        Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("galleon_flame_vent (3)", ""));
+    }
+
+    // (0.7.3) the Bay's sea, with its boats and decks on it: one 12 s curve from each game's own entry, a boat up to about
+    // 1 unit higher in one game. The storm island's rising sea is SeaFollow's
+    [Fact]
+    public void The_bays_sea_is_followed_and_the_rising_one_left_alone() {
+        Assert.Equal(OwnClocks.Kind.Ticker, OwnClocks.KindOf("Ocean Parent", ""));
+        Assert.Equal(OwnClocks.Kind.Ticker, OwnClocks.KindOf("Ocean Parent fast flow galleon Variant (4)", ""));
+        Assert.Equal(OwnClocks.Kind.Ticker, OwnClocks.KindOf("Ocean Set Parent", ""));
+        Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("Ocean Parent Hazard", ""));
+        Assert.Equal(OwnClocks.Kind.None, OwnClocks.KindOf("Ocean Parent fast flow", "Control"));
+    }
+
+    [Theory]
+    [InlineData(0.4f, 1.47f, 2.6f, true)]    // the recorded 1.07 s
+    [InlineData(0.4f, 0.45f, 2.6f, false)]
+    [InlineData(2.58f, 0.02f, 2.6f, false)]  // the same moment, either side of a tick
+    [InlineData(0.1f, 2.9f, 2.6f, true)]     // aged past the tick: 0.3 s into the next
+    public void A_ticker_is_apart_by_its_place_between_ticks(float mine, float theirs, float delay, bool apart) =>
+        Assert.Equal(apart, OwnClocks.TickApart(mine, theirs, delay));
 
     // (0.7.1 looks, S30) Song_11's ticker: 1.5 s a tick; a followed swing lasts 1.425 s and changes at 0.7125 s
     [Theory]
@@ -238,6 +268,8 @@ public class OwnClocksTests {
         Assert.Equal(9.875f, OwnClocks.Offset(100f, 100.33f, 110.04f), 3);  // the slow one's: 0.125 s off
         Assert.False(OwnClocks.Quicker(-0.01f, float.PositiveInfinity));  // a pong to an ask from before this room
         Assert.False(OwnClocks.Quicker(0.06f, 0.05f));
+        // asked and answered inside one long frame, whose clock stands still: no round trip (0.24 s off, the gate's ships_fly)
+        Assert.False(OwnClocks.Quicker(0f, float.PositiveInfinity));
     }
 
     [Fact]
@@ -314,5 +346,32 @@ public class OwnClocksTests {
         Assert.Equal(0f, OwnClocks.Age(10f, sentAt, offset));
         Assert.Equal(0.09f, OwnClocks.Uncut(10.12f, sentAt, offset), 3);
         Assert.Equal(0.09f, OwnClocks.Age(10.12f, sentAt, offset), 3);
+    }
+
+    // Bay_Armada's ships (0.7.3): a loop of 8 s, stepped 50 times a second
+    [Theory]
+    [InlineData(100f, 100f)]  // in step
+    [InlineData(103f, 100f)]  // behind: faster
+    [InlineData(107f, 100f)]  // 7 behind is 1 ahead: slower, never back
+    [InlineData(1000f, 0.5f)]  // whole loops are the same place
+    public void A_ship_comes_to_the_rooms_time_and_never_jumps(float time, float shown) {
+        const float dt = 0.02f, loop = 8f;
+        for (var t = 0f; t < 10f; t += dt) {
+            var step = OwnClocks.ShipStep(time, shown, loop, dt, false);
+            Assert.InRange(step, dt * 0.49f, dt * 1.51f);
+            shown += step;
+            time += dt;
+        }
+
+        Assert.True(Apart(time, shown, loop) < 0.02f, $"{Apart(time, shown, loop)} s apart after 10 s");
+    }
+
+    [Fact]
+    public void A_ship_nobody_is_near_is_there_at_once() =>
+        Assert.True(Apart(103.02f, 100f + OwnClocks.ShipStep(103f, 100f, 8f, 0.02f, true), 8f) < 0.001f);
+
+    private static float Apart(float a, float b, float loop) {
+        var off = System.Math.Abs(a - b) % loop;
+        return System.Math.Min(off, loop - off);
     }
 }

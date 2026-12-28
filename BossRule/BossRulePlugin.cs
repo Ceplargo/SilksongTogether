@@ -20,7 +20,7 @@ public class BossRulePlugin : BaseUnityPlugin {
     /// server refuses a friend whose version differs, since synced values travel as positions in a list built into
     /// the mod.
     /// </summary>
-    internal const string Version = "0.7.2.1";
+    internal const string Version = "0.7.3";
 
     private BossRuleClientAddon? _client;
 
@@ -48,6 +48,7 @@ public class BossRulePlugin : BaseUnityPlugin {
                     .AsyncOperations.AsyncOperationHandle<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance>>)]),
             prefix: new HarmonyMethod(typeof(SceneLoaders), nameof(SceneLoaders.DropDestroyed)));
         UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, _) => SceneLoaders.DropDestroyed();
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, _) => CutsceneFollower.PartLoaded();
         // (coop) the Lava Challenge's door waits up to WaitRule.RoomWaitS for every hero in its room (LavaHold)
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
             prefix: new HarmonyMethod(typeof(LavaHold), nameof(LavaHold.ProcessEventPrefix)));
@@ -59,6 +60,10 @@ public class BossRulePlugin : BaseUnityPlugin {
         // (0.7 sounds A) a trap plate waits for every player in the room before it comes back up (PlateClears)
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetDistance), "DoGetDistance"),
             postfix: new HarmonyMethod(typeof(PlateClear), nameof(PlateClear.Postfix)));
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetRandomChild), "OnEnter"),
+            postfix: new HarmonyMethod(typeof(VinePicks), nameof(VinePicks.Postfix)));
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.SelectRandomString), "OnEnter"),
+            postfix: new HarmonyMethod(typeof(VinePicks), nameof(VinePicks.TendrilPostfix)));
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetRandomChildSceneSeed), "OnEnter"),
             postfix: new HarmonyMethod(typeof(MazeFollow), nameof(MazeFollow.PickPostfix)));
         // (coop) an ordinary arena a hero walks into waits up to WaitRule.RoomWaitS for every hero in its room, before the
@@ -86,7 +91,8 @@ public class BossRulePlugin : BaseUnityPlugin {
             postfix: new HarmonyMethod(typeof(ArenaStarts), nameof(ArenaStarts.StartBattlePostfix)));
         // (coop) each game shuts an ordinary arena's gates only as its own hero walks in (2026-11-20)
         harmony.Patch(AccessTools.Method(typeof(BattleScene), nameof(BattleScene.LockInBattle)),
-            prefix: new HarmonyMethod(typeof(ArenaGates), nameof(ArenaGates.LockPrefix)));
+            prefix: new HarmonyMethod(typeof(ArenaGates), nameof(ArenaGates.LockPrefix)),
+            postfix: new HarmonyMethod(typeof(ArenaAhead), nameof(ArenaAhead.LockPostfix)));
         harmony.Patch(AccessTools.Method(typeof(Gate), nameof(Gate.ForceClose)),
             prefix: new HarmonyMethod(typeof(ArenaGates), nameof(ArenaGates.GateClosePrefix)));
         // (coop, 0.7) its waves' children are noted as the room loads, for those that leave unfought (ArenaLeft)
@@ -120,6 +126,9 @@ public class BossRulePlugin : BaseUnityPlugin {
         // (0.7 sounds A) a dock pipe trapdoor opened here opens in every game in its room (TrapdoorFollow)
         harmony.Patch(AccessTools.Method(typeof(Trapdoor), "InternalOpenDoor"),
             postfix: new HarmonyMethod(typeof(TrapdoorFollow), nameof(TrapdoorFollow.OpenPostfix)));
+        // (0.7.3) and stays open while another player stands in it (TrapdoorHold)
+        harmony.Patch(AccessTools.Method(typeof(Trapdoor), "OnEnable"),
+            postfix: new HarmonyMethod(typeof(TrapdoorHold), nameof(TrapdoorHold.EnablePostfix)));
         // (0.7 looks) a weaver heat lamp lit by a hero in one game lights in every game in its room (LampFollow)
         harmony.Patch(AccessTools.Method(typeof(WeaverHeatLamp), "OnAppearTriggerState"),
             prefix: new HarmonyMethod(typeof(LampFollow), nameof(LampFollow.ChangePrefix)));
@@ -173,6 +182,22 @@ public class BossRulePlugin : BaseUnityPlugin {
         harmony.Patch(AccessTools.Method(typeof(Breakable), nameof(Breakable.Break)),
             prefix: new HarmonyMethod(typeof(BrokenProps), nameof(BrokenProps.BreakPrefix)),
             postfix: new HarmonyMethod(typeof(BrokenProps), nameof(BrokenProps.BreakPostfix)));
+        // (0.7.3) a jelly egg that breaks in one game breaks in the others too
+        harmony.Patch(AccessTools.Method(typeof(TouchBreak), "Break"),
+            postfix: new HarmonyMethod(typeof(EggBreaks), nameof(EggBreaks.BreakPostfix)));
+        // (0.7.3) an airship that flies to and fro is in the same place in every game
+        harmony.Patch(AccessTools.Method(typeof(AirshipControl), "MoveRoutine"),
+            prefix: new HarmonyMethod(typeof(ShipClocks), nameof(ShipClocks.MovePrefix)));
+        // (0.7.3) an airship that a fall makes anew in one game comes back in the others too
+        harmony.Patch(AccessTools.Method(typeof(HazardRespawnRestore), "OnPrePositionInstance"),
+            postfix: new HarmonyMethod(typeof(ShipsBack), nameof(ShipsBack.RemadePostfix)));
+        // (0.7.3) a submarine that rises for one player rises in the others' games too
+        harmony.Patch(AccessTools.Method(typeof(PirateSubControl), "OnTriggerEventEntered"),
+            prefix: new HarmonyMethod(typeof(SubsRise), nameof(SubsRise.RisePrefix)),
+            postfix: new HarmonyMethod(typeof(SubsRise), nameof(SubsRise.RisePostfix)));
+        // (0.7.3) and Bay_Armada's submersible leaves once every player has walked on
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.TriggerEnterEventSubscribe), "SendEnteredEvent"),
+            prefix: new HarmonyMethod(typeof(SubsRise), nameof(SubsRise.WalksOnPrefix)));
         harmony.Patch(AccessTools.Method(typeof(Breakable), nameof(Breakable.SetAlreadyBroken)),
             postfix: new HarmonyMethod(typeof(BreakDraws), nameof(BreakDraws.WokePostfix)));
         harmony.Patch(AccessTools.Method(typeof(TempPressurePlate), "PreActivate"),
@@ -180,6 +205,11 @@ public class BossRulePlugin : BaseUnityPlugin {
         harmony.Patch(AccessTools.Method(typeof(TrapPressurePlate), "OnInsideStateChanged"),  // 0.5 world B: Slab_13's spike plates
             prefix: new HarmonyMethod(typeof(PlateFollow), nameof(PlateFollow.TrapInsidePrefix)),
             postfix: new HarmonyMethod(typeof(PlateFollow), nameof(PlateFollow.TrapInsidePostfix)));
+        harmony.Patch(AccessTools.Method(typeof(HealthCocoon), "Animate"),  // 0.7.3: a Health Cocoon's stirring
+            postfix: new HarmonyMethod(typeof(CocoonFollow), nameof(CocoonFollow.AnimatePostfix)));
+        harmony.Patch(AccessTools.Method(typeof(Saltspore), "TriggerExplode"),  // 0.7.3: a saltspore set off
+            prefix: new HarmonyMethod(typeof(SporeFollow), nameof(SporeFollow.TriggerPrefix)),
+            postfix: new HarmonyMethod(typeof(SporeFollow), nameof(SporeFollow.TriggerPostfix)));
         harmony.Patch(AccessTools.Method(typeof(TrackTriggerObjects), "OnTriggerEnter2D"),  // 0.7 hits: a player steps into a Mite Trap
             postfix: new HarmonyMethod(typeof(MiteTrapFollow), nameof(MiteTrapFollow.EnterPostfix)));
         harmony.Patch(AccessTools.Method(typeof(HeroController), nameof(HeroController.TakeDamage)),  // 0.7.1 looks: its copied snap holds
@@ -201,6 +231,7 @@ public class BossRulePlugin : BaseUnityPlugin {
             postfix: new HarmonyMethod(typeof(NeedolinHeard), nameof(NeedolinHeard.CountPostfix)));
         // 0.7.1 hits: this game's hero taunted (DID TAUNT), told to the room for the scene host's Cogworkers
         harmony.Patch(AccessTools.Method(typeof(EventRegister), nameof(EventRegister.SendEvent), [typeof(int), typeof(UnityEngine.GameObject)]),
+            prefix: new HarmonyMethod(typeof(AngelGrabEnd), nameof(AngelGrabEnd.CatchPrefix)),  // 0.7.3: no lens catches a downed hero
             postfix: new HarmonyMethod(typeof(TauntHeard), nameof(TauntHeard.SendPostfix)));
         // 0.5.1 world B: a game that follows another's choice of Grand Mother Silk's ending reads none of its own presses
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.ListenForDreamNail), "OnUpdate"),
@@ -251,6 +282,7 @@ public class BossRulePlugin : BaseUnityPlugin {
         DialogueHooks.Apply(harmony);
         HeroSplashes.Apply(harmony);
         HiddenAreas.Apply(harmony);
+        OwnSeen.Apply(harmony);
         DialogueOverlay.Make();
         // SSMP's two copy dispatchers: a mark's record has the last 10 s of copied actions
         var ssmp = typeof(ClientAddon).Assembly;
@@ -266,6 +298,9 @@ public class BossRulePlugin : BaseUnityPlugin {
         harmony.Patch(AccessTools.Method(ssmp.GetType("SSMP.Game.Client.GamePatcher", true), "NpcRangeSeesLocalHeroOnly"),
             postfix: new HarmonyMethod(typeof(FightFollow), nameof(FightFollow.RangePostfix)));
 
+        harmony.Patch(AccessTools.Method(typeof(GameManager), "GetRespawnInfo"),
+            prefix: new HarmonyMethod(typeof(GalleonBench), nameof(GalleonBench.Respawn)));
+
         Logger.LogInfo($"BossRule loaded, {bosses.Count} bosses and {cutscenes.Count} cutscenes in the catalogs");
     }
 
@@ -273,6 +308,7 @@ public class BossRulePlugin : BaseUnityPlugin {
         MultiHits.Frames.Add(UnityEngine.Time.unscaledTime, UnityEngine.Time.unscaledDeltaTime); // (coop, 0.3.23) a catch's freeze
         _client?.Tick();
         if (_client?.Connected == true) CaravanRespawn.Tick();
+        GalleonBench.Tick();
         Marks.Tick(_client?.Connected == true);
         QuestRewards.Tick();
         GreetingFollow.Tick();
@@ -282,5 +318,6 @@ public class BossRulePlugin : BaseUnityPlugin {
 
     private void LateUpdate() {
         if (_client?.Connected == true) ClockFollow.LateTick();
+        if (_client?.Connected == true) SeaFollow.LateTick();
     }
 }

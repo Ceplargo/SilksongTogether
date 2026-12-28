@@ -16,6 +16,9 @@ internal static class ComplexFieldSpecs {
         Spec("Collectables", ("Amount", MergeRule.Add), ("AmountWhileHidden", MergeRule.Add)),
         Spec("Relics", ("IsCollected", MergeRule.Max), ("IsDeposited", MergeRule.Max)),
         Spec("MementosDeposited", ("IsDeposited", MergeRule.Max)),
+        Spec("ReelbugsDeposited", ("IsDeposited", MergeRule.Max)),
+        // (0.7.3) each player's own: which travel stops the player's boat and submarine know
+        Spec("DiscoveredLocations", ("HasAppeared", MergeRule.Last), ("IsSeen", MergeRule.Last)),
         Spec("MateriumCollected", ("IsCollected", MergeRule.Max)),
         Spec(
             "QuestCompletionData",

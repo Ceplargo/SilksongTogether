@@ -7,12 +7,15 @@ namespace SSMP.Game.Client.Entity;
 /// drops from the ceiling opens its slash box with its landing clip, so the copy slashed up to 3 units above the floor
 /// (Library_09, Library_12). Its copy is put at the last place sent as that clip comes.
 /// The Cogwork Dancers land and catch each other the same way, put there by an action: their copy stood there for one
-/// frame, went back up to 4 units and slid down again (NOTES 3025). No other enemy's landing changes.
+/// frame, went back up to 4 units and slid down again (NOTES 3025).
+/// (0.7.3) The Bay Pirate Hookshot dives at 45 units a second and opens its slash box as it lands: the copy's box was up
+/// to 1.6 units above the floor (Bay_Ship_03). No other enemy's landing changes.
 /// </summary>
 internal static class CopyLandings {
     /// <summary>Whether a copy of this type in this room goes to its last sent place at once as this clip starts.</summary>
     public static bool PlacesAt(EntityType type, string clip, string room) =>
         type == EntityType.PharlidDiver && clip == "Attack End" ||
+        type == EntityType.BayPirateHookshot && clip == "Downslash Swipe" ||
         type == EntityType.CogworkDancers && room == Dancers && clip is "Drop Slash" or "Catch Spin" or "Catch Alone";
 
     /// <summary>The Cogwork Dancers' room (the Clover Dancers are of the same type). The copies are in it; the originals are

@@ -57,6 +57,38 @@ internal static class EntityRegistry {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static bool RegistersWispLanterns() => true;
 
+    /// <summary>(coop, 0.7.3) The Bay's pirates as entity kinds (BayPirateHulk to BayPirateBomber): each game ran its own,
+    /// each at its own hero, and a wave the host won left the friend's standing (NOTES 3540). Not inlined: a --skip of it
+    /// gives false, which also makes a wave of enemies no entry names.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersPirates() => true;
+
+    /// <summary>(coop, 0.7.3) The Blue Angel (Bay_Cave_10) and her healing bubble as entity kinds (BlueAngel,
+    /// BlueAngelBubble): each game ran its own boss (NOTES 3540). Not inlined: the twin skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersBlueAngel() => true;
+
+    /// <summary>(coop, 0.7.3) The Blue Whale (Bay_Island_Basement) and what drops her boulders as entity kinds
+    /// (BlueWhale, BlueWhaleBoulders): each game ran its own. Not inlined: the twin skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersBlueWhale() => true;
+
+    /// <summary>(coop, 0.7.3) The Huge Gull (Bay_Island_Pillars, Bay_Island_Tavern), her summoner and the gulls it calls as
+    /// entity kinds: each game ran its own (NOTES 3544). Not inlined: the twin skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersHugeGull() => true;
+
+    /// <summary>(coop, 0.7.3) The kelp crew's hulk (Bay_Cave_11) and what spawns his jelly eggs as entity kinds: each game
+    /// ran its own (NOTES 3544). Not inlined: the twin skips it (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersKelpHulk() => true;
+
+    /// <summary>(coop, 0.7.3) The Pirate Captain, at the town (Bay_01) and in his last fight (Bay_Treasure_Island), and what
+    /// drops the flares of that fight as entity kinds: each game ran its own (NOTES 3540). Not inlined: the twin skips it
+    /// (false).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal static bool RegistersPirateBoss() => true;
+
     /// <summary>(coop, 0.5.1 enemies A) The Surgeon's Attack Threads as a child entity: their own Threads FSM starts on
     /// the parent's Attack event, which a copy never sends, so the friend's threads hit unseen and unheard (NOTES 942).
     /// Not inlined: the twin skips it (false).</summary>
@@ -256,6 +288,13 @@ internal static class EntityRegistry {
         if (entry.Type == EntityType.WardBossSpear && !RegistersWardSpears()) return true;
         if (entry.Type == EntityType.BlackThreadCore && !RegistersThreadCores()) return true;
         if (entry.Type == EntityType.WispFlameLantern && !RegistersWispLanterns()) return true;
+        if (entry.Type is >= EntityType.BayPirateHulk and <= EntityType.BayPirateBomber && !RegistersPirates()) return true;
+        if (entry.Type is EntityType.BlueAngel or EntityType.BlueAngelBubble && !RegistersBlueAngel()) return true;
+        if (entry.Type is EntityType.BlueWhale or EntityType.BlueWhaleBoulders && !RegistersBlueWhale()) return true;
+        if (entry.Type is EntityType.BayGullHuge or EntityType.BayGullSummoner or EntityType.BayGullSummoned &&
+            !RegistersHugeGull()) return true;
+        if (entry.Type is EntityType.BayPirateHulkKelp or EntityType.BayPirateHulkEggs && !RegistersKelpHulk()) return true;
+        if (entry.Type is EntityType.BayPirateBoss or EntityType.BayFlareDropper && !RegistersPirateBoss()) return true;
         if (entry.Type == EntityType.Surgeon && entry.ParentName != null && !RegistersSurgeonThreads()) return true;
         if (entry.Type == EntityType.CogworkDancers && entry.ParentName != null && !RegistersDancerClash()) return true;
         if (entry.Type == EntityType.FatherOfTheFlame && entry.ParentName != null && !RegistersFatherArms()) return true;

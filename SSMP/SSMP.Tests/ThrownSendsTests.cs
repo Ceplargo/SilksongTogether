@@ -46,6 +46,21 @@ public class ThrownSendsTests {
     }
 
     [Fact]
+    public void A_dead_pirates_loose_cannon_is_sent_until_it_blows_under_the_sea() {
+        // Bay_Armada, 2026-12-26: it blew at y -28.5 and -27.2 in the scene host's game alone
+        Assert.True(ThrownSends.RunsOn("Cannon", -28.5f));
+        Assert.True(ThrownSends.RunsOn("Cannonball", -28.5f));
+    }
+
+    [Fact]
+    public void A_shot_cannonball_is_sent_below_the_room_until_it_bursts() {
+        // Bay_Fort_03, 2026-12-27_020604-enemies-pair2 and _020706-enemies: it burst at y -75.5 in the room's game alone
+        Assert.True(ThrownSends.RunsOn("Bay Pirate Cannonball(Clone)", -75.5f));
+        Assert.False(ThrownSends.RunsOn("Bay Pirate Cannonball(Clone)", -ThrownSends.Deepest - 1f));
+        Assert.False(ThrownSends.RunsOn("Bay Pirate Bomb(Clone)", -75.5f)); // no other thrown thing
+    }
+
+    [Fact]
     public void The_Widows_bells_End_Pause_goes_out_at_once() {
         // (0.7 sounds B, NOTES 1573) her bell's one-frame End Pause at its spawn rang in the scene host's game alone
         Assert.True(ThrownSends.AtOnce("Spinner AtkBell(Clone)", "Control", "End Pause"));

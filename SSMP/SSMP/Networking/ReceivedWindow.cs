@@ -16,6 +16,9 @@ internal sealed class ReceivedWindow {
     /// <summary>How many numbers back from the latest the ack list keeps.</summary>
     public const int Kept = 64;
 
+    /// <summary>(0.7.3) The latest number received while none was: the one before 0, the first number sent.</summary>
+    public const ushort NoneYet = ushort.MaxValue;
+
     /// <summary>How many packets received back a resend's first packet is still known to have come.</summary>
     public const int ResendKept = 1024;
 

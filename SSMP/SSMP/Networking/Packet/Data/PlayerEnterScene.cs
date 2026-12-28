@@ -8,6 +8,11 @@ namespace SSMP.Networking.Packet.Data;
 /// </summary>
 internal class ClientPlayerEnterScene : GenericClientData {
     /// <summary>
+    /// (coop, 0.7.3) The room the player is in: the receiver may have left it before this comes.
+    /// </summary>
+    public string SceneName { get; set; } = "";
+
+    /// <summary>
     /// The position of the player.
     /// </summary>
     public Vector2 Position { get; set; } = null!;
@@ -34,6 +39,7 @@ internal class ClientPlayerEnterScene : GenericClientData {
     public override void WriteData(IPacket packet) {
         packet.Write(Id);
 
+        packet.Write(SceneName);
         packet.Write(Position);
         packet.Write(Scale);
 
@@ -44,6 +50,7 @@ internal class ClientPlayerEnterScene : GenericClientData {
     public override void ReadData(IPacket packet) {
         Id = packet.ReadUShort();
 
+        SceneName = packet.ReadString();
         Position = packet.ReadVector2();
         Scale = packet.ReadBool();
 

@@ -15,6 +15,13 @@ public class CopyLandingsTests {
     public void Its_other_clips_keep_the_smoothing(string clip) =>
         Assert.False(CopyLandings.PlacesAt(EntityType.PharlidDiver, clip, "Library_09"));
 
+    [Theory]
+    [InlineData("Downslash Swipe", true)]
+    [InlineData("Downslash", false)] // its dive keeps the smoothing
+    [InlineData("Downslash Antic", false)]
+    public void The_hookshot_pirates_dive_lands_at_once(string clip, bool placed) =>
+        Assert.Equal(placed, CopyLandings.PlacesAt(EntityType.BayPirateHookshot, clip, "Bay_Ship_03"));
+
     [Fact]
     public void Another_enemys_clip_of_that_name_keeps_the_smoothing() =>
         Assert.False(CopyLandings.PlacesAt(EntityType.SkullBrute, "Attack End", "Library_09"));

@@ -1066,6 +1066,9 @@
   "needs": {
    "blackThreadWorld": true
   },
+  "onward": [
+   {"object": "Grand Stage Scene/Boss Scene TormentedTrobbio/Gates/Battle Gate (1)", "from": ["left1"]}
+  ],
   "hp": 950,
   "phases": [
    {
@@ -1721,5 +1724,342 @@
     "value": 250
    }
   ]
+ },
+ {
+  "flag": "defeatedBlueAngel",
+  "scene": "Bay_Cave_10",
+  "gate": "right1",
+  "boss": "Blue Angel",
+  "start": {
+   "kind": "fsm",
+   "object": "Boss Scene",
+   "fsm": "Intro Sequence",
+   "state": "Unencountered",
+   "event": "HOOKED BOSS"
+  },
+  "refights": [
+   {
+    "state": "Encountered",
+    "event": "ENTER",
+    "set": {
+     "encounteredBlueAngel": true
+    },
+    "range": "Refight Range"
+   }
+  ],
+  "area": {
+   "kind": "box",
+   "box": [
+    9,
+    0,
+    62,
+    40
+   ],
+   "at": [
+    44,
+    17
+   ]
+  },
+  "needs": {},
+  "hp": 1750,
+  "phases": [
+   {
+    "object": "Blue Angel",
+    "fsm": "Control",
+    "var": "P2 HP",
+    "value": 1312
+   },
+   {
+    "object": "Blue Angel",
+    "fsm": "Control",
+    "var": "P3 HP",
+    "value": 875
+   },
+   {
+    "object": "Blue Angel",
+    "fsm": "Control",
+    "var": "P4 HP",
+    "value": 525
+   },
+   {
+    "object": "Blue Angel",
+    "fsm": "Control",
+    "var": "Final Floor HP",
+    "value": 350
+   },
+   {
+    "object": "Blue Angel",
+    "fsm": "Control",
+    "var": "Double Heatseeker HP",
+    "value": 1662
+   },
+   {
+    "object": "Blue Angel",
+    "fsm": "Control",
+    "var": "Can Heal HP",
+    "value": 1574
+   },
+   {
+    "object": "Blue Angel",
+    "fsm": "Control",
+    "var": "Max HP",
+    "value": 1750
+   }
+  ]
+ },
+ {
+  "flag": "coopBlueWhale",
+  "scene": "Bay_Island_Basement",
+  "gate": "left2",
+  "boss": "Blue Whale Boss",
+  "attackBodies": [
+   "Head"
+  ],
+  "start": {
+   "kind": "fsm",
+   "object": "Boss Scene",
+   "fsm": "Control",
+   "state": "Idle",
+   "event": "ENTER"
+  },
+  "area": {
+   "kind": "trigger",
+   "object": "Start Range"
+  },
+  "needs": {
+   "BaySubmersibleDidFirstTravel": false
+  },
+  "hp": 950,
+  "phases": [
+   {
+    "object": "Blue Whale Boss/Sorting Group/Head",
+    "fsm": "Control",
+    "var": "P2 HP",
+    "value": 475
+   }
+  ],
+  "end": {
+   "object": "Boss Scene",
+   "fsm": "Control",
+   "state": "End",
+   "from": "Idle|Setup|Battle Start"
+  },
+  "beaten": {
+   "state": "Boss Scene|Control|End"
+  }
+ },
+ {
+  "flag": "defeatedBayGull",
+  "scene": "Bay_Island_Pillars",
+  "gate": "door_fastTravelExit",
+  "boss": "Bay Gull Huge",
+  "start": {
+   "kind": "fsm",
+   "object": "Bay Gull Huge",
+   "fsm": "Control",
+   "state": "Rest",
+   "event": "WAKE|TOOK DAMAGE"
+  },
+  "area": {
+   "kind": "box",
+   "box": [
+    85,
+    155,
+    135,
+    205
+   ],
+   "at": [
+    104,
+    173
+   ]
+  },
+  "needs": {},
+  "hp": 1000,
+  "phases": [
+   {
+    "object": "Bay Gull Huge",
+    "fsm": "Control",
+    "var": "P2 HP",
+    "value": 800
+   },
+   {
+    "object": "Bay Gull Huge",
+    "fsm": "Control",
+    "var": "P3 HP",
+    "value": 550
+   },
+   {
+    "object": "Bay Gull Huge",
+    "fsm": "Control",
+    "var": "P4 HP",
+    "value": 300
+   }
+  ]
+ },
+ {
+  "flag": "bayHugeGullChasedFromTavern",
+  "scene": "Bay_Island_Tavern",
+  "gate": "door_arriveByBoat",
+  "boss": "Bay Gull Huge",
+  "start": {
+   "kind": "fsm",
+   "object": "Bay Gull Huge",
+   "fsm": "Control",
+   "state": "Ruckus",
+   "event": "WAKE"
+  },
+  "area": {
+   "kind": "room"
+  },
+  "needs": {},
+  "hp": 1000,
+  "phases": [
+   {
+    "object": "Bay Gull Huge",
+    "fsm": "Stun If HP Depleted",
+    "state": "Check",
+    "action": "CompareHP",
+    "field": "integer2",
+    "value": 700
+   },
+   {
+    "object": "Bay Gull Huge",
+    "fsm": "Control",
+    "var": "P2 HP",
+    "value": 800
+   },
+   {
+    "object": "Bay Gull Huge",
+    "fsm": "Control",
+    "var": "P3 HP",
+    "value": 550
+   },
+   {
+    "object": "Bay Gull Huge",
+    "fsm": "Control",
+    "var": "P4 HP",
+    "value": 300
+   }
+  ]
+ },
+ {
+  "flag": "defeatedKelpPirateCrew",
+  "scene": "Bay_Cave_11",
+  "gate": "left1",
+  "boss": "Bay Pirate Hulk Kelp Variant",
+  "start": {
+   "kind": "fsm",
+   "object": "Inspect Region",
+   "fsm": "Control",
+   "state": "Unencountered",
+   "event": "INTERACT"
+  },
+  "refights": [
+   {
+    "state": "Encountered",
+    "event": "REFIGHT",
+    "set": {
+     "encounteredKelpPirateCrew": true
+    },
+    "range": "Refight Range"
+   }
+  ],
+  "area": {
+   "kind": "box",
+   "box": [
+    146,
+    45,
+    192,
+    75
+   ],
+   "at": [
+    172,
+    53
+   ]
+  },
+  "needs": {},
+  "hp": 1100,
+  "phases": [
+   {
+    "object": "Bay Pirate Hulk Kelp Variant",
+    "fsm": "Control",
+    "var": "P2 HP",
+    "value": 1061
+   },
+   {
+    "object": "Bay Pirate Hulk Kelp Variant",
+    "fsm": "Control",
+    "var": "P3 HP",
+    "value": 550
+   }
+  ]
+ },
+ {
+  "flag": "defeatedBayTownAssault",
+  "scene": "Bay_01",
+  "gate": "left1",
+  "boss": "Bay Pirate Boss",
+  "start": {
+   "kind": "battleScene",
+   "object": "Battle Scene"
+  },
+  "area": {
+   "kind": "trigger",
+   "object": "Battle Scene"
+  },
+  "needs": {
+   "UnlockedBaySubmersible": true,
+   "completedMemory_seafarer": true
+  },
+  "hp": 400,
+  "phases": [],
+  "beaten": {
+   "state": "Bay Pirate Boss|Control|Activate NPC"
+  }
+ },
+ {
+  "flag": "upgradedSeafarerCrest",
+  "scene": "Bay_Treasure_Island",
+  "gate": "door_arrive",
+  "boss": "Bay Pirate Boss",
+  "start": {
+   "kind": "fsm",
+   "object": "Final Intro NPC",
+   "fsm": "Control",
+   "state": "Idle",
+   "event": "CATCH"
+  },
+  "area": {
+   "kind": "box",
+   "box": [
+    274,
+    54,
+    309,
+    80
+   ],
+   "at": [
+    289,
+    56.6
+   ]
+  },
+  "needs": {},
+  "hp": 1600,
+  "phases": [
+   {
+    "object": "Bay Pirate Boss",
+    "fsm": "Control",
+    "var": "P2 HP",
+    "value": 1280
+   },
+   {
+    "object": "Bay Pirate Boss",
+    "fsm": "Control",
+    "var": "P3 HP",
+    "value": 800
+   }
+  ],
+  "beaten": {
+   "state": "Bay Pirate Boss|Control|Activate Final NPC"
+  }
  }
 ]

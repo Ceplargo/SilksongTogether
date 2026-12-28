@@ -70,9 +70,14 @@ internal static class FsmActionHooks {
         if (!TypeEvents.TryGetValue(type, out var fsmActionHook)) {
             fsmActionHook = new FsmActionHook();
 
-            var onEnterMethodInfo = type.GetMethod("OnEnter");
+            var onEnterMethodInfo = ActionEntry.Of(type);
 
-            if (onEnterMethodInfo!.DeclaringType == typeof(FsmStateAction)) {
+            if (onEnterMethodInfo.Name != "OnEnter") {
+                // (coop, 0.7.3) its "OnEnter" is shared with other component types (ActionEntry)
+                if (HookedOnEnters.Add(onEnterMethodInfo.DeclaringType!)) {
+                    Hooks.Add(new Hook(onEnterMethodInfo, OnActionDone));
+                }
+            } else if (onEnterMethodInfo.DeclaringType == typeof(FsmStateAction)) {
                 // (coop) FsmStateAction's own empty "OnEnter" is every such action's (SpawnObjectFromGlobalPoolOverTimeV2,
                 // the Rock Roller's trail of pops, has none), so its "OnUpdate" tells each state entry once instead
                 Hooks.Add(new Hook(type.GetMethod("OnUpdate")!, OnActionUpdated));
@@ -105,6 +110,14 @@ internal static class FsmActionHooks {
         }
 
         fsmActionHook.InvokeEvent(self);
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) Callback method on the "DoAction" method of an action whose "OnEnter" other types share (ActionEntry).
+    /// </summary>
+    private static void OnActionDone(Action<FsmStateAction, UnityEngine.Component> orig, FsmStateAction self, UnityEngine.Component component) {
+        orig(self, component);
+        Tell(self);
     }
 
     /// <summary>

@@ -108,4 +108,87 @@ public class SaveDataFileTests {
         Assert.True(item.GetProperty("Value").GetProperty("Sync").GetBoolean());
         Assert.True(item.GetProperty("Value").GetProperty("IgnoreSceneHost").GetBoolean());
     }
+
+    // (0.7.3 Saves, NOTES 3630) The Sea of Sorrow update's 173 new PlayerData values, each with the kind the round ruled:
+    // none was listed, so each stayed in the game of the player who got it (Not in player data save data values)
+    private const string BayShared =
+        "armadaDepartedFort bay04_brokeReturnWall bay_05_lowerBreakWall_L bay_05_lowerBreakWall_R " +
+        "Bay_Fort_04_completedBattle Bay_Fort_04_enemiesReturned Bay_Fort_06_shortcut_progress " +
+        "bayCrashedAirshipBattleCompleted bayFort08_battleCompleted bayHugeGullAttackingTavern " +
+        "bayHugeGullChasedFromTavern bayIntroSequenceCompleted BayMansionAttendantGaveKey " +
+        "BayMansionAttendantGaveMemento BayMansionAttendantKeyAfterConvo BayMansionAttendantOfferedRodQuest " +
+        "BayMansionAttendantPutUpBoards BayMansionAttendantQuestUpdated bayPirateBossDefeated_posX " +
+        "bayPirateBossFinalEncountered bayShopkeep_assaultConvo bayShopkeep_endConvo bayShopkeep_met " +
+        "BaySubmersibleDidFirstTravel BaySubmersibleLocation bayTavernLowerPlatBroken " +
+        "bayTavernMiddlePlatBroken bayTavernUpperGuardrailBroken bayTavernUpperPlatBroken " +
+        "BayTownAssaultIsActive bayTownGreeter_airshipRumour bayTownGreeter_convo1 bayTownGreeter_convo2 " +
+        "bayTownGreeter_convo2ready bayTownGreeter_convoBoatbugMissing bayTownGreeter_convoBoatbugReturned " +
+        "bayTownGreeter_convoEnd bayTownGreeter_doSimpleMeet bayTownGreeter_gaveFlag bayTownGreeter_met " +
+        "bayTownGreeter_questboardConvo bayTownGreeter_seth BelltownCouriersBayQuestAvailableDlg " +
+        "BelltownCouriersOpenedBay BelltownHouseFlagInstalled BlueScientistTalkedLab blueWhale_encountered " +
+        "Boatbug_blueIslandReadyConvo Boatbug_gaveLightningShield Boatbug_gotSubmersibleConvo " +
+        "Boatbug_requestedLightningShield BoatbugConvo_Blue BoatbugConvo_BlueIslandReady BoatbugConvo_Clam " +
+        "BoatbugConvo_Crest BoatbugConvo_DiscoveredBlue BoatbugConvo_DiscoveredFort " +
+        "BoatbugConvo_DiscoveredMansion BoatbugConvo_DiscoveredRaft BoatbugConvo_DiscoveredReef " +
+        "BoatbugConvo_Fort BoatbugConvo_Mansion BoatbugConvo_Raft BoatbugConvo_Reef BoatbugConvo_Tavern " +
+        "BoatbugConvo_Twins BoatbugDidGameIntro BoatbugOfferedGame BoatbugOfferedTravel BoatbugPostEndConvo " +
+        "BoatbugReturned BoatbugTrips collectedBayKelpPsalmCylinder collectedFortCellKey " +
+        "collectedGiantGullRemains collectedPirateLodestone completedMemory_seafarer defeatedBayGull " +
+        "defeatedBayTownAssault defeatedBlueAngel defeatedKelpPirateCrew DeskPlacedMementoList " +
+        "DeskPlacedReelbugList destroyedBayGalleonEngine DiscoveredLocation_Armada DiscoveredLocation_Blue " +
+        "DiscoveredLocation_DeepCave DiscoveredLocation_Fort DiscoveredLocation_Mansion " +
+        "DiscoveredLocation_Pillars DiscoveredLocation_Raft DiscoveredLocation_Reef encounteredBlueAngel " +
+        "encounteredKelpPirateCrew enemiesReturnedToBay_Cave_08 FisherTalkedLinecaster hugeGullPlumeState " +
+        "mapperConvo_PharloomBay mapperReactedToBayEntry MetBayMansionAttendant pickedUpLightningBulb " +
+        "PurchasedBayMemoryLocket PurchasedBaySimpleKey PurchasedBayTreasureTracker SethBayConvoFleatopia " +
+        "shadow23_rosaryPilgrimAppeared smeebug_met smeebugCaptainConvo smeebugGullLeft smeebugOfferedQuest " +
+        "smeebugRequestedLodestone smeebugSeafarerConvo smeebugSentQuest smeebugTaskConvo " +
+        "SubmersibleInstalledShells tavernBartender_airshipConvo tavernBartender_blueIsland " +
+        "tavernBartender_endConvo tavernBartender_hugeGull tavernBartender_met " +
+        "tavernBartender_requestedGullRemains TavernDiceBlueIsland TavernDiceGameEndConvo " +
+        "TavernDiceGameHugeGull TavernDiceGameMet TavernDiceGameNotEnough tavernLookout_airshipConvo " +
+        "tavernLookout_endConvo tavernLookout_met tavernLookout_questCompleteConvo tavernLookout_questOffered " +
+        "tavernMollusc_bluebloodDefeated tavernMollusc_blueIsland tavernMollusc_hugeGull tavernMollusc_left " +
+        "tavernMollusc_met TroupeLeaderSpokenBayFound TroupeLeaderSpokenBaySearch UnlockedBaySubmersible " +
+        "visitedBayBlueIsland visitedBayClam visitedBayFort visitedBayMansion visitedBayPillar visitedBayReef " +
+        "visitedBayShip visitedBayTavern visitedBayTown visitedBayTwins visitedKelpCaves";
+
+    private const string BayItem =
+        "HasBayFortMap HasBayGalleonMap HasBayKelpForestMap HasBaySeaMap HasBayTownMap HasBlueIslandMap " +
+        "HasLocketLure hasLavaLure upgradedSeafarerCrest ReelbugsDeposited";
+
+    private const string BayPersonal =
+        "BayBoatbugTargetScene BayBoatbugTravelDirection HasSeenGeoBigSmooth PlacedMarkersIsolatedSceneGroups " +
+        "ToolLiquidsOverride lastMarker seenReelbugMsg BaySubEnteredFromScene BoatbugGameScore " +
+        "BoatbugGaveGameReward TavernDiceGameBank DiscoveredLocations LinecasterToolState";
+
+    [Theory]
+    [InlineData("Shared", BayShared, 150)]
+    [InlineData("Item", BayItem, 10)]
+    [InlineData("Personal", BayPersonal, 13)]
+    public void The_bay_values_have_their_kind(string kind, string names, int count) {
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "save-data.json")));
+        var values = json.RootElement.GetProperty("playerData");
+        var bay = names.Split(' ');
+        Assert.Equal(count, bay.Distinct().Count());
+        Assert.Empty(bay.Where(name => !values.TryGetProperty(name, out var value) ||
+                                       value.GetProperty("Kind").GetString() != kind));
+    }
+
+    // Not carried: the last marker is an object of the room, and older saves' ToolLiquids and placedMarkers stay each
+    // player's own too. Every other bay value is, by its own type (a wrong one is cut off or set into the wrong field)
+    [Theory]
+    [InlineData("bayPirateBossDefeated_posX", "System.Single")]
+    [InlineData("BaySubmersibleLocation", "System.Int32")]
+    [InlineData("BoatbugTrips", "System.Int32")]
+    [InlineData("hugeGullPlumeState", "System.Int32")]
+    [InlineData("BayBoatbugTargetScene", "System.String")]
+    [InlineData("ReelbugsDeposited", "System.Byte[]")]
+    [InlineData("DiscoveredLocations", "System.Byte[]")]
+    public void The_bay_values_travel_by_their_type(string name, string type) {
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "save-data.json")));
+        Assert.True(json.RootElement.GetProperty("playerData").TryGetProperty(name, out var value));
+        Assert.True(value.GetProperty("Sync").GetBoolean());
+        Assert.Equal(type, value.GetProperty("VarType").GetString());
+    }
 }

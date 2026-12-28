@@ -5,6 +5,16 @@ namespace SSMP.Tests;
 
 public class PersistentApplyTests {
     [Theory]
+    [InlineData(true, false, false, true)]   // Bay_Fort_06's lever: its "hit" to its bool
+    [InlineData(true, true, true, true)]     // and its side to its int
+    [InlineData(true, true, false, false)]   // never the one to the other
+    [InlineData(true, false, true, false)]
+    [InlineData(false, false, false, false)] // another object's
+    [InlineData(false, true, true, false)]
+    public void An_arrived_value_goes_to_its_own_kind_of_its_own_id(bool sameId, bool watchedInt, bool arrivedInt, bool expected) =>
+        Assert.Equal(expected, PersistentApply.Takes(sameId, watchedInt, arrivedInt));
+
+    [Theory]
     [InlineData(true, true)]   // a lever, a wall, an enemy's death: the game saves it on leaving the room
     [InlineData(false, false)] // Hang_04's smash_floor tiles: their save condition is not met, so the game alone skips them
     public void A_change_the_game_itself_does_not_save_is_not_sent(bool gameSaves, bool expected) =>
@@ -144,6 +154,17 @@ public class PersistentApplyTests {
     [InlineData(1, 0, false, false)]
     public void A_cache_hit_elsewhere_is_owed_its_hits_here(int arriving, int state, bool live, bool owed) {
         Assert.Equal(owed, PersistentApply.ForCache(arriving, state, live));
+    }
+
+    // Bay_Ship_07's silk barrel: the other game's count of the copied swing came back to the doer's, 0 hits left on 0, and
+    // its load brought out the plain barrel there only (run 2026-12-26_123200-pair2)
+    [Theory]
+    [InlineData(3, 3, true, true)]
+    [InlineData(1, 2, true, true)]
+    [InlineData(3, 2, true, false)]
+    [InlineData(3, 3, false, false)]
+    public void Hits_this_game_already_took_load_nothing(int arriving, int hits, bool live, bool has) {
+        Assert.Equal(has, PersistentApply.HasHits(arriving, hits, live));
     }
 
     // Dock_02's Song Shard Barrel: the following game's own DF Lava Rock took it 2 to 1 in all three orders, and that game

@@ -251,6 +251,7 @@ internal static partial class EntityFsmActions {
         HeldHeroHook.Hook();
         HookTurns();
         HookDelayedPlays();
+        HookParticleSwitches();
         return;
 
         // Register the IL hooks for modifying FSM action methods
@@ -361,7 +362,7 @@ internal static partial class EntityFsmActions {
         typeof(PlayAudioEvent), typeof(PlayAudioEventRandom), typeof(PlayRandomAudioClipTable),
         typeof(PlayRandomAudioClipTableV2), // (0.7) the Swamp Barnacle's catch: the caught hero's voice
         typeof(PlayRandomAudioClipTableV3), // (0.7.1) the Cogwork Dancers' roar together, at the hero
-        typeof(StartRoarEmitter)
+        typeof(StartRoarEmitter), typeof(StartRoarEmitterV2)
     ];
 
     /// <summary>

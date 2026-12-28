@@ -148,6 +148,110 @@ public class BossCatalogTests {
         Assert.Equal(inside, BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")))
             .Single(e => e.Flag == "defeatedLace1").Area.BoxHolds(x, y));
 
+    // (0.7.3) Bay_Cave_10: its door right1 at x 117, up a long way (hf-1.jsonl); the Blue Angel's start puts each hero at
+    // x 50.3 or less, her arena
+    [Theory]
+    [InlineData(117.2f, 103.6f, false)]
+    [InlineData(102.6f, 17.6f, false)]
+    [InlineData(50.3f, 17f, true)]
+    [InlineData(23.6f, 13.5f, true)]
+    public void The_Blue_Angel_waits_for_a_friend_still_at_her_rooms_door(float x, float y, bool inside) {
+        var angel = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")))
+            .Single(e => e.Flag == "defeatedBlueAngel");
+        Assert.Equal(inside, angel.Area.BoxHolds(x, y));
+        Assert.True(angel.Holds("Unencountered", "HOOKED BOSS", refights: true));
+        Assert.True(angel.Holds("Encountered", "ENTER", refights: true));
+    }
+
+    // (0.7.3) Bay_Island_Basement: her arena's Control, by its dump. She has no saved bool: her win is that arena's end
+    [Fact]
+    public void The_Blue_Whale_is_won_when_her_arena_ends_and_waits_for_both_at_her_range() {
+        var whale = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")))
+            .Single(e => e.Flag == "coopBlueWhale");
+        Assert.Equal(new BossBeaten(null, null, null, "Boss Scene|Control|End"), whale.Beaten);
+        Assert.True(whale.Holds("Idle", "ENTER", refights: true));
+        Assert.Equal(new BossEnd("Boss Scene", "Control", "End", ["Idle", "Setup", "Battle Start"]).State, whale.End!.State);
+        Assert.Equal(("trigger", "Start Range"), (whale.Area.Kind, whale.Area.Object));
+        Assert.Equal(950, whale.Hp);
+    }
+
+    // (0.7.3) the Huge Gull, asleep on her nest (108.5, 169.7), wakes by a player near or by a hit; the boat lands at the sea
+    [Theory]
+    [InlineData(101f, 173f, true)]
+    [InlineData(117f, 173f, true)]
+    [InlineData(101f, 5.8f, false)]
+    public void The_Huge_Gull_waits_for_a_friend_still_below_her_nest(float x, float y, bool inside) {
+        var gull = Row("defeatedBayGull");
+        Assert.Equal(inside, gull.Area.BoxHolds(x, y));
+        Assert.True(gull.Holds("Rest", "WAKE", refights: true));
+        Assert.True(gull.Holds("Rest", "TOOK DAMAGE", refights: true));
+    }
+
+    [Fact]
+    public void The_taverns_gull_is_beaten_when_she_is_chased_off() {
+        var gull = Row("bayHugeGullChasedFromTavern");
+        Assert.True(gull.Holds("Ruckus", "WAKE", refights: true));
+        // her stun, at 700 of her 1000, is what ends it
+        var stun = Assert.Single(gull.Phases, p => p.Fsm != "Control");
+        Assert.Equal(("Stun If HP Depleted", "Check", "CompareHP", "integer2", 700f),
+            (stun.Fsm, stun.State, stun.Action, stun.Field, stun.Value));
+    }
+
+    // (0.7.3) the Pirate Captain at the town, the last of the assault's waves: beaten as he kneels, before the talk that
+    // saves it, so a player down then comes back for that talk
+    [Fact]
+    public void The_captain_at_the_town_is_beaten_as_he_kneels_or_once_saved() {
+        var town = Row("defeatedBayTownAssault");
+        Assert.Equal(("Bay_01", "battleScene", "Battle Scene", 400), (town.Scene, town.Start.Kind, town.Start.Object, town.Hp));
+        Assert.Empty(town.Phases);  // his switch points are his last fight's alone
+        Assert.Equal(new BossBeaten(null, null, null, "Bay Pirate Boss|Control|Activate NPC"), town.Beaten);
+        Assert.True(BossCatalog.Won(town, _ => false, b => b == town.Beaten));
+        Assert.True(BossCatalog.Won(town, TrueOnly("defeatedBayTownAssault"), _ => false));  // on a later visit: the save
+        Assert.False(BossCatalog.Won(town, _ => false, _ => false));
+    }
+
+    // (0.7.3) of all listed rooms the town's alone; every other fight's battles end with the win, as before
+    [Fact]
+    public void Only_the_towns_battle_ends_with_its_captains_farewell() {
+        var bosses = Shipped();
+        Assert.Equal(new[] { ("Bay_01", "defeatedBayTownAssault") }, bosses.Select(b => b.Scene).Distinct()
+            .Select(s => (Scene: s, Flag: BossCatalog.EndsWhenSaved(bosses, s))).Where(x => x.Flag != null).Select(x => (x.Scene, x.Flag!)));
+        Assert.Null(BossCatalog.EndsWhenSaved(bosses, "Tut_01"));
+    }
+
+    // (0.7.3) Bay_Treasure_Island: the arena's ground is y 55, x 275.5 to 307.5 (his Control's Arena Min X, Max X); the
+    // sea a friend still climbs through rises to 48.6
+    [Theory]
+    [InlineData(289.2f, 56.6f, true)]
+    [InlineData(276f, 56.6f, true)]
+    [InlineData(289f, 48f, false)]
+    [InlineData(293f, 30f, false)]
+    public void The_captains_last_fight_waits_for_a_friend_still_climbing(float x, float y, bool inside) {
+        var last = Row("upgradedSeafarerCrest");
+        Assert.Equal(inside, last.Area.BoxHolds(x, y));
+        Assert.True(last.Holds("Idle", "CATCH", refights: true));
+        Assert.Equal(new BossBeaten(null, null, null, "Bay Pirate Boss|Control|Activate Final NPC"), last.Beaten);
+        Assert.Equal((1600, "P2 HP", 1280f, "P3 HP", 800f),
+            (last.Hp, last.Phases[0].Var, last.Phases[0].Value, last.Phases[1].Var, last.Phases[1].Value));
+    }
+
+    // (0.7.3) Bay_Cave_11: the door left1 at (22, 9.6); the hulk lies at (177.8, 54.7)
+    [Theory]
+    [InlineData(22f, 9.6f, false)]
+    [InlineData(178f, 53f, true)]
+    [InlineData(153f, 53f, true)]
+    public void The_kelp_crew_waits_for_a_friend_still_at_the_caves_door(float x, float y, bool inside) {
+        var crew = Row("defeatedKelpPirateCrew");
+        Assert.Equal(inside, crew.Area.BoxHolds(x, y));
+        Assert.True(crew.Holds("Unencountered", "INTERACT", refights: true));
+        Assert.True(crew.Holds("Encountered", "REFIGHT", refights: true));
+    }
+
+    private static IReadOnlyList<BossEntry> Shipped() =>
+        BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
+
+    private static BossEntry Row(string flag) => Shipped().Single(e => e.Flag == flag);
+
     [Fact]
     public void A_box_rooms_gates_wait_for_the_hero_outside_and_only_their_close_does() {
         Assert.True(BoxArea().GateWaits("BG CLOSE", 2.3f, 3.6f));
@@ -211,6 +315,7 @@ public class BossCatalogTests {
     [InlineData("Weave_03", "coopWeaveMossMothers")]
     [InlineData("Tut_02", "coopMossEvolver")]
     [InlineData("Abyss_Cocoon", "coopLostLace")]  // no "beaten" test: her candidate on every visit, as in the game
+    [InlineData("Bay_Island_Basement", "coopBlueWhale")]  // (0.7.3) her death saves nothing: she is there until the submersible leaves
     [InlineData("Crawl_10", "coopZango")]  // (0.6, NOTES 1088) Plasmified Zango: his death saves nothing, as hers
     public void A_win_with_no_flag_is_its_rooms_candidate_by_its_own_key(string scene, string key) {
         var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
@@ -233,7 +338,7 @@ public class BossCatalogTests {
         // (probe_act3_wins, local/6B-act3-wins-7b.log: hasKilled alone, then Tut_02/Mossbone Mother Ambient on leaving)
         Assert.Equal(new BossBeaten(null, "Tut_02/Mossbone Mother Ambient", null),
             shipped.Single(b => b.Flag == "coopMossEvolver").Beaten);
-        Assert.Equal(["coopSummonedSaviour", "coopWeaveMossMothers", "coopMossEvolver"],
+        Assert.Equal(["coopSummonedSaviour", "coopWeaveMossMothers", "coopMossEvolver", "coopBlueWhale", "defeatedBayTownAssault", "upgradedSeafarerCrest"],
             shipped.Where(b => b.Beaten != null).Select(b => b.Flag));
     }
 

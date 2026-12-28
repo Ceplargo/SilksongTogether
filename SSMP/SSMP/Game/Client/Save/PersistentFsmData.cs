@@ -66,6 +66,9 @@ internal class PersistentFsmData {
     /// a shared id's kill is held to the room's save (<see cref="SemiPersistence.HoldsKill"/>).</summary>
     public int Enemies { get; init; }
 
+    /// <summary>(coop, 0.7.3) Whether the object only reads the value and never saves it (the game's "dontSave").</summary>
+    public bool ReadsOnly { get; init; }
+
     /// <summary>
     /// Whether an int is stored for this data.
     /// </summary>

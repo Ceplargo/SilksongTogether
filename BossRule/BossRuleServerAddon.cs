@@ -135,11 +135,15 @@ internal class BossRuleServerAddon : ServerAddon {
             Left(player.Id);
             Tell("", _fights.Gone(player.Id, Players()));
         };
-        // (0.7.2) one who comes in learns who lies there
+        // (0.7.2) one who comes in learns who lies there, and (0.7.3) whether a listed room's fight is on
         serverApi.ServerManager.PlayerEnterSceneEvent += player => {
             var down = _fights.DownIn(player.CurrentScene).Where(id => id != player.Id).ToArray();
             if (down.Length > 0) Send(player.CurrentScene, new FightOutcome(OutcomeKind.Down, down), player.Id);
+            TellNews(player);
         };
+        void TellNews(IServerPlayer player) {
+            if (_fights.News(player.CurrentScene) is { } news) Send(player.CurrentScene, news, player.Id);
+        }
         // (0.7 sounds B, NOTES 2154) the first game to join a server is the host's own, whose save it is: it gives back a
         // Silk Heart a 0.6 save lost (HeartRepair), once per server, through the normal save sync
         var repairSent = false;
@@ -169,6 +173,8 @@ internal class BossRuleServerAddon : ServerAddon {
         receiver.RegisterPacketHandler<Revive>(BossPacketId.Rooms, (id, _) => {
             foreach (var p in serverApi.ServerManager.Players) {
                 if (p.Id != id && p.CurrentScene.Length > 0) TellRoom(p, id);
+                // (0.7.3) told as it connected, its game may have dropped the word
+                if (p.Id == id) TellNews(p);
             }
         });
         void TellRoom(IServerPlayer player, params ushort[] to) {
@@ -191,7 +197,7 @@ internal class BossRuleServerAddon : ServerAddon {
         var fighters = packet.Fighters.ToList();
         if (packet.SenderFights) fighters.Add(id);
         // A fight already on in that room stays as it is (a new scene host's game may report its start again)
-        if (!_fights.Start(packet.Scene, packet.Flag, fighters)) {
+        if (!_fights.Start(packet.Scene, packet.Flag, fighters, out var word)) {
             Logger.Info($"A start in {packet.Scene} came while its fight was on; the fight stays as it is");
             return;
         }
@@ -199,7 +205,7 @@ internal class BossRuleServerAddon : ServerAddon {
         // Each player in the room learns the fighters and their own id
         foreach (var player in InRoom(packet.Scene)) {
             _sender!.SendSingleData(BossPacketId.FightStarted, new FightStarted {
-                Scene = packet.Scene, Flag = packet.Flag, Fighters = fighters.ToArray(), Self = player
+                Scene = packet.Scene, Flag = packet.Flag, Fighters = fighters.ToArray(), Self = player, Word = word
             }, player);
         }
     }
@@ -223,7 +229,7 @@ internal class BossRuleServerAddon : ServerAddon {
 
     private void Send(string scene, FightOutcome outcome, ushort to) =>
         _sender!.SendCollectionData(BossPacketId.Outcome, new Outcome {
-            Scene = scene, Kind = (byte) outcome.Kind, Players = outcome.Players.ToArray(), Self = to
+            Scene = scene, Kind = (byte) outcome.Kind, Players = outcome.Players.ToArray(), Self = to, Word = outcome.Word
         }, to);
 
     private PlayerAt[] Players() =>

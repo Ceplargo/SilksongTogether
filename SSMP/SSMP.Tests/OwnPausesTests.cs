@@ -12,6 +12,34 @@ public class OwnPausesTests {
         Assert.Equal("Idle", OwnPauses.Waits("Trap Pause", name, "Control"));
     }
 
+    [Fact]
+    public void Silks_floor_spikes_wait_in_idle_for_the_hosts_word() {
+        // (0.7.3) each game drew its own 0 to 0.3 s in Attack Delay
+        Assert.True(OwnPauses.IsPause("Attack Delay"));
+        Assert.Equal("Idle", OwnPauses.Waits("Attack Delay", "Spike Floor 3", "Control"));
+        Assert.Null(OwnPauses.Waits("Attack Delay", "Trapper Boss Spike", "Control"));
+        Assert.Null(OwnPauses.Waits("Trap Pause", "Spike Floor 3", "Control"));
+    }
+
+    // (0.7.3) given Attack Delay itself, a floor ran it for the one frame until it was put back to Idle, and a wait shorter
+    // than that frame rose 0.13 s before the host's (2026-12-27_070129-sweep, 1 of 11 rises)
+    [Fact]
+    public void A_floor_given_its_delay_is_given_idle() {
+        Assert.Equal("Idle", OwnPauses.Gives("Attack Delay", "Spike Floor 6", "Control"));
+        Assert.Equal("Antic", OwnPauses.Gives("Antic", "Spike Floor 6", "Control"));
+        Assert.Equal("Attack Delay", OwnPauses.Gives("Attack Delay", "Silk Boss", "Control"));
+    }
+
+    // the Blue Whale's vines draw 0.01 to 0.5 s, so theirs can be over in that frame too; the Trapper's spikes 0.35 to 0.65
+    [Theory]
+    [InlineData("Pause", "Lifeblood Vines Parent (2)")]
+    [InlineData("Pause 2", "Lifeblood Vines Parent")]
+    [InlineData("Trap Pause", "Trapper Boss Spike (1)")]
+    public void Every_held_pause_is_given_as_idle(string pause, string name) {
+        Assert.Equal("Idle", OwnPauses.Gives(pause, name, "Control"));
+        Assert.Equal(pause, OwnPauses.Gives(pause, "Silk Boss", "Control"));
+    }
+
     // 0.7.1 looks: the slow motion of his death reached the friend's game 18 ms later than the firework had, and its blast
     // came 0.48 s before the host's (2026-12-20_050701-sweep); the 1.15 s are the Antic's own
     [Fact]
@@ -35,6 +63,16 @@ public class OwnPausesTests {
     public void A_bomb_blows_on_the_hosts_word(string name) {
         Assert.Equal(0f, OwnPauses.Timer("Antic", name, "Control", "Antic", 0.3f, 0.75f));
         Assert.Equal(0.3f, OwnPauses.Timer("Antic", name, "Control", "Explode", 0.3f, 0.75f));
+    }
+
+    // 0.7.3: a pirate cannon's ball bursts 2 s after its last touch. A copy that missed one of the host's burst 0.55 to
+    // 0.95 s early (Bay_Fort_03, 2026-12-26_183100-enemies-pair2: 4 of 10)
+    [Fact]
+    public void A_cannonball_in_the_air_bursts_on_the_hosts_word() {
+        Assert.Equal(1f, OwnPauses.Timer("Air", "Bay Pirate Cannonball(Clone)", "Control", "Air", 1.9f, 2f), 3);
+        Assert.Equal(0.4f, OwnPauses.Timer("Air", "Bay Pirate Cannonball(Clone)", "Control", "Air", 0.4f, 2f), 3);
+        Assert.Equal(1.9f, OwnPauses.Timer("Air", "Bay Pirate Cannonball(Clone)", "Control", "Explode", 1.9f, 2f), 3);
+        Assert.Equal(1.9f, OwnPauses.Timer("Air", "Trobbio Bomb(Clone)", "Control", "Air", 1.9f, 2f), 3);
     }
 
     [Theory]
@@ -102,5 +140,14 @@ public class OwnPausesTests {
 
         Assert.Null(OwnPauses.Waits("Trap Pause", "Trapper Barb Trap (1)", "Control"));
         Assert.Null(OwnPauses.Waits("Trap Pause", "Trapper Boss Spike", "Other"));
+    }
+
+    // 0.7.3 network: each game drew the kelp Hulk's bomb's first wait itself (0.1 to 1.1 s): 10 of 31 formed early in the
+    // friend's game, by up to 0.77 s, and hurt that much sooner (2026-12-26_053051-sweep)
+    [Fact]
+    public void A_kelp_hulks_bomb_forms_on_the_hosts_word() {
+        Assert.Equal(0.1f, OwnPauses.Timer("Init", "Bay Kelp Jelly Bomb(Clone)", "Control", "Init", 1.05f, 1.1f), 3);
+        Assert.Equal(0f, OwnPauses.Timer("Init", "Bay Kelp Jelly Bomb(Clone)", "Control", "Init", 0.1f, 0.12f));
+        Assert.Equal(0.1f, OwnPauses.Timer("Init", "Bay Kelp Jelly Bomb(Clone)", "Control", "Spawn Effect", 0.1f, 0.12f));
     }
 }

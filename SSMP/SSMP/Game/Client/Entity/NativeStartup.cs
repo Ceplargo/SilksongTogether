@@ -52,10 +52,12 @@ internal static class NativeStartup {
     /// it, so in the friend's game Hang_04's wave enemies ran their own moves while their copies stayed hidden (the
     /// copies 0 of 10 within 3, the Song Handmaiden's "no copy"; probe_hang04_waves). Unity-free, so it is tested without
     /// the game. (0.7.1 looks) A hatched Gloomfly's copy too, spawned once the role is known: at health epoch 0 the
-    /// room's runner dropped the other player's first hits on it (gloomfly_hatch, Abyss_05).
+    /// room's runner dropped the other player's first hits on it (gloomfly_hatch, Abyss_05). (0.7.3 network) So does
+    /// every copy of a spawn: once the Mist's room had changed hands, none of the other player's hits on a Wraith counted
+    /// (probe_play_diffs), and the hive's wasps, a called Handmaiden or a thrown jelly come the same way.
     /// </summary>
-    internal static bool LateClientKnowsHost(bool keepsRunning, bool hatchedFly = false) =>
-        hatchedFly || keepsRunning && LateWavesKnowHost();
+    internal static bool LateClientKnowsHost(bool keepsRunning, bool spawned = false) =>
+        spawned || keepsRunning && LateWavesKnowHost();
 
     /// <summary>Not inlined: the twin skips it, which gives false (a late-loaded wave enemy left unknowing, as
     /// before).</summary>

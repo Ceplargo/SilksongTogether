@@ -23,7 +23,7 @@ public class RegistryPickTests {
 
     [Fact]
     public void Each_registry_entry_picks_itself_for_its_own_name_and_a_numbered_copy() {
-        Assert.Equal(266, Registry.Length);  // 265, and 0.6 enemies A's Wisp Flame Lantern
+        Assert.Equal(299, Registry.Length);  // 266, and 0.7.3's three tiny jellies, six pirates, 13 other sea creatures, Blue Angel, her bubble, the Blue Whale, what drops her boulders, the Huge Gull's three, the kelp hulk's two, the captain and his flares
         foreach (var entry in Registry) {
             Assert.Same(entry, Pick(entry.BaseName));
             Assert.Same(entry, Pick(entry.BaseName + " (3)"));

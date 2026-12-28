@@ -2,9 +2,11 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using GlobalEnums;
 using MonoMod.Cil;
 using MonoMod.RuntimeDetour;
+using SSMP.Ui;
 using TeamCherry.Localization;
 
 // ReSharper disable NotAccessedField.Local
@@ -42,6 +44,11 @@ public static class EventHooks {
     /// Hook for UIManager.ReturnToMainMenu.
     /// </summary>
     private static Hook? _uiManagerReturnToMainMenuHook;
+
+    /// <summary>
+    /// (coop, 0.7.3) Hooks for GameManager.ReturnToMainMenu and GameManager.BeginSceneTransition (MenuReturn).
+    /// </summary>
+    private static Hook? _gameManagerReturnToMainMenuHook, _gameManagerBeginSceneTransitionHook;
 
     /// <summary>
     /// Hook for Language.Has.
@@ -197,7 +204,7 @@ public static class EventHooks {
     public static event Action? UIManagerUIGoToMainMenu;
 
     /// <summary>
-    /// Event that is called after UIManager.ReturnToMainMenu is called.
+    /// Event that is called when UIManager.ReturnToMainMenu is called, unless the game refuses that quit.
     /// </summary>
     public static event Action? UIManagerReturnToMainMenu;
 
@@ -371,6 +378,14 @@ public static class EventHooks {
         _uiManagerReturnToMainMenuHook = new Hook(
             typeof(UIManager).GetMethod(nameof(UIManager.ReturnToMainMenu)),
             OnUIManagerReturnToMainMenu
+        );
+        _gameManagerReturnToMainMenuHook = new Hook(
+            typeof(GameManager).GetMethod(nameof(GameManager.ReturnToMainMenu)),
+            OnGameManagerReturnToMainMenu
+        );
+        _gameManagerBeginSceneTransitionHook = new Hook(
+            typeof(GameManager).GetMethod(nameof(GameManager.BeginSceneTransition)),
+            OnGameManagerBeginSceneTransition
         );
 
         _gameManagerStartNewGameHook = new Hook(
@@ -565,9 +580,44 @@ public static class EventHooks {
     }
 
     private static IEnumerator OnUIManagerReturnToMainMenu(Func<UIManager, IEnumerator> orig, UIManager self) {
-        UIManagerReturnToMainMenu?.Invoke();
+        if (!QuitRefused()) UIManagerReturnToMainMenu?.Invoke();
 
         return orig(self);
+    }
+
+    /// <summary>
+    /// (coop, 0.7.3) Whether the game refuses a quit now, by UIManager.ReturnToMainMenu's own test: a pause menu opened
+    /// before a scene keeps the button that the scene takes away. The session goes on then, as the game does.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // quit_refused's twin switches it off with a patch (it then reads false)
+    public static bool QuitRefused() {
+        var data = GameManager.instance.playerData;
+        return data.disablePause || data.disableSaveQuit;
+    }
+
+    private static IEnumerator OnGameManagerReturnToMainMenu(
+        Func<GameManager, bool, Action<bool>?, bool, bool, IEnumerator> orig,
+        GameManager self,
+        bool willSave,
+        Action<bool>? callback,
+        bool isEndGame,
+        bool forceMainMenu
+    ) => MenuReturn.Track(self, orig(self, willSave, saved => {  // called right before the quit room is asked for
+        MenuReturn.Begin(self);
+        callback?.Invoke(saved);
+    }, isEndGame, forceMainMenu));
+
+    private static void OnGameManagerBeginSceneTransition(
+        Action<GameManager, GameManager.SceneLoadInfo> orig,
+        GameManager self,
+        GameManager.SceneLoadInfo info
+    ) {
+        if (MenuReturn.Leaving(self) && MenuReturn.StopsDoors()) {
+            Logging.Logger.Info($"(coop) On the way to the menu: the way to {info.SceneName} loads nothing");
+            return;
+        }
+
+        orig(self, info);
     }
 
     private static bool OnLanguageHas(Func<string, string, bool> orig, string key, string sheet) {
@@ -675,7 +725,9 @@ public static class EventHooks {
             HeroControllerDie?.Invoke(nonLethal, deathType == HeroController.DeathTypes.Frost);
         }
 
-        return death;
+        // (coop, 0.7.3) what shows this player's death has their dress's colour too
+        return Game.Client.Dress.OwnDeath(death, self,
+            self.GetHeroDeathPrefab(nonLethal, self.gm.IsMemoryScene(), deathType));
     }
 
     private static void OnUseLavaBell(Action<HeroController> orig, HeroController self) {
@@ -760,7 +812,7 @@ public static class EventHooks {
         GlobalEnums.HazardType hazardType, float angle
     ) {
         if (_hitDepth > 0) _hitAngle = angle;
-        return orig(self, hazardType, angle);
+        return Game.Client.Dress.OwnDeath(orig(self, hazardType, angle), self, Animation.Effects.HitBurstEffect.Deaths(self));
     }
 
     private static void EndHit(HeroController hero, int[] before, bool frost) {

@@ -31,6 +31,12 @@ internal enum SequenceArrival {
 /// jumped Bone_01's Great Bone Gate open in both games with none of its opening sequence (0.3.21 Part C).
 /// </summary>
 internal static class PersistentApply {
+    /// <summary>
+    /// (0.7.3) Whether a watched object takes an arrived value: its own ID, and its own kind. A Lever saves a bool (it was
+    /// hit) and an int (from which side) under one ID; each was given to both, and the one with no setter for it threw.
+    /// </summary>
+    public static bool Takes(bool sameId, bool watchedInt, bool arrivedInt) => sameId && watchedInt == arrivedInt;
+
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static LeverArrival ForLever(bool arriving, bool activated) =>
         !arriving ? LeverArrival.Load : activated ? LeverArrival.Nothing : LeverArrival.Hit;
@@ -98,6 +104,15 @@ internal static class PersistentApply {
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool ForCache(int arriving, int state, bool live) => live && arriving > state;
+
+    /// <summary>
+    /// (0.7.3) Whether a live struck thing (a BreakableHolder or a RosaryCache) already took the arriving hits: nothing is
+    /// loaded then. The copy of a swing counts in the other game too, which sends its own count back. Loading that echo ran
+    /// the game's "broken before you came" on a thing just broken here: Bay_Ship_07's silk barrels brought out the plain
+    /// barrel a later visit finds there, on the doer's screen only (NOTES 3769).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool HasHits(int arrivingHits, int hits, bool live) => live && arrivingHits <= hits;
 
     /// <summary>
     /// (0.3.23) Whether this game skips a hit on a struck thing (a BreakableHolder or a RosaryCache: each saves its hit

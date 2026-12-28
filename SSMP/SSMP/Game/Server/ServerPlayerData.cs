@@ -2,6 +2,7 @@ using SSMP.Api.Server;
 using SSMP.Game.Server.Auth;
 using SSMP.Internals;
 using SSMP.Math;
+using SSMP.Networking;
 
 namespace SSMP.Game.Server;
 
@@ -46,6 +47,11 @@ internal class ServerPlayerData : IServerPlayer {
     /// <inheritdoc />
     public byte SkinId { get; set; }
 
+    /// <summary>
+    /// (coop, 0.7.3) The colour of this player's dress (<see cref="DressColours"/>).
+    /// </summary>
+    public byte Dress { get; init; }
+
     /// <inheritdoc />
     public CrestType CrestType { get; set; } = CrestType.Hunter;
     
@@ -53,6 +59,11 @@ internal class ServerPlayerData : IServerPlayer {
     /// Whether this player is the host of their current scene.
     /// </summary>
     public bool IsSceneHost { get; set; }
+
+    /// <summary>
+    /// (coop, 0.7.3) Which of this player's moves are still to be relayed: each comes in three sends.
+    /// </summary>
+    public MoveOrder Moves { get; } = new();
 
     /// <summary>
     /// The name of the scene this player last hosted before dying or leaving.

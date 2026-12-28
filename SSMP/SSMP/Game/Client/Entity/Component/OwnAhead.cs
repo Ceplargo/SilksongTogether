@@ -41,9 +41,17 @@ internal static class OwnAhead {
     /// a Farmer Wisp's, his flame wave's small ones, which have no FSM). It bursts by its own touch in every game, and the
     /// part then stays on until it goes back to its pool. The host's word in hand was often still from the flight, so the
     /// follow switched the burst off and flew the copy on for 0.02 to 0.1 s, and it burst again (NOTES 3210).
+    /// (0.7.3) The kelp pirates' Hulk's bombs too: 6 burst sounds for 3 bombs on the friend's screen (NOTES 3794). And the
+    /// Seafarer captain's cannonballs: the word in hand put a burst's hurt box, on for 0.05 s, off before it showed (2 of 10,
+    /// NOTES 3741).
     /// </summary>
     public static bool IsBlast(string name, string part) =>
-        name.StartsWith("Wisp Fireball", StringComparison.Ordinal) && part.StartsWith("Explosion", StringComparison.Ordinal);
+        part.StartsWith("Explosion", StringComparison.Ordinal) && (name.StartsWith("Wisp Fireball", StringComparison.Ordinal) ||
+                                                                   name.StartsWith("Bay Kelp Jelly Bomb", StringComparison.Ordinal) ||
+                                                                   name.StartsWith(CaptainsBall, StringComparison.Ordinal) ||
+                                                                   CannonballBursts.IsBall(name) && CannonballBursts.Shares());
+
+    public const string CaptainsBall = "Bay Pirate Boss Cannonball";
 
     /// <summary>Whether a copy's own burst is ahead of the host's word (the part on here, off there).</summary>
     public static bool Blew(bool own, bool host) => own && !host;

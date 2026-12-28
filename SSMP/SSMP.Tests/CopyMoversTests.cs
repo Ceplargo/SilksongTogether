@@ -9,6 +9,12 @@ public class CopyMoversTests {
         Assert.True(CopyMovers.Placed("AmbientSway"));
     }
 
+    // an airship's crew: the friend fell in the sea, came back 580 units off, and the Cannon fighting the host was gone
+    [Fact]
+    public void A_copys_offscreen_cleanup_is_turned_off() {
+        Assert.True(CopyMovers.Placed("OffscreenCleanup"));
+    }
+
     [Fact]
     public void Parts_that_place_nothing_stay_on() {
         Assert.False(CopyMovers.Placed("SpriteFlash"));

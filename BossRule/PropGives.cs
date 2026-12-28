@@ -21,14 +21,24 @@ internal static class PropGives {
         var t = Traverse.Create(prop);
         if (Drops.Any(f => End(t.Field(f)) > 0)) return "it gives rosaries, shards or silk";
         if (t.Field("silkHits").GetValue<int>() > 0 || t.Field("silkGain").GetValue<int>() > 0) return "it gives silk";
-        if (t.Field("itemDropGroups").GetValue() is Array { Length: > 0 }) return "it gives an item";
-        if (prop.flingObjectRegister is { Length: > 0 } || prop.containingParticles is { Length: > 0 } ||
-            t.Field("flingDrops").GetValue<GameObject[]>() is { Length: > 0 }) return "something comes out of it";
+        // (0.7.3) a group under a whole chance never drops: Breakable.Break skips it (87 sacks hold one of 0.001)
+        if (t.Field("itemDropGroups").GetValue() is Array groups &&
+            groups.Cast<object>().Any(g => Traverse.Create(g).Field("TotalProbability").GetValue<float>() >= 1f)) return "it gives an item";
+        var pieces = (prop.flingObjectRegister ?? []).Select(f => f.referenceObject)
+            .Concat((prop.containingParticles ?? []).Select(p => p.Prefab)).Concat(t.Field("flingDrops").GetValue<GameObject[]>() ?? []);
+        if (pieces.Any(g => g && !BrokenPropsRule.Debris(g.GetComponentsInChildren<MonoBehaviour>(true)
+                .Select(c => c ? c.GetType().Name : "a missing script")))) return "something comes out of it";
         if (t.Field("hitEventReciever").GetValue<GameObject>() || t.Field("forwardBreakEvent").GetValue<bool>() ||
             Calls(prop.OnBreak) || Calls(prop.OnBroken)) return "its break sets something off";
         if (prop.GetComponent<PlayMakerFSM>()) return "it runs on a script of its own";  // Bonetown's globe
         return null;
     }
+
+    /// <summary>(0.7.3) Whether its break takes an airship down: every player's, so it breaks in each game.</summary>
+    public static bool Crashes(Breakable prop) => Ship(prop.OnBreak) || Ship(prop.OnBroken);
+
+    private static bool Ship(UnityEvent? e) =>
+        e != null && Enumerable.Range(0, e.GetPersistentEventCount()).Any(i => e.GetPersistentTarget(i) is AirshipControl);
 
     private static int End(Traverse range) =>
         range.Field("End").FieldExists() ? range.Field("End").GetValue<int>() : range.Property("End").GetValue<int>();

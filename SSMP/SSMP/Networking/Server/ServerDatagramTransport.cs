@@ -25,6 +25,9 @@ internal class ServerDatagramTransport : UdpDatagramTransport {
     }
 
     /// <inheritdoc />
+    protected override bool ThrowsOnceClosed => true;
+
+    /// <inheritdoc />
     public override int GetReceiveLimit() {
         return DtlsServer.MaxPacketSize;
     }

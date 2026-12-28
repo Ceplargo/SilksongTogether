@@ -72,8 +72,31 @@ internal static partial class SilkRubble {
         }
     }
 
-    /// <summary>Forget every field's seed (the hooks are taken off).</summary>
-    public static void Clear() => Seeds.Clear();
+    /// <summary>Each seeded spawn action's present wave: how far in it was last seen, and its boulders so far.</summary>
+    private static readonly Dictionary<(int Field, int Action), (float Last, int Spawns)> Waves = new();
+
+    /// <summary>
+    /// (0.7.3) Whether a seeded field's next boulder falls this frame, elapsed seconds into its wave of length seconds.
+    /// The game's own timer loses what a long frame ran over and keeps what a wave left for the next one, so after one
+    /// frame stop a wave and the field's next ran 0.11 and 0.14 s apart in the two games, a boulder short. Here each
+    /// falls at its own time from the wave's start, one a frame at most, and none is due as the wave ends.
+    /// </summary>
+    public static bool Due(int field, int action, float elapsed, float frequency, float length) {
+        if (!Waves.TryGetValue((field, action), out var wave) || elapsed < wave.Last) {
+            wave = default;
+        }
+
+        var next = (wave.Spawns + 1) * frequency;
+        var due = elapsed >= next && next < length - 0.001f;
+        Waves[(field, action)] = (elapsed, wave.Spawns + (due ? 1 : 0));
+        return due;
+    }
+
+    /// <summary>Forget every field's seed and wave (the hooks are taken off).</summary>
+    public static void Clear() {
+        Seeds.Clear();
+        Waves.Clear();
+    }
 
     /// <summary>FNV-1a over the three numbers: the same in every game.</summary>
     public static int Mix(int seed, int action, int spawn) {
