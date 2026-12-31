@@ -47,6 +47,12 @@ internal partial class GamePatcher {
     /// </summary>
     private static readonly HashSet<int> AimedSpawns = new();
 
+    /// <summary>(coop, 0.7.4) This room's enemy that goes for one player for each attack, or null.</summary>
+    private static TargetVariables.Attacks? _attacks;
+
+    /// <summary>(coop, 0.7.4) The player its attack goes for, and whether this game ran it at the pick.</summary>
+    private static (GameObject Enemy, GameObject Target, bool Runs)? _picked;
+
     /// <summary>
     /// Searches active assemblies to find a PlayMaker FSM action type matching the given class name.
     /// </summary>
@@ -196,6 +202,7 @@ internal partial class GamePatcher {
         );
 
         RegisterTargetedFsmActionEnterHooks();
+        _attacks = TargetVariables.AttacksIn(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
 
         MonoBehaviourUtil.Instance.OnUpdateEvent += OnUpdateRetargetEnemyTransforms;
         UnityEngine.SceneManagement.SceneManager.activeSceneChanged += OnActiveSceneChanged;
@@ -231,6 +238,7 @@ internal partial class GamePatcher {
         UnityEngine.SceneManagement.Scene to
     ) {
         ClearTargetCaches();
+        _attacks = TargetVariables.AttacksIn(to.name);
     }
 
     /// <summary>
@@ -239,6 +247,7 @@ internal partial class GamePatcher {
     private static void ClearTargetCaches() {
         EnemyApprovedTargets.Clear();
         TargetOwnerCache.Clear();
+        _picked = null;
     }
 
     /// <summary>
@@ -247,7 +256,10 @@ internal partial class GamePatcher {
     private void RegisterTargetedFsmActionEnterHooks() {
         DisposeTargetedFsmActionEnterHooks();
 
-        foreach (var actionName in ActionRegistry.TargetedFsmActionTypes.Concat(TargetVariables.BatChecks)) {
+        var targeted = ActionRegistry.TargetedFsmActionTypes.Concat(TargetVariables.BatChecks).ToHashSet();
+        // (coop, 0.7.4) the steps of a one-player attack that are no targeted action: common ones, so a hook of their own
+        var attacks = TargetVariables.AttackRows.SelectMany(r => r.Reads.Append(r.PickedBy)).Except(targeted).ToHashSet();
+        foreach (var actionName in targeted.Concat(attacks)) {
             var actionType = GetFsmActionTypeByName(actionName);
             if (actionType == null) {
                 continue;
@@ -259,7 +271,9 @@ internal partial class GamePatcher {
             }
 
             try {
-                _targetedFsmActionEnterHooks.Add(new Hook(onEnterMethod, OnTargetedFsmActionEnter));
+                _targetedFsmActionEnterHooks.Add(attacks.Contains(actionName)
+                    ? new Hook(onEnterMethod, OnAttackActionEnter)
+                    : new Hook(onEnterMethod, OnTargetedFsmActionEnter));
             } catch (Exception e) {
                 Logger.Debug(
                     $"Could not hook {actionType.Name}.OnEnter for target retargeting: " +
@@ -292,6 +306,33 @@ internal partial class GamePatcher {
         ForceApprovedTargetOnFsmAction(self);
         orig(self);
         ForceApprovedTargetOnFsmAction(self);
+    }
+
+    /// <summary>(coop, 0.7.4) The same for a one-player attack's other steps, in its room alone, and its pick.</summary>
+    private static void OnAttackActionEnter(Action<FsmStateAction> orig, FsmStateAction self) {
+        if (_attacks is not { } attacks || self.Fsm?.GameObject is not { } owner || !owner) {
+            orig(self);
+            return;
+        }
+
+        if (attacks.Picks(self.GetType().Name, self.State?.Name, owner.name)) AttackTarget(owner, true);
+        ForceApprovedTargetOnFsmAction(self);
+        orig(self);
+    }
+
+    /// <summary>(coop, 0.7.4) The player that enemy's attack goes for: the nearest at its pick, kept until the next.</summary>
+    private static GameObject? AttackTarget(GameObject enemy, bool atPick) {
+        var runs = _entityManagerInstance?.IsSceneHost == true;
+        var was = _picked;
+        if (was is { } p && !TargetVariables.PicksAnew(atPick, p.Enemy == enemy, p.Runs == runs,
+                p.Target != null && p.Target.activeInHierarchy && PlayerTargetRegistry.IsTargetable(p.Target))) return p.Target;
+        var nearest = PlayerTargetRegistry.GetNearestPlayer(enemy);
+        _picked = nearest == null ? null : (enemy, nearest, runs);
+        if (nearest != null && (was?.Target != nearest || was?.Enemy != enemy || was?.Runs != runs)) {
+            Logger.Info($"(coop) {enemy.name} goes for {nearest.name}{(atPick ? "" : ", picked anew")}");
+        }
+
+        return nearest;
     }
 
     /// <summary>
@@ -430,6 +471,13 @@ internal partial class GamePatcher {
         var enemy = requester.GetComponentInParent<HealthManager>() != null &&
                     PlayerTargetRegistry.GetTrackedPlayerRoot(requester) == null;
         var approvedTarget = enemy ? ActionTarget(requester) : GetApprovedEnemyTarget(requester);
+        // (coop, 0.7.4) what a one-player attack throws up stands at its player; in a game that doesn't run it, at its hero
+        if (_attacks?.IsThrown(requester.name) == true) {
+            approvedTarget = _entityManagerInstance?.IsSceneHost == true && _picked is { } p && p.Enemy != null
+                ? AttackTarget(p.Enemy, false)
+                : HeroController.SilentInstance is { } own && own ? own.gameObject : null;
+        }
+
         if (approvedTarget == null && AimedSpawns.Contains(requester.GetInstanceID()) && HeroController.instance != null) {
             approvedTarget = HeroController.instance.gameObject;
         }
@@ -454,6 +502,11 @@ internal partial class GamePatcher {
     /// <returns>The player to aim at, or null for none.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static GameObject? ActionTarget(GameObject requester) {
+        if (_attacks != null && GetEnemyTargetOwner(requester) is { } owner && _attacks.IsEnemy(owner.name) &&
+            TargetVariables.OnePlayerAnAttack()) {
+            return AttackTarget(owner, false);
+        }
+
         var approved = GetApprovedEnemyTarget(requester);
         var nearest = PlayerTargetRegistry.GetNearestPlayer(requester);
         if (nearest == null) {
@@ -542,7 +595,8 @@ internal partial class GamePatcher {
     private static bool IsTargetedAction(FsmStateAction action, GameObject owner) {
         var type = action.GetType().Name;
         return ActionRegistry.TargetedFsmActionTypes.Contains(type) ||
-               TargetVariables.AimsBatCheck(type, action.Fsm?.Name, owner.name);
+               TargetVariables.AimsBatCheck(type, action.Fsm?.Name, owner.name) ||
+               _attacks?.Aims(type, action.Fsm?.Name, owner.name) == true;
     }
 
     /// <summary>
@@ -565,6 +619,12 @@ internal partial class GamePatcher {
             }
 
             ReplaceFsmGameObjectFieldWithDirectTarget(action, field, fsmGameObject, approvedTarget);
+        }
+
+        // (coop, 0.7.4) whose place it reads is an owner field, not one of those
+        if (action is GetPosition { gameObject: { OwnerOption: OwnerDefaultOption.SpecifyGameObject, GameObject: { } read } place } &&
+            (IsTargetVariableName(read.Name ?? "") || PlayerTargetRegistry.IsHeroLikeObject(read.Value))) {
+            place.GameObject = new FsmGameObject { Value = approvedTarget };
         }
     }
 

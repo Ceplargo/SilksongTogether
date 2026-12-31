@@ -32,6 +32,13 @@ internal static class ArenaStart {
         fsmEvent == "ENTER" && state == "Idle" && objectName is "Start Range" or "Start Control";
 
     /// <summary>
+    /// (0.7.4) A hero walking into any starter of an arena whose own FSM starts the fight: those above, and the Wake Scene
+    /// (Song_04, Cog_10_Destroyed), whose walk-in is not held but is spent once its arena is won (<see cref="RangeSpent"/>).
+    /// </summary>
+    public static bool IsStarterWalkIn(string objectName, string state, string? fsmEvent) =>
+        IsRangeWalkIn(objectName, state, fsmEvent) || fsmEvent == "ENTER" && state == "Idle" && objectName == "Wake Scene";
+
+    /// <summary>
     /// (0.7.3) Whether an object under an arena is a starter that still waits for a hero: the pirates' mess hall's Start
     /// Control (Bay_Ship_06; no other room in the dumps).
     /// </summary>

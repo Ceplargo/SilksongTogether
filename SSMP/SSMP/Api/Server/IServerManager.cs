@@ -112,4 +112,47 @@ public interface IServerManager {
     /// Event that is called when the server shuts down.
     /// </summary>
     event Action ServerShutdownEvent;
+
+    /// <summary>
+    /// (coop, 0.7.4) Raised as the server is about to stop, its players still in it.
+    /// </summary>
+    event Action ServerStoppingEvent;
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether the save this server runs is a Steel Soul one.
+    /// </summary>
+    bool SteelSoul { get; }
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether everyone who has played in this Steel Soul save is dead for good.
+    /// </summary>
+    bool RunOver { get; }
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether nobody but one player has ever played in this save.
+    /// </summary>
+    bool PlayedAlone { get; }
+
+    /// <summary>
+    /// (coop, 0.7.4) The names of everyone who has played in this save and isn't dead for good, in the game or not.
+    /// </summary>
+    IReadOnlyList<string> Living { get; }
+
+    /// <summary>
+    /// (coop, 0.7.4) A player's death in a Steel Soul save, for good: kept with the save at once, and for the living that
+    /// player is in no room and on no map any more.
+    /// </summary>
+    /// <param name="player">The player, who may just have left.</param>
+    void DieForGood(IServerPlayer player);
+
+    /// <summary>
+    /// (coop, 0.7.4) A player left the game between their death and its word (<see cref="DieForGood"/>): dead for good, if they quit (<see cref="IServerPlayer.SaidGoodbye"/>).
+    /// </summary>
+    /// <param name="player">The player who left.</param>
+    void LeftWhileDying(IServerPlayer player);
+
+    /// <summary>
+    /// (coop, 0.7.4) The player whose save this server runs, or null while they are not in the game.
+    /// </summary>
+    IServerPlayer? Host { get; }
 }

@@ -342,6 +342,8 @@ public class LocalTrapsTests {
         Assert.Equal("@Snap", LocalTraps.Sets("Control", "Pilgrim Trap Wire (1)", "Cam Check 2", "Snap"));
         Assert.Null(LocalTraps.Sets("Control", "Pilgrim Trap Wire (1)", "Snap", "Cog Audio"));
         Assert.Null(LocalTraps.Sets("Control", "Pilgrim Trap Wire", "Idle", "Cam Check"));
+        Assert.Equal("@Snap", LocalTraps.Sets("Control", "Swamp Trap Wire (3)", "Touch", "Snap"));
+        Assert.True(LocalTraps.Echoes("Control", "Swamp Trap Wire (3)", "Idle", "@Snap"));
         // the spikes are each game's own wire's: its Snap sends them TRAP
         Assert.Null(LocalTraps.Sets("Control", "Pilgrim Trap Spike (2)", "Dormant", "End"));
         Assert.True(LocalTraps.Echoes("Control", "Pilgrim Trap Wire (5)", "Idle", "@Snap"));

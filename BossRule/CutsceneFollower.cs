@@ -93,8 +93,25 @@ internal sealed class CutsceneFollower {
             foreach (var entry in CutsceneCatalog.InRoom(_catalog, scene).Where(e => e.Follow && (!e.KeepsHero || FollowsRides())
                          && (!e.OneChoice || FollowsChoices()) && (!e.Trip || Trip.TakesAlong()))) {
                 _watched.Add(new Watched {
-                    Entry = entry, Run = new CutsceneRun(entry.Start, entry.Skip, entry.BossTells, entry.OneChoice)
+                    Entry = entry, Run = new CutsceneRun(entry.Start, entry.Skip, entry.BossTells, entry.OneChoice, entry.TakenOver)
                 });
+            }
+        }
+
+        foreach (var w in _watched) {
+            if (w.Fsm != null && w.Run.TakesOver(_runsBoss(), w.Fsm.ActiveStateName) is { } again && PlaysAgain()) {
+                Debug.Log($"[BossRule] The cutscene {w.Entry.Name}: this game runs the boss now, {w.Fsm.ActiveStateName} goes back to {again}");
+                w.Fsm.SetState(again);
+            }
+
+            if (w.Fsm != null && w.Entry.OnCopy && w.Run.BackToMessage(w.Fsm.ActiveStateName) && KeepsMessage()) {
+                // closed as the machine started: its end was told to nobody
+                var up = GameObject.Find("UI Msg Crest Evolve(Clone)") != null;
+                Debug.Log($"[BossRule] The cutscene {w.Entry.Name}: this game runs the boss now, its player's message is " +
+                          $"{(up ? "still to be closed" : "closed")}");
+                // the message is up already: only its end is waited for
+                foreach (var action in w.Fsm.Fsm.GetState(CutsceneRun.Message).Actions) action.Enabled = false;
+                w.Fsm.SetState(up ? CutsceneRun.Message : CutsceneRun.MessageClosed);
             }
         }
 
@@ -129,7 +146,7 @@ internal sealed class CutsceneFollower {
                 // the cutscene is over: what its FSM does next (the Seamstress's next talk) is each game's own
                 if (w.Run.Started && ends && EndsAtRelease()) {
                     if (w.Fsm != null) Held.Remove(w.Fsm.Fsm);
-                    w.Run = new CutsceneRun(w.Entry.Start, w.Entry.Skip, w.Entry.BossTells, w.Entry.OneChoice);
+                    w.Run = new CutsceneRun(w.Entry.Start, w.Entry.Skip, w.Entry.BossTells, w.Entry.OneChoice, w.Entry.TakenOver);
                 }
             };
             fsm.Fsm.StateChanged += w.Handler;
@@ -164,6 +181,10 @@ internal sealed class CutsceneFollower {
             Debug.Log($"[BossRule] The cutscene {w.Entry.Name} is watched on {PathOf(w.Fsm.transform)} now");
         }
     }
+
+    /// <summary>(0.7.4) Whether a takeover leaves a crest's message with the player who has it up.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // probe_captain+message switches it off with a patch (it then reads false)
+    public static bool KeepsMessage() => true;
 
     /// <summary>(0.7.3) Whether a boss's scenes are found on SSMP's copy of the boss (CutsceneEntry.OnCopy).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // probe_captain's twin switches it off with a patch (it then reads false)
@@ -215,6 +236,7 @@ internal sealed class CutsceneFollower {
             return;
         }
         if (_watched.FirstOrDefault(w => w.Entry.Name == name && w.Fsm != null) is { } watched) {
+            GhostSights.SceneState(watched.Fsm!, state);
             Follow(watched.Fsm!, watched.Run, seq, state, watched.Entry, _runsBoss(), from, to);
         }
     }
@@ -233,6 +255,12 @@ internal sealed class CutsceneFollower {
             // so this game goes into the memory itself, by the scene change the leader's state makes (the Widow's)
             if (CutsceneEnter.Due(entry?.Enter, state, fsm.isActiveAndEnabled) && !MidRoomChange() &&
                 GameManager.SilentInstance is { } gm) {
+                // (0.7.4) a dead player's respawn, a room change of its own, came inside this one: no hero, for good
+                if (Dead()) {
+                    Debug.Log($"[BossRule] The cutscene {entry!.Name} finds this player dead: {state} not followed");
+                    return;
+                }
+
                 Debug.Log($"[BossRule] The cutscene {entry!.Name}: another game's {state} goes into " +
                           $"{entry.Enter!.Scene} here too");
                 gm.BeginSceneTransition(new GameManager.SceneLoadInfo {
@@ -301,6 +329,7 @@ internal sealed class CutsceneFollower {
         }
 
         if (entry?.Trip == true) {
+            Trip.LetsGo();
             Trip.SetPlace(fsm, to);
             state = TripRule.OwnState(state);
         }
@@ -320,6 +349,7 @@ internal sealed class CutsceneFollower {
                 HoldReward(entry, leader);
             }
             if (!keepsHero) CloseMessages();
+            if (starting && entry?.RoomPart == true) RoomPart.Take(fsm);
             fsm.SetState(state);
             if (run.HoldsInput) Held.Add(fsm.Fsm);
         } finally {
@@ -335,7 +365,10 @@ internal sealed class CutsceneFollower {
     /// held half loaded, it never ended.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // cutscene_follow+down switches it off with a patch (it then reads false)
-    public static bool Down() => Spectate.Watching || HeroController.SilentInstance is { cState.dead: true };
+    public static bool Down() => Spectate.Watching || Ghosts.Here || Dead();
+
+    [MethodImpl(MethodImplOptions.NoInlining)] // widow_memory+dead switches it off with a patch
+    public static bool Dead() => HeroController.SilentInstance is { cState.dead: true };
 
     /// <summary>(0.7.2) This game's hero held for a scene no press of its player started; the release gives it back.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
@@ -551,6 +584,10 @@ internal sealed class CutsceneFollower {
     /// follower (the First Sinner's landing, which the other games' copies of her never make).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // the cutscene probe's twin (--skip) switches it off (it then reads false)
     public static bool TellsBossMoves() => true;
+
+    /// <summary>(0.7.4, NOTES 4104) Whether a game that takes the boss over in the middle of its entrance plays that again.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // sinner_leave's twin switches it off with a patch (it then reads false)
+    public static bool PlaysAgain() => true;
 
     /// <summary>(0.5.1 world B) Whether the one-choice cutscenes (Grand Mother Silk's ending) are followed: a game whose
     /// player chose nothing waited at her Bind Or Needolin while the chooser's game played its ending (probe_snare_fight).</summary>

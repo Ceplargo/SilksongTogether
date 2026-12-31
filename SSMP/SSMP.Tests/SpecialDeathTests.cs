@@ -14,8 +14,7 @@ public class SpecialDeathTests {
         Assert.Equal(regular, SpecialDeath.UsesRegularPath(markedDead, scripted, overridden, true));
 
     [Theory]
-    // The Widow: her scripted death is her end (bind, Needolin, memory), which runs in the scene host's game only; her
-    // copy dies the regular way, or the friend's game ran her end and took the friend into her memory (NOTES 322)
+    // A kind that does not follow its scripted death: its copy dies the regular way (NOTES 322)
     [InlineData(true, true, false, true)]
     [InlineData(true, false, false, true)]
     [InlineData(false, true, false, false)]
@@ -34,6 +33,13 @@ public class SpecialDeathTests {
     public void A_maestros_tiny_comes_back() => Assert.True(SpecialDeath.KindRespawns(EntityType.SongAutomatonTiny));
 
     [Fact]
+    public void The_beaten_Pinstress_sits_up_again() {
+        // her Set Defeated marks her dead, and Recover sits her up for her talk (NOTES 4126)
+        Assert.True(SpecialDeath.KindRespawns(EntityType.Pinstress));
+        Assert.False(SpecialDeath.UsesRegularPath(true, true, false, SpecialDeath.KindRespawns(EntityType.Pinstress)));
+    }
+
+    [Fact]
     public void The_crypt_worm_follows_its_scripted_death() => Assert.True(SpecialDeath.KindFollows(EntityType.Gromling));
 
     // (0.5 enemies B, PEAK E2) The Peaks Drifter's Die marks it dead, hides it and its own Respawn brings it back: its
@@ -41,7 +47,6 @@ public class SpecialDeathTests {
     [Fact]
     public void A_drifters_copy_keeps_its_special_death_and_lives_on() {
         Assert.True(SpecialDeath.KindRespawns(EntityType.Driftlin));
-        Assert.False(SpecialDeath.KindRespawns(EntityType.Widow));
         Assert.False(SpecialDeath.KindRespawns(EntityType.WoodWasp));
         Assert.False(SpecialDeath.UsesRegularPath(true, true, false, SpecialDeath.KindRespawns(EntityType.Driftlin)));
         Assert.True(SpecialDeath.UsesRegularPath(true, true, true, SpecialDeath.KindRespawns(EntityType.Driftlin)));
@@ -70,6 +75,16 @@ public class SpecialDeathTests {
     [Fact]
     public void The_wasp_still_follows_and_others_do_not() {
         Assert.True(SpecialDeath.KindFollows(EntityType.WoodWasp));
+        Assert.False(SpecialDeath.KindFollows(EntityType.Widow));
+    }
+
+    [Fact]
+    public void The_bound_Widow_stays_until_her_end() {
+        // (0.7.4) her clips draw the bind (widow_bind). NOTES 322 asked for the opposite, as her To Memory Scene ran in the
+        // friend's game at the hand-over of her room; TakeoverStates.WentWithItsRunner keeps that off now (NOTES 4266)
+        Assert.False(SpecialDeath.UsesRegularPath(true, true, false, SpecialDeath.KindRespawns(EntityType.Widow)));
+        Assert.True(SpecialDeath.UsesRegularPath(true, true, true, SpecialDeath.KindRespawns(EntityType.Widow)));
+        // a kind that follows holds each hide till it is dead (HideWaits), and she hides at each Tele Out of her fight
         Assert.False(SpecialDeath.KindFollows(EntityType.Widow));
     }
 }

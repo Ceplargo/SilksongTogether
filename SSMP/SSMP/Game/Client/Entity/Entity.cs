@@ -13,6 +13,7 @@ using SSMP.Fsm;
 using SSMP.Game.Client.Entity.Action;
 using SSMP.Game.Client.Entity.Component;
 using SSMP.Game.Client.Save;
+using SSMP.Networking;
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
@@ -44,6 +45,9 @@ internal class Entity {
 
     /// <summary>(coop, 0.7 looks) Each original's copy, the other way round from Originals (CopyOf).</summary>
     private static readonly ConditionalWeakTable<GameObject, GameObject> Copies = new();
+
+    /// <summary>(coop, 0.7.4) The number of the entity an original or a copy is (NumberOf).</summary>
+    private static readonly ConditionalWeakTable<GameObject, object> Numbers = new();
 
     /// <summary>
     /// The net client for networking.
@@ -144,7 +148,7 @@ internal class Entity {
     /// <summary>
     /// The component that moves copies of what this enemy spawns where the scene host's go, if it spawns from the pool.
     /// </summary>
-    private ThrownComponent? Thrown =>
+    internal ThrownComponent? Thrown =>
         _components.TryGetValue(EntityComponentType.Thrown, out var component) ? component as ThrownComponent : null;
 
     private FlockComponent? Flock =>
@@ -317,6 +321,10 @@ internal class Entity {
                 )
             };
 
+            if (FollowedCorpses.LetsEnemiesOut(hostObject.name)) {
+                Object.Client.GetComponent<EnemyDeathEffects>()?.PreInstantiate();
+            }
+
             DestroyManagedChildren(Object.Client);
             DropPreMade(Object.Client);
             // (coop, 0.5 enemies A E7) its own local-space clamp read its root place against the original's local limits
@@ -336,6 +344,11 @@ internal class Entity {
             };
 
             _hasParent = true;
+        }
+
+        foreach (var body in new[] { Object.Host, Object.Client }) {
+            Numbers.Remove(body);
+            Numbers.Add(body, id);
         }
 
         Object.Client.transform.localScale = _lastScale = _hasParent
@@ -481,6 +494,10 @@ internal class Entity {
 
         if (ReadsSavedDeaths()) KeepSavedDeath(Object.Host);
 
+        foreach (var fsm in new[] { Object.Host, Object.Client }.SelectMany(o => o.GetComponentsInChildren<PlayMakerFSM>(true))) {
+            if (fsm.isActiveAndEnabled && NativeStartup.MeasuresFirst(Type, fsm.FsmName, fsm.Fsm.Started)) fsm.Fsm.Start();
+        }
+
         // Pausing here rerolls flock presence and loses the hive's next-frame startup event.
         if (!_uninterruptedStartup) Object.Host.SetActive(false);
         Object.Client.SetActive(false);
@@ -508,6 +525,10 @@ internal class Entity {
 
     /// <summary>(coop, 0.7 looks) The copy made of a scene object, or null.</summary>
     public static GameObject? CopyOf(GameObject original) => Copies.TryGetValue(original, out var copy) ? copy : null;
+
+    /// <summary>(coop, 0.7.4) The number of the entity this original or copy is, the same in every game of the room; -1 for
+    /// any other object. BossRule names a kill by it (BodyShare).</summary>
+    public static int NumberOf(GameObject enemy) => Numbers.TryGetValue(enemy, out var number) ? (ushort) number : -1;
 
     /// <summary>
     /// The parent of the given transform; for a client object made at the scene's root, the parent of the scene object
@@ -540,7 +561,7 @@ internal class Entity {
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static bool KeepsCorpse(string name) =>
-        KeptCorpses.Contains(name) || ServitorCorpse.KeepsServitorCorpse(name);
+        KeptCorpses.Contains(name) || ServitorCorpse.KeepsServitorCorpse(name) || FollowedCorpses.Ends(name);
 
     private void DestroyManagedChildren(GameObject root) {
         // Only an explicitly allowed corpse of this root (pre-instantiated by EnemyDeathEffects) stays.
@@ -902,9 +923,10 @@ internal class Entity {
         // What an enemy spawns from the pool, and its stage objects, fly where the scene host's do (see ThrownComponent)
         // (coop, 0.6) and a listed fling (FlungThrows.Has): the Lightbearer only flings, with no pool spawn of its own;
         // (coop, 0.6 enemies B) a Black Thread enemy's too: its attack children's spawns (ThreadAttack.SpawnMarker)
+        // (coop, 0.7.4) and any that flings from the pool (ThrownRule)
         if (ThrownComponent.HasStage(DanceDives.StageOf(Object.Host.name, Object.Host.scene.name)) || FlungThrows.DropsFollowed(Object.Host.name) ||
             FlungThrows.Has(Object.Host.name) || FollowedCorpses.NeedsThrown(Object.Host.name) || ThreadAttack.ThrowsByChildren(Object.Host.GetComponent<BlackThreadState>() != null, Object.Host.name) ||
-            _fsms.Host.Any(fsm => fsm.FsmStates.Any(state => state.Actions.Any(action => action is SpawnObjectFromGlobalPool)))) {
+            _fsms.Host.Any(fsm => fsm.FsmStates.Any(state => state.Actions.Any(action => action is SpawnObjectFromGlobalPool or FlingObjectsFromGlobalPool or SpawnRandomObjectsRadialV2)))) {
             _components[EntityComponentType.Thrown] =
                 ComponentFactory.InstantiateByType(EntityComponentType.Thrown, _netClient, Id, Object);
         }
@@ -1063,6 +1085,8 @@ internal class Entity {
         });
     }
 
+    private readonly PlacedOnce _placedOnce = new();
+
     private void OnActionEntered(FsmStateAction self) {
         if (!_hookedActions.TryGetValue(self, out var hookedEntityAction) && !Rehooked(self, out hookedEntityAction) &&
             !HookedInner(self, out hookedEntityAction)) return;
@@ -1121,6 +1145,10 @@ internal class Entity {
             // (coop) a replayed turn after its boxes' switch of the same step, not before it (TurnBoxes)
             var hasBoxes = _components.TryGetValue(EntityComponentType.DamageHero, out var boxes);
             if (TurnBoxes.SendsFirst(self is SetRotation, hasBoxes)) boxes!.OnUpdate();
+
+            // (coop, 0.7.4) the same object placed again in this frame: only its last place goes (PlacedOnce)
+            if (_placedOnce.GoesOver(self is SetPosition2d place ? place.Fsm.GetOwnerDefaultTarget(place.gameObject) : null,
+                    Time.frameCount, MonoBehaviourUtil.GathersFrame && FrameSends.Together(), networkData.Packet)) return;
 
             _netClient.UpdateManager.AddEntityData(Id, networkData);
             // (coop, 0.7 hits, NOTES 2156) a sent switch-on: the box it turned on is marked at the next poll
@@ -1536,7 +1564,7 @@ internal class Entity {
         float overrideFps
     ) {
         if (self == _animator.Client) {
-            if (!_allowClientAnimation) {
+            if (!_allowClientAnimation && !CopyRunsOwnCatch()) {  // (coop, 0.7.4) its own catch's clips are its own
                 //Logger.Info($"Entity '{Object.Client.name}' client animator tried playing animation");
             } else {
                 // Logger.Info($"Entity '{_object.Client.name}' client animator was allowed to play animation");
@@ -1866,6 +1894,19 @@ internal class Entity {
             return;
         }
 
+        // (0.7.4) Its end went on with the player who ran it (the Widow, into her memory): nothing here wakes or shows it
+        if (_fsmSnapshots.Any(s => TakeoverStates.WentWithItsRunner(Type, s.CurrentState))) {
+            Logger.Info($"(coop) takeover of {Object.Host.name}: its end went on with its runner; it stays off");
+            Object.Host.SetActive(false);
+            Object.Client.SetActive(false);
+            _isControlled = false;
+            foreach (var component in _components.Values) {
+                component.IsControlled = false;
+            }
+
+            return;
+        }
+
         // (coop, 0.4) The enemy's own start-up (its FSMs' init states) runs where the room placed it, as it did in the
         // runner's game, before the original goes to the copy's place: a Mitefly's Init frees its Patrol and Start
         // points where it stands, and run after the move it freed them up to 5 units off. One taken over near the top
@@ -2019,6 +2060,13 @@ internal class Entity {
                     "Hero" => HeroController.SilentInstance?.gameObject,
                     _ => null
                 };
+            }
+
+            // (coop, 0.7.4) Garmond's Target in his spar, set once as it begins (TakeoverStates.SparsHero)
+            if (TakeoverStates.SparsHero(fsm.FsmName, TakeoverStates.BaseName(Object.Host.name),
+                    fsm.FsmVariables.GetFsmBool("Hero Battle")?.Value ?? false, snapshot.CurrentState ?? "") &&
+                fsm.FsmVariables.GetFsmGameObject("Target") is { } foe) {
+                foe.Value = HeroController.SilentInstance?.gameObject;
             }
 
             // (coop, 0.7.1 looks) Signis's Boss Scene, by which his death ends his fight (TakeoverStates.FindsBossScene)
@@ -2188,8 +2236,9 @@ internal class Entity {
                                 $"today's rules gave {todays}; now {rigidBody.bodyType}");
                 }
 
-                // (coop, 0.7.1 hits, K5) its Catch Land held it kinematic, and no state after puts that back
-                if (letGo) rigidBody.bodyType = RigidbodyType2D.Dynamic;
+                // (coop, 0.7.1 hits, K5) its Catch Land held it kinematic, and no state after puts that back (a Swamp
+                // Barnacle is always kinematic: it hangs from the ceiling)
+                if (letGo && Type != EntityType.Barnak) rigidBody.bodyType = RigidbodyType2D.Dynamic;
 
                 // (coop, 0.7) one line per taken-over original with gravity: what decided its body (named the Phantom's)
                 if (rigidBody.gravityScale != 0f) {
@@ -2299,6 +2348,10 @@ internal class Entity {
         // entered next acts on them as it did in the scene host's game: handed over after, the Last Judge's censer, out
         // in the last update, was shown again after her Censer Slam had put it away, and hung at her throw point
         Thrown?.HandsOver();
+
+        // (coop, 0.7.4) before the original's states are entered: what a copy's action shares with it (a sound's source, an
+        // object of the room) ends, then starts again with the original's own
+        EntityFsmActions.EndCopyActions(Object.Client, takenOver: true);
 
         var restartOnEnable = _fsms.Host.Select(fsm => fsm.Fsm.RestartOnEnable).ToArray();
         List<int>? enterAgain = null;
@@ -2461,7 +2514,9 @@ internal class Entity {
                 .FirstOrDefault(speed => speed != null));
         }
 
-        foreach (var fsmIndex in enterAgain ?? []) {
+        // (coop, 0.7.4) not one still off under its parent: its Awake has not run, so it only throws again. It goes on from
+        // that state once it comes on (Cog_09's Song Automaton 01 (3), NOTES 4155)
+        foreach (var fsmIndex in Object.Host.activeInHierarchy ? enterAgain ?? [] : []) {
             try {
                 _fsms.Host[fsmIndex].SetState(_fsmSnapshots[fsmIndex].CurrentState);
             } catch (Exception e) {
@@ -2594,6 +2649,16 @@ internal class Entity {
     /// <summary>(coop, 0.4) The next host update sends every FSM's state and variables whole
     /// (EntitySpawnRules.SendsHeldSpawnWhole).</summary>
     internal void SendsFsmWhole() => _sendsWhole = true;
+
+    /// <summary>(coop, 0.7.4) Whether the room had the original on before this entity switched it off (CrewRebuild).</summary>
+    internal bool StartsOn => _originalIsActive;
+
+    /// <summary>(coop, 0.7.4) Sends that a new enemy has this number (made), or asks the scene host for one (CrewRebuild).</summary>
+    internal void SendsAnew(bool made) {
+        var data = new EntityNetworkData { Type = EntityComponentType.Anew };
+        data.Packet.Write(made);
+        _netClient.UpdateManager.AddEntityData(Id, data);
+    }
 
     private static readonly AccessTools.FieldRef<Crawler, bool> AllowRoofRecoil =
         AccessTools.FieldRefAccess<Crawler, bool>("allowRoofRecoil");
@@ -3191,6 +3256,7 @@ internal class Entity {
             // (coop, 0.7 hits) print only, NOTES 2040
             if (active && !Object.Client.activeSelf) Component.TurnOnPrint.Line("Active take", Object.Client);
             if (active) RevivesAtRest(Object.Client);
+            if (!active) EntityFsmActions.EndCopyActions(Object.Client, takenOver: false);
             Component.SelfOffWatch.BySsmp(() => Object.Client.SetActive(active));
             if (active) SetsUpItems(Object.Client);
             if (active && _isControlled && !_announced) Announce();
@@ -3237,6 +3303,7 @@ internal class Entity {
         ApplyHeldRenderer();
         Logger.Debug($"(coop) hide of {Object.Client.name} applied {Time.unscaledTime - came:0.000} s after it came, " +
                      $"alive {CopyAlive()}");
+        EntityFsmActions.EndCopyActions(Object.Client, takenOver: false);
         Object.Client.SetActive(false);
     }
 
@@ -3317,9 +3384,17 @@ internal class Entity {
     }
 
     /// <summary>(coop, 0.7.1 hits) Whether this copy catches this game's own hero (TakeoverStates.RunsOwnCatch).</summary>
-    private bool CopyRunsOwnCatch() => _isControlled && _fsms.Client != null &&
-        _fsms.Client.Any(f => f != null && f.enabled && TakeoverStates.RunsOwnCatch(
-            true, f.ActiveStateName, f.GetStateOrNull("Start Caged Sequence") != null));
+    private bool CopyRunsOwnCatch() {
+        if (!_isControlled || _fsms.Client == null) return false;
+        foreach (var f in _fsms.Client) {  // asked for each clip a copy is refused: a copy's FSMs are off, so no garbage
+            if (f != null && f.enabled && RunsOwnCatch(f)) return true;
+        }
+
+        return false;
+    }
+
+    private static bool RunsOwnCatch(PlayMakerFSM fsm) =>
+        TakeoverStates.RunsOwnCatch(fsm.ActiveStateName, name => fsm.GetStateOrNull(name) != null);
 
     /// <summary>(coop, 0.7.3) The original's hurt boxes, in the order a HeroHit names them; empty for other kinds.</summary>
     private DamageHero[] _hurtBoxes = [];
@@ -3584,6 +3659,7 @@ internal class Entity {
                     if (Type == EntityType.CogworkDancers && hostFsm.FsmName == "Control")
                         DanceArena.OnState(Object.Host, Object.Client, snapshot.CurrentState, stateName);
                     snapshot.CurrentState = stateName;
+                    var learnedBefore = snapshot.StateSent;
                     snapshot.StateSent = true;
                     SettleWind(_wind, stateName);
 
@@ -3595,6 +3671,8 @@ internal class Entity {
                     if (LateSilk.Spawns()) EntityFsmActions.ShowLateSilk(_fsms.Client[fsmIndex].Fsm, stateName);
                     // (coop) and the state's in-state particles a late copy never got the play of (LateEffects)
                     if (LateEffects.Plays()) EntityFsmActions.PlayLateEffects(_fsms.Client[fsmIndex].Fsm, stateName);
+                    // (coop, 0.7.4) and, on the first state it learns, the box switches it came too late for (LateBoxes)
+                    if (LateBoxes.Follows()) EntityFsmActions.TakeLateBoxes(_fsms.Client[fsmIndex].Fsm, stateName, learnedBefore);
                 }
             }
 

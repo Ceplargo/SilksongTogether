@@ -301,16 +301,19 @@ internal static class EntityInitializer {
         OriginalBodyTypes.TryGetValue(rigidbody, out var type) ? (RigidbodyType2D) type : null;
 
     /// <summary>
-    /// (coop, 0.7.2) Whether an item an enemy carries keeps its own body on the copy. Off only in berry_once+fall.
+    /// (coop, 0.7.2) Whether an item an enemy carries keeps its own body on the copy. Off only in berry_once+fall and
+    /// holder_items' twin.
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool PickupsFall() => true;
 
     /// <summary>
-    /// Whether this is an item its enemy lets fall as it dies (an Aspid Collector's Mossberry: its own FSM collects it).
+    /// Whether this is an item its enemy lets fall as it dies: an Aspid Collector's Mossberry, which its own FSM collects,
+    /// or (0.7.4) a CollectableItemPickup (Dust_06's Simple Key, Coral_39's Grey Memento, Coral_29's).
     /// It lies hidden under the enemy until then; kinematic, it kept its throw's speed and rose through the ceiling.
     /// </summary>
     private static bool IsPickup(Rigidbody2D rigidbody) =>
+        rigidbody.GetComponent<CollectableItemPickup>() != null ||
         rigidbody.GetComponents<PlayMakerFSM>().Any(f => f.FsmName == "Control" && f.Fsm.GetState("Collect") != null);
 
     /// <summary>

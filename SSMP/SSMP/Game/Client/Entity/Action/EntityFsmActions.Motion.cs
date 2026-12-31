@@ -9,6 +9,7 @@ using SSMP.Fsm;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
 using UnityEngine;
+using Logger = SSMP.Logging.Logger;
 
 // ReSharper disable UnusedMember.Local
 // ReSharper disable UnusedParameter.Local
@@ -1066,6 +1067,20 @@ internal static partial class EntityFsmActions {
         }
 
         SwitchCollider(action, collider, data == null ? action.active.Value : data.Packet.ReadBool(), action.resetOnExit);
+    }
+
+    /// <summary>(coop, 0.7.4) Switches a late copy's boxes as the state it learns has them (LateBoxes).</summary>
+    internal static void TakeLateBoxes(HutongGames.PlayMaker.Fsm fsm, string stateName, bool learnedBefore) {
+        foreach (var action in fsm.GetState(stateName)?.Actions ?? []) {
+            if (action is not SetCollider { Enabled: true } box) continue;
+            var target = fsm.GetOwnerDefaultTarget(box.gameObject);
+            if (target == null || !LateBoxes.Takes(learnedBefore, IsObjectInRegistry(target)) ||
+                !target.TryGetComponent<Collider2D>(out var collider)) continue;
+            // print only (the proof runs read it)
+            Logger.Info($"(coop) late box {fsm.GameObject.name}/{target.name} by {fsm.Name}/{stateName}: " +
+                        $"{collider.enabled} -> {box.active.Value}");
+            SwitchCollider(box, collider, box.active.Value, box.resetOnExit);
+        }
     }
 
     /// <summary>(coop, 0.7 looks) Colliders whose reset waits for a physics step (ColliderResets.Waits).</summary>

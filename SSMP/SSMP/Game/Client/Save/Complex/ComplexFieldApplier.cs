@@ -22,6 +22,11 @@ internal static class ComplexFieldApplier {
     /// <param name="snapshot">Whether the changes are a full snapshot (a player joining).</param>
     /// <param name="changes">The changes.</param>
     public static void Apply(string fieldName, bool snapshot, IReadOnlyList<EntryChange> changes) {
+        if (fieldName == SteelSpots.FieldName) {
+            SteelSpots.Take(snapshot, changes);
+            return;
+        }
+
         var container = ComplexFieldReader.Container(fieldName);
         if (container == null) {
             return;
@@ -40,17 +45,12 @@ internal static class ComplexFieldApplier {
 
         ProjectionOps.Apply(after, changes, ComplexFieldSpecs.All[fieldName], snapshot);
 
-        foreach (var (entry, members) in after) {
-            before.TryGetValue(entry, out var old);
-            foreach (var (member, value) in members.ToList()) {
-                var oldValue = old != null && old.TryGetValue(member, out var known) ? known : 0;
-                if (oldValue != value) {
-                    Write(container, fieldName, entry, member, value);
-                }
-            }
+        foreach (var change in ProjectionOps.Writes(before, after)) {
+            Write(container, fieldName, change.Entry, change.Member, change.Value);
         }
 
         Refresh(fieldName);
+        if (fieldName == OpenSlots.Crests && !snapshot) OpenSlots.Show();
         HidePickupsOfOwnedItems(fieldName);
         // (coop, 0.3.21) another player's take of a followed drop's item (a Pilgrim Rag): this game's goes too
         if (fieldName == "Collectables" && !snapshot) {
@@ -58,6 +58,8 @@ internal static class ComplexFieldApplier {
                 var was = before.TryGetValue(entry, out var old) && old.TryGetValue("Amount", out var known) ? known : 0;
                 if (members.TryGetValue("Amount", out var now) && now > was) {
                     Entity.Component.ThrownComponent.HidesTakenDrops(entry, now - was);
+                    // (0.7.4, NOTES 4074) the Lodestone: its PlayerData bool arrives before its count, so not by that
+                    SaveChanges.HidePickupsKeptBy(entry);
                 }
             }
         }
@@ -102,7 +104,31 @@ internal static class ComplexFieldApplier {
     private static readonly MethodInfo? CheckActivationMethod =
         typeof(CollectableItemPickup).GetMethod("CheckActivation", Private);
 
+    /// <summary>
+    /// (0.7.4) Whether a tool another player handed over goes from this game too; the check's twin skips it: the Silk
+    /// Snare stayed with the player who did not hand in Soul Snare.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TakesHandedOver() => true;
+
     private static void Write(object container, string fieldName, string entry, string member, int value) {
+        if (member == OpenSlots.Member) {
+            OpenSlots.Open(entry, value);
+            return;
+        }
+
+        // The game's own lock also takes the tool off every crest, and its unlock of a hidden tool gives it back filled
+        if (member == ComplexFieldSpecs.Hidden) {
+            if (!TakesHandedOver()) {
+                return;
+            }
+
+            if (ToolItemManager.GetToolByName(entry) is { } given && (value == 1 || given.IsUnlocked)) {
+                if (value == 1) given.Lock(); else given.Unlock(null, ToolItem.PopupFlags.None);
+                return;
+            }
+        }
+
         // The game's own unlock also fills a new tool's uses and sets up a crest's slots
         if (member == "IsUnlocked" && value == 1) {
             if (fieldName == "Tools" && ToolItemManager.GetToolByName(entry) is { } tool) {

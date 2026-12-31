@@ -17,8 +17,10 @@ internal sealed class CutsceneRun {
     private readonly IReadOnlyCollection<string> _skip;
     private readonly IReadOnlyCollection<string> _bossTells;
     private readonly HashSet<string> _entered = new();
+    private readonly IReadOnlyList<string> _takenOver;
     private readonly bool _oneChoice;
     private ushort _seen;
+    private bool _ranBoss;
 
     /// <param name="skip">States never followed (a crest's To Memory: it branches away only in its own update).</param>
     /// <param name="bossTells">States the game that runs the room's boss tells, following or not (the catalog's
@@ -27,9 +29,11 @@ internal sealed class CutsceneRun {
     /// Needolin): the first game to choose decides for every game. A leader that does not run the room's boss gives way
     /// to another game's start (a choice made in the same moment ends as the scene host's), and a following game's own
     /// presses are held (<see cref="HoldsInput"/>).</param>
+    /// <param name="takenOver">(0.7.4) States that move the boss (the catalog's taken_over), <see cref="TakesOver"/>.</param>
     public CutsceneRun(IEnumerable<string> starts, IEnumerable<string>? skip = null, IEnumerable<string>? bossTells = null,
-        bool oneChoice = false) {
+        bool oneChoice = false, IEnumerable<string>? takenOver = null) {
         _oneChoice = oneChoice;
+        _takenOver = (takenOver ?? Enumerable.Empty<string>()).ToList();
         _starts = starts.ToList();
         _skip = (skip ?? Enumerable.Empty<string>()).ToList();
         _bossTells = (bossTells ?? Enumerable.Empty<string>()).ToList();
@@ -81,6 +85,27 @@ internal sealed class CutsceneRun {
     /// start arrives, while this one is still in it.
     /// </summary>
     public bool StartedByFight(string state, string current) => Leads && state == current && _starts.Contains(state);
+
+    /// <summary>
+    /// (0.7.4, NOTES 4104) Asked every frame: the state this game's FSM goes to again as this game takes over the room's boss
+    /// in the middle of the states that move it, or null. They moved the original while it was off here, and the takeover puts
+    /// it where the game that left had it: the First Sinner never fell, and the player who waited for her landing stayed held.
+    /// </summary>
+    public string? TakesOver(bool runsBoss, string current) {
+        var takes = runsBoss && !_ranBoss;
+        _ranBoss = runsBoss;
+        return takes && Started && _takenOver.Contains(current) ? _takenOver[0] : null;
+    }
+
+    /// <summary>
+    /// (0.7.4, NOTES 4430) Asked every frame: whether this game's FSM, now in <paramref name="current"/>, goes back to the
+    /// crest's message its player has still to close. The boss's own machine starts at Idle as this game takes him over, and
+    /// SSMP's copy, whose machine waited for the press, goes: the Pirate Captain's shrine kept that player for good.
+    /// </summary>
+    public bool BackToMessage(string current) =>
+        current == "Idle" && _entered.Contains(Message) && !_entered.Contains(MessageClosed);
+
+    public const string Message = "Crest Upgrade Msg", MessageClosed = "Reload Scene";
 
     /// <summary>(0.7.3) Whether a start that comes in behind later states is still followed.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // flea_festival+late switches it off with a patch (it then reads false)

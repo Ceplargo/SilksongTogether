@@ -382,4 +382,49 @@ public class ReviveTests {
     [InlineData(0f, 3f, false)]
     public void Beside_means_within_reach_on_their_level(float dx, float dy, bool beside) =>
         Assert.Equal(beside, ReviveRule.Beside(dx, dy));
+
+    // two downed players, 1 the first of the player list, each at its x and y from the helper
+    [Theory]
+    [InlineData(-0.4f, 0f, 1.2f, 0f, null, 1)]
+    [InlineData(-1.2f, 0f, 0.4f, 0f, null, 2)]
+    [InlineData(-0.5f, 2.1f, 1.2f, 0f, null, 2)]  // the height counts too
+    [InlineData(-1.2f, 0f, 0.4f, 0f, 1, 1)]  // the one being got up stays the one
+    [InlineData(-0.4f, 0f, 1.2f, 0f, 2, 2)]
+    [InlineData(-2.5f, 0f, 1.2f, 0f, 1, 2)]  // out of reach now: the other
+    [InlineData(-1f, 0f, 1f, 0f, null, 1)]  // equally near: the first of the list
+    [InlineData(-2.5f, 0f, 0f, 3f, null, null)]
+    public void Up_gets_the_nearest_downed_player_up(float x1, float y1, float x2, float y2, int? helped, int? pick) =>
+        Assert.Equal((ushort?) pick, ReviveRule.Nearest([(1, x1, y1), (2, x2, y2)], (ushort?) helped));
+
+    // boxes as left, right; a body at 0 on the ground at 0, a helper reaching 2 to each side
+    [Theory]
+    [InlineData(-1f, 1f, 9f, 9f, true)]  // in it
+    [InlineData(0.9f, 3f, 9f, 9f, false)]  // beside it: the other side is clear
+    [InlineData(0.9f, 3f, -3f, -1.8f, true)]  // between two
+    [InlineData(0.9f, 3f, -5f, -2.5f, false)]  // the second out of a helper's reach
+    [InlineData(0.3f, 3f, 9f, 9f, true)]  // it reaches the body's own place, where a wall may leave the only room
+    public void A_trap_leaves_no_clear_side(float left, float right, float left2, float right2, bool none) =>
+        Assert.Equal(none, ReviveRule.NoClearSide(0f, 0f, [(left, -1f, right, 3f), (left2, -1f, right2, 3f)]));
+
+    [Theory]
+    [InlineData(2f, 6f, false)]  // a pipe's steam over their heads
+    [InlineData(-6f, -1.5f, false)]  // under the floor
+    [InlineData(-3f, 0f, true)]
+    public void Only_a_trap_at_their_height_counts(float bottom, float top, bool none) =>
+        Assert.Equal(none, ReviveRule.NoClearSide(10f, 5f, [(9f, 5f + bottom, 11f, 5f + top)]));
+
+    [Theory]
+    [InlineData(0f, 20f, true)]
+    [InlineData(0f, 10f, false)]  // the last safe ground is in another trap
+    [InlineData(20f, 0f, false)]  // no trap where they fell
+    [InlineData(0f, 12.9f, true)]  // in a gap between two traps, as Library_02's last safe ground (20.5 between 18.6 and 22.3)
+    public void One_who_falls_in_a_trap_lies_on_safe_ground_clear_of_traps(float x, float safeX, bool leaves) =>
+        Assert.Equal(leaves, ReviveRule.LeavesTrap(x, 0f, safeX, 0f, [(-1f, -1f, 1f, 3f), (9f, -1f, 11f, 3f), (14.7f, -1f, 18f, 3f)]));
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void A_quit_the_game_refuses_leaves_nobody(bool disablePause, bool disableSaveQuit, bool goes) =>
+        Assert.Equal(goes, ReviveRule.QuitGoes(disablePause, disableSaveQuit));
 }

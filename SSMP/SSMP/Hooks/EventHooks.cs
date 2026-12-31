@@ -602,10 +602,16 @@ public static class EventHooks {
         Action<bool>? callback,
         bool isEndGame,
         bool forceMainMenu
-    ) => MenuReturn.Track(self, orig(self, willSave, saved => {  // called right before the quit room is asked for
-        MenuReturn.Begin(self);
-        callback?.Invoke(saved);
-    }, isEndGame, forceMainMenu));
+    ) {
+        // (coop, 0.7.4) from the end of a Steel Soul run or an ending the game goes back to the menu without UIManager: hosting
+        // would go on there, and a new game begun next would be in the old session
+        if (isEndGame || MenuReturn.IsGamesEnd(self.sceneName)) UIManagerReturnToMainMenu?.Invoke();
+
+        return MenuReturn.Track(self, orig(self, willSave, saved => {  // called right before the quit room is asked for
+            MenuReturn.Begin(self);
+            callback?.Invoke(saved);
+        }, isEndGame, forceMainMenu));
+    }
 
     private static void OnGameManagerBeginSceneTransition(
         Action<GameManager, GameManager.SceneLoadInfo> orig,

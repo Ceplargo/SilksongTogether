@@ -78,4 +78,14 @@ public interface IServerPlayer {
     /// The type of crest the player is using.
     /// </summary>
     CrestType CrestType { get; }
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether this player is dead for good in a Steel Soul save, and only watches.
+    /// </summary>
+    bool Dead { get; }
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether this player's game said that it leaves: a quit, never a crash or a lost connection.
+    /// </summary>
+    bool SaidGoodbye { get; }
 }

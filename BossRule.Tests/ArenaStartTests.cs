@@ -14,6 +14,22 @@ public class ArenaStartTests {
     public void A_start_ranges_walk_in_is_held(string name, string state, string fsmEvent, bool held) =>
         Assert.Equal(held, ArenaStart.IsRangeWalkIn(name, state, fsmEvent));
 
+    [Theory] // 0.7.4: the friend who walked into Song_04's won arena was shut in again, its first wave made anew
+    [InlineData("Start Range", "Idle", "ENTER", true)]
+    [InlineData("Start Control", "Idle", "ENTER", true)]
+    [InlineData("Wake Scene", "Idle", "ENTER", true)] // 0.7.4: Song_04 and Cog_10_Destroyed
+    [InlineData("Wake Scene", "Idle", "BATTLE COMPLETED", false)]
+    [InlineData("Wake Scene", "Roar Lock", "ENTER", false)]
+    [InlineData("Detector", "Idle", "ENTER", false)]
+    public void A_starters_walk_in_is_known_for_the_spending_after_the_win(string name, string state, string fsmEvent, bool known) {
+        Assert.Equal(known, ArenaStart.IsStarterWalkIn(name, state, fsmEvent));
+    }
+
+    [Fact]
+    public void A_wake_scenes_walk_in_is_not_held() {
+        Assert.False(ArenaStart.IsRangeWalkIn("Wake Scene", "Idle", "ENTER"));
+    }
+
     [Theory] // 0.7.3, Bay_Ship_06: its fight begun or won here as another game's copy, the hall's own starter still waited
     [InlineData("Start Control", "Idle", true)]
     [InlineData("Start Control", "Start Battle", false)] // it started this fight itself

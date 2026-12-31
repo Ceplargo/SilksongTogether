@@ -39,7 +39,7 @@ internal static class Presence {
     /// them, and the boss gets no health for them. Not inlined: down_wait's twin skips it.
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    public static bool Down(ushort id) => id == LocalId ? Spectate.Watching : Spectate.IsDown(id);
+    public static bool Down(ushort id) => id == LocalId ? Spectate.Watching || Ghosts.Here : Spectate.IsDown(id) || Ghosts.Is(id);
 
     /// <summary>
     /// Every player, connected (a downed one counts as not: Down) and whether they are in the arena: inside one of its colliders, or in the room for a

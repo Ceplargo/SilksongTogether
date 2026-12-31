@@ -303,7 +303,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         // Process ACK field efficiently with cached reference
         var ackField = packet.AckField;
         for (ushort i = 0; i < ConnectionManager.AckSize; i++) {
-            if (ackField[i]) {
+            if ((ackField >> i & 1) != 0) {
                 var sequenceToCheck = (ushort) (packet.Ack - i - 1);
                 NotifyAckReceived(sequenceToCheck);
             }
@@ -338,6 +338,9 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
         }
     }
 
+    /// <summary>(coop) What the last update took and a little more: the next one's room, so that it grows no more.</summary>
+    private int _room = 128;
+
     /// <summary>
     /// Creates an update packet with current data and sends it through the transport.
     /// For UDP: handles sequence numbers, ACK fields, and congestion management.
@@ -345,7 +348,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// Automatically fragments packets that exceed MTU size.
     /// </summary>
     private void CreateAndSendPacket() {
-        var rawPacket = new Packet.Packet();
+        Packet.Packet rawPacket = null!;  // built below, or the update is left out
         TOutgoing packetToSend;
 
         lock (Lock) {
@@ -372,7 +375,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             if (!ResendRules.Built(
                     CurrentUpdatePacket,
                     p => {
-                        rawPacket = new Packet.Packet();
+                        rawPacket = new Packet.Packet(_room);
                         p.CreatePacket(rawPacket);
                     },
                     p => p.DropResendData(),
@@ -384,6 +387,8 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
 
                 return;
             }
+
+            _room = System.Math.Min(rawPacket.Length + 32, PacketMtu);
 
             // Reset the packet by creating a new instance,
             // but keep the original instance for reliability data re-sending
@@ -418,14 +423,19 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
     /// Uses linear search (Contains) which is efficient for small size (N=64).
     /// </summary>
     private void PopulateAckField() {
-        var ackField = CurrentUpdatePacket.AckField;
-
         lock (Lock) {
-            for (ushort i = 0; i < ConnectionManager.AckSize; i++) {
-                var pastSequence = (ushort) (_remoteSequence - i - 1);
-                ackField[i] = _receivedSequences!.Contains(pastSequence);
-            }
+            CurrentUpdatePacket.AckField = AckPicture();
         }
+    }
+
+    /// <summary>(coop) Which of the numbers before the newest received one came too, a bit each. Call it under the lock.</summary>
+    private ulong AckPicture() {
+        ulong field = 0;
+        for (var i = 0; i < ConnectionManager.AckSize; i++) {
+            if (_receivedSequences!.Contains((ushort) (_remoteSequence - i - 1))) field |= 1UL << i;
+        }
+
+        return field;
     }
 
     /// <summary>
@@ -762,12 +772,7 @@ internal abstract class UpdateManager<TOutgoing, TPacketId>
             if (_requiresSequencing) {
                 slicePacket.Sequence = _localSequence;
                 slicePacket.Ack = _remoteSequence;
-
-                var ackField = slicePacket.AckField;
-                for (ushort i = 0; i < ConnectionManager.AckSize; i++) {
-                    var pastSequence = (ushort) (_remoteSequence - i - 1);
-                    ackField[i] = _receivedSequences!.Contains(pastSequence);
-                }
+                slicePacket.AckField = AckPicture();
             }
 
             try {

@@ -234,7 +234,9 @@ internal static class CopyUtil {
             normalizedUvs = SmartCopyArray(original.normalizedUvs, objectDict),
             indices = SmartCopyArray(original.indices, objectDict),
             material = SmartCopyMaterial(original.material, objectDict),
-            materialInst = SmartCopyMaterial(original.materialInst, objectDict),
+            // (coop, 0.7.4) the game sets a page's materialInst when it first draws from it. The copy never does: its page
+            // counts as set up. So a page the hero had not drawn from yet left the copy without a picture (a pink square)
+            materialInst = SmartCopyMaterial(original.materialInst ? original.materialInst : original.material, objectDict),
             materialId = original.materialId,
             sourceTextureGUID = original.sourceTextureGUID,
             extractRegion = original.extractRegion,

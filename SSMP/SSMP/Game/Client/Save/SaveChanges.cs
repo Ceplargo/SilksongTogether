@@ -96,8 +96,9 @@ internal class SaveChanges {
         typeof(CollectableItemPickup).GetField("activatedSave", BindingFlags.NonPublic | BindingFlags.Instance);
 
     /// <summary>The loaded pickups kept by the PlayerData bool name: each runs SetPlayerDataBool, which puts it away
-    /// (and runs its picked-up events) now that the bool is true.</summary>
-    private static void HidePickupsKeptBy(string name) {
+    /// (and runs its picked-up events) now that the bool is true. (0.7.4, NOTES 4074) Also called with an item whose count
+    /// another player's take raised: only the pickups whose item can't be got again go.</summary>
+    internal static void HidePickupsKeptBy(string name) {
         if (PickupBool == null) return;
         try {
             foreach (var pickup in UnityEngine.Object.FindObjectsByType<CollectableItemPickup>(FindObjectsSortMode.None)) {
@@ -116,14 +117,16 @@ internal class SaveChanges {
         }
     }
 
-    /// <summary>A loaded, active pickup kept by no bool and no saved item whose item can't be got again now.</summary>
+    /// <summary>A loaded, active pickup kept by no bool and no shared saved item whose item can't be got again now.</summary>
     private static bool PutsAwayByItem(CollectableItemPickup pickup, string? kept) {
         if (PickupPersistent == null || PickupItem == null || PickupCheck == null || PickupRoutine == null ||
             PickupSaved == null || !pickup.isActiveAndEnabled) return false;
         var item = PickupItem.GetValue(pickup) as SavedItem;
-        var persistent = PickupPersistent.GetValue(pickup) is UnityEngine.Object p && p;
+        var saved = PickupPersistent.GetValue(pickup) as PersistentBoolItem;
+        var listed = saved != null && SaveDataMapping.Instance.PersistentBoolVarProperties.TryGetValue(
+            new PersistentItemKey { Id = saved.ItemData.ID, SceneName = saved.ItemData.SceneName }, out var props) && props.Sync;
         var taking = PickupRoutine.GetValue(pickup) != null || PickupSaved.GetValue(pickup) is true;
-        return SaveSyncRules.PutsAwayByItem(kept, persistent, item != null, item != null && item.CanGetMore(), taking);
+        return SaveSyncRules.PutsAwayByItem(kept, saved != null, listed, item != null, item != null && item.CanGetMore(), taking);
     }
 
     /// <summary>

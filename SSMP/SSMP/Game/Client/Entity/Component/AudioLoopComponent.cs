@@ -177,7 +177,27 @@ internal class AudioLoopComponent : EntityComponent {
         _sent = false;
         foreach (var moves in _hostMoves) moves.Reset();
         System.Array.Clear(_watched, 0, _watched.Length);
+        if (KeepsLoops()) PlayCopysLoops();
     }
+
+    /// <summary>
+    /// (coop, 0.7.4, NOTES 4134) At a takeover, a loop the last scene host's game had playing goes on in the original. Its
+    /// state is entered while the original is still switched off, where a source can't play, and a state that starts
+    /// its loop once (a Bone Hunter Buzzer's Idle) then stayed silent for as long as it lasted.
+    /// </summary>
+    private void PlayCopysLoops() {
+        for (var i = 0; i < _hostSources.Length && i < _lastReceivedPlaying.Length; i++) {
+            var source = _hostSources[i];
+            if (!_lastReceivedPlaying[i] || source == null || !source.isActiveAndEnabled || !source.loop ||
+                source.isPlaying) continue;
+            if (_clientSources[i] != null && _clientSources[i].clip != null) source.clip = _clientSources[i].clip;
+            source.Play();
+        }
+    }
+
+    /// <summary>Not inlined: loop_takeover's twin skips it.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool KeepsLoops() => true;
 
     public override void InitializeClient(uint sceneHostEpoch) {
         _lastOrder = -1;

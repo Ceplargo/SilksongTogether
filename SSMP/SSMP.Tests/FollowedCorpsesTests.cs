@@ -9,14 +9,25 @@ public class FollowedCorpsesTests {
     [InlineData("Corpse Dock Bomber(Clone)", true)]
     [InlineData("Corpse Slab Fly BabyExploder(Clone)", true)] // the Brood Mother's small flies: it bounces, then bursts
     [InlineData("Corpse Slab Fly Broodmaster(Clone)", false)]
+    [InlineData("Corpse Coral Warrior Grey(Clone)", true)] // 0.7.4: thrown towards each game's own player, by a pit
+    [InlineData("Corpse Tormented Trobbio(Clone)", true)]
     public void These_corpses_follow_the_hosts(string corpse, bool want) =>
         Assert.Equal(want, FollowedCorpses.Has(corpse));
+
+    [Theory]
+    [InlineData("Corpse Coral Warrior Grey", true)]
+    [InlineData("Corpse Tormented Trobbio(Clone)", true)]
+    [InlineData("Corpse Trobbio", false)]
+    [InlineData("Corpse Dock Bomber", false)] // its name is no enemy's: a copy never dropped it
+    public void These_corpses_end_their_enemys_story_in_every_game(string corpse, bool want) =>
+        Assert.Equal(want, FollowedCorpses.Ends(corpse));
 
     [Theory]
     [InlineData("Slab Fly Small Fresh", true)]
     [InlineData("Slab Fly Small Fresh (3)", true)]
     [InlineData("Slab Fly Small Fresh (3)(Clone)", true)]
     [InlineData("Slab Fly Small", false)]
+    [InlineData("Coral Warrior Grey", true)]
     [InlineData("Dock Bomber", false)] // it throws bombs, so it has the component already
     public void An_enemy_that_spawns_nothing_gets_the_component_for_its_corpse(string enemy, bool want) =>
         Assert.Equal(want, FollowedCorpses.NeedsThrown(enemy));
@@ -54,6 +65,29 @@ public class FollowedCorpsesTests {
     [InlineData("Bay Pirate Cannonball(Clone)")]
     [InlineData("Cannon Base")]
     public void Another_object_is_no_loose_piece(string name) => Assert.False(FollowedCorpses.IsPiece(name));
+
+    // 0.7.4: predicted falling as it lay, it bobbed in the other games and pushed its memento through the floor
+    [Theory]
+    [InlineData("Corpse Coral Warrior Grey(Clone)", 0f, 0f, true)]
+    [InlineData("Corpse Coral Warrior Grey(Clone)", 10f, 0f, false)]
+    [InlineData("Corpse Coral Warrior Grey(Clone)", 0f, -5f, false)]
+    [InlineData("Corpse Dock Bomber(Clone)", 0f, 0f, false)]
+    public void An_ending_body_lies_still_with_the_hosts(string corpse, float vx, float vy, bool still) =>
+        Assert.Equal(still, FollowedCorpses.LiesStill(corpse, vx, vy));
+
+    [Theory]
+    [InlineData("Corpse Tormented Trobbio(Clone)", "Air", false)]
+    [InlineData("Corpse Tormented Trobbio(Clone)", "Interactable", true)]
+    [InlineData("Corpse Coral Warrior Grey(Clone)", "Interactable", false)]
+    public void Trobbios_farewell_is_each_games_own(string corpse, string state, bool alone) =>
+        Assert.Equal(alone, FollowedCorpses.GoesAlone(corpse, state));
+
+    [Theory]
+    [InlineData("Coral Big Jellyfish", true)]
+    [InlineData("Coral Big Jellyfish (1)", true)]
+    [InlineData("Coral Swimmer Small", false)]
+    public void Only_a_Big_Jellyfish_lets_enemies_out(string enemy, bool lets) =>
+        Assert.Equal(lets, FollowedCorpses.LetsEnemiesOut(enemy));
 
     // 0.7.3: it throws nothing itself, so its ball had no follower and lay 3.5 to 8.4 units apart (loose_pieces, 2026-12-26)
     [Fact]

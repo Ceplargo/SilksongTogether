@@ -35,6 +35,31 @@ internal static class RoomScan {
         return found;
     }
 
+    private const float SharedS = 1f;
+    private static int _loads;
+
+    static RoomScan() => SceneManager.sceneLoaded += (_, _) => _loads++;
+
+    private static class Last<T> where T : Component {
+        public static readonly (List<T> Found, float At, int Loads)[] Looks = [([], -SharedS, -1), ([], -SharedS, -1)];
+    }
+
+    /// <summary>
+    /// (0.7.4) All's list, one look a second for everyone who asks, and a new one once a scene has loaded: each look makes
+    /// 15 to 35 KB of garbage, and the arenas' follows alone looked seven times a second in a friend's game (NOTES 4207).
+    /// One made since the look comes up to a second late. The list is never changed: do not change it either.
+    /// </summary>
+    public static List<T> Shared<T>(bool inactive = false) where T : Component {
+        ref var last = ref Last<T>.Looks[inactive ? 1 : 0];
+        if (last.Loads != _loads || Time.unscaledTime >= last.At + SharedS) {
+            last = (All<T>(inactive), Time.unscaledTime, _loads);
+        } else if (last.Found.Exists(c => !c)) {
+            last.Found = last.Found.FindAll(c => c);
+        }
+
+        return last.Found;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool FromRooms() => true;
 }

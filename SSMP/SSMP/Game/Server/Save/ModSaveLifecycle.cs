@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 
 namespace SSMP.Game.Server.Save;
 
@@ -30,6 +32,43 @@ internal static class ModSaveLifecycle {
         recordedPlayTimeSeconds is { } recorded
             ? hostPlayTimeSeconds + AheadOfSlotSeconds < recorded
             : hostPlayTimeSeconds < NewGamePlayTimeSeconds;
+
+    /// <summary>
+    /// (coop, 0.7.4) What the game draws at random once for each save and never changes, as one text; null when any of it
+    /// is not drawn. It tells a later save in the same slot from the one a mod save was written with.
+    /// </summary>
+    public static string? Draws(int[]? berries, int[]? grubs, IEnumerable<string>? rooms) {
+        var names = rooms?.OrderBy(name => name, StringComparer.Ordinal).ToList();
+        return berries is { Length: > 0 } && grubs is { Length: > 0 } && names is { Count: > 0 }
+            ? $"{string.Join(",", berries)}|{string.Join(",", grubs)}|{string.Join(",", names)}"
+            : null;
+    }
+
+    /// <summary>Whether a mod save was written with this save, by the draws; unknown ones are taken for the same.</summary>
+    public static bool SameSave(string? recorded, string? own) => recorded == null || own == null || recorded == own;
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether a mod save belongs to another save than the one loaded: by the draws, where both are known, else by
+    /// the play time (<see cref="ShouldArchive"/>). With the same draws a save far behind is a backup put back, and the friends
+    /// keep their progress, and the dead stay dead. Two saves in 648 draw alike.
+    /// </summary>
+    public static bool Anothers(string? recorded, string? own, float? recordedTime, float time) =>
+        !SameSave(recorded, own) || ShouldArchive(recordedTime, time) && (recorded == null || own == null);
+
+    /// <summary>
+    /// The draws a mod save is written with: the save's own once its slot is known to have them (<paramref name="inSlot"/>, of
+    /// the last save written), else what it had before.
+    /// </summary>
+    public static string? Recorded(string? own, string? inSlot, string? before) => own != null && own == inSlot ? own : before;
+
+    /// <summary>(coop, 0.7.4) Moves a mod save out of its slot's way, never over an earlier one.</summary>
+    /// <returns>Where it is now, or null when there was none.</returns>
+    public static string? SetAside(string path, string reason, DateTime now) {
+        if (!File.Exists(path)) return null;
+        var kept = ArchivePath(path, reason, now, File.Exists);
+        File.Move(path, kept);
+        return kept;
+    }
 
     /// <summary>
     /// The path to move a mod save to: "[path].[reason]-[yyyyMMddHHmmss]", with a counter when that is taken.

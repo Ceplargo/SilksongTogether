@@ -4,15 +4,6 @@ using Xunit;
 namespace SSMP.Tests;
 
 public class FlungThrowsTests {
-    // (0.7.3) the Bay's large gull flings a glob (FlingObjectsFromGlobalPool), each game its own
-    [Fact]
-    public void A_large_gulls_glob_is_followed() {
-        Assert.True(FlungThrows.Has("Bay Gull Large (2)"));
-        Assert.True(FlungThrows.ThrownBy("Bay Gull Large (2)", "Bay Gull Large (2)"));
-        Assert.True(FlungThrows.IsFlungObject("Bay Gull Large (2)", "Bay Gull Glob(Clone)"));
-        Assert.False(FlungThrows.Has("Bay Gull Small (2)"));
-    }
-
     // the project, 2026-11-10 19:23: the Rock Roller's wish item falls and lands the same way in every game
     [Fact]
     public void A_rock_rollers_corpse_flings_its_wish_pickup() {
@@ -140,6 +131,7 @@ public class FlungThrowsTests {
     public void A_Rock_Rollers_corpse_throws_its_death_bombs() {
         // its Control FSM's Explode: 3 times SpawnObjectFromGlobalPool, then SetVelocity2d at a random speed
         Assert.True(FlungThrows.Has("Rock Roller"));
+        Assert.True(FlungThrows.Has("Rock Roller (2)(Clone)"));
         Assert.Equal("Rock Roller Bomb", FlungThrows.Flung("Rock Roller"));
         Assert.True(FlungThrows.ThrownBy("Rock Roller", "Corpse Rock Roller(Clone)"));
         Assert.True(FlungThrows.IsFlungObject("Rock Roller", "Rock Roller Bomb(Clone)"));
@@ -157,17 +149,6 @@ public class FlungThrowsTests {
         Assert.True(FlungThrows.IsFlung(FlungThrows.Marker));
         Assert.False(FlungThrows.IsFlung(255));
         Assert.False(FlungThrows.IsFlung(0));
-    }
-
-    // 0.6 enemies A, Task 4 (NOTES 951): the Lightbearer's globe broke on one game's own player and flew on in the other's
-    [Fact]
-    public void A_numbered_lightbearer_flings_its_globe() {
-        Assert.True(FlungThrows.Has("Lightbearer (1)"));
-        Assert.True(FlungThrows.Has("Lightbearer(Clone)"));
-        Assert.True(FlungThrows.Has("Lightbearer (2)(Clone)"));
-        Assert.Equal("Lightbearer Globe Projectile", FlungThrows.Flung("Lightbearer (3)"));
-        Assert.True(FlungThrows.ThrownBy("Lightbearer (4)", "Lightbearer (4)"));
-        Assert.True(FlungThrows.IsFlungObject("Lightbearer (1)", "Lightbearer Globe Projectile(Clone)"));
     }
 
     // 0.6 enemies B (NOTES 1244): the Bell Eater's spits fling shots at random speeds every 0.1 to 0.2 s, each game its
@@ -264,12 +245,19 @@ public class FlungThrowsTests {
         Assert.False(FlungThrows.Has("Trobbio"));  // the first fight's Trobbio has no tornado pops
     }
 
+    // 0.7.4: an enemy's own flings are ThrownRule's, with no line here
+    [Theory]
+    [InlineData("Lightbearer (1)")]
+    [InlineData("Bay Gull Large (2)")]
+    [InlineData("Bay Gull Huge")]
+    public void What_an_enemy_flings_itself_has_no_line(string enemy) => Assert.False(FlungThrows.Has(enemy));
+
     [Fact]
     public void A_name_only_like_a_listed_enemy_is_not_one() {
-        Assert.False(FlungThrows.Has("Lightbearer Globe Projectile"));
-        Assert.False(FlungThrows.Has("Lightbearer (x)"));
+        Assert.False(FlungThrows.Has("Rock Roller (x)"));
         Assert.False(FlungThrows.Has("Rock Roller Bomb"));
         Assert.True(FlungThrows.Has("Rock Roller"));
+        Assert.True(FlungThrows.Has("Rock Roller (2)(Clone)"));
         Assert.True(FlungThrows.Has("Last Judge(Clone)"));
     }
 }

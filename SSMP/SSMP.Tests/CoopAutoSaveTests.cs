@@ -25,6 +25,21 @@ public class CoopAutoSaveTests {
     }
 
     [Fact]
+    public void At_a_bench_and_in_the_pause_menu() {
+        Assert.True(CoopAutoSave.AtRest(true, true, false, true, false));
+        Assert.True(CoopAutoSave.AtRest(true, false, true, false, false));
+        Assert.True(CoopAutoSave.AtRest(true, true, true, true, false));
+    }
+
+    [Theory]
+    [InlineData(false, true, true, false, false)] // the game would not save at a quit now
+    [InlineData(true, false, false, true, false)] // a talk or a lever
+    [InlineData(true, false, true, true, false)] // paused in one, or while watching a fight
+    [InlineData(true, true, false, true, true)] // the crest screen open at a bench
+    public void Not_at_rest(bool allowed, bool atBench, bool paused, bool relinquished, bool inventoryOpen) =>
+        Assert.False(CoopAutoSave.AtRest(allowed, atBench, paused, relinquished, inventoryOpen));
+
+    [Fact]
     public void Writes_at_the_hosts_quit_with_the_server_up() =>
         Assert.True(CoopAutoSave.WritesAtQuit(true, true, false, false));
 

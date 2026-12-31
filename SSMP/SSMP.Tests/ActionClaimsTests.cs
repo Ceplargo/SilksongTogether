@@ -1,9 +1,81 @@
+using SSMP.Game.Client.Save.Complex;
 using SSMP.Game.Server.Save;
 using Xunit;
 
 namespace SSMP.Tests;
 
 public class ActionClaimsTests {
+    private const string Sherma = "quest:Save Sherma";
+
+    private static byte[] Quests(string quest, int completed) => ProjectionOps.Encode(true,
+        [new EntryChange(quest, "IsAccepted", 1), new EntryChange(quest, "IsCompleted", completed)]);
+
+    // (0.7.4) Sherma still stood at "Can Talk" in the friend's game: 65 s after the host's end she gave a second spool piece
+    [Fact]
+    public void A_done_quest_stays_its_first_finishers() {
+        var claims = new ActionClaims();
+        Assert.True(claims.Claim(Sherma, "host", 0, Quests("Save Sherma", 0)));
+        Assert.False(claims.Claim(Sherma, "friend", 65, Quests("Save Sherma", 1)));
+        Assert.False(claims.Claim(Sherma, "friend", 7200, Quests("Save Sherma", 1)));
+        Assert.True(claims.Claim(Sherma, "host", 7300, Quests("Save Sherma", 1))); // the finisher's own later end, or its rejoin
+    }
+
+    [Fact]
+    public void A_quest_taken_again_is_the_next_finishers() {
+        const string courier = "quest:Courier Delivery Bonebottom";
+        var claims = new ActionClaims();
+        Assert.True(claims.Claim(courier, "host", 0, Quests("Courier Delivery Bonebottom", 0)));
+        Assert.True(claims.Claim(courier, "friend", 65, Quests("Courier Delivery Bonebottom", 0))); // its reward first
+        Assert.True(claims.Claim(courier, "friend", 66, Quests("Courier Delivery Bonebottom", 1)));
+        Assert.False(claims.Claim(courier, "host", 200, Quests("Courier Delivery Bonebottom", 1)));
+    }
+
+    [Fact]
+    public void Another_quests_end_or_no_stored_quests_keep_no_marker() {
+        var claims = new ActionClaims();
+        claims.Claim(Sherma, "host", 0, null);
+        Assert.True(claims.Claim(Sherma, "friend", 65, Quests("Save City Merchant", 1)));
+        Assert.True(claims.Claim(Sherma, "host", 130, null));
+        claims.Claim("shop:Save Sherma", "host", 0, null);
+        Assert.True(claims.Claim("shop:Save Sherma", "friend", 65, Quests("Save Sherma", 1)));
+    }
+
+    // (0.7.4) an enemy that two players had both hit counted twice in the journal
+    [Fact]
+    public void One_death_is_one_players_kill_and_the_next_death_is_anyones() {
+        var claims = new ActionClaims();
+        var (first, second) = (ActionClaims.Kill(7), ActionClaims.Kill(8)); // the same enemy, back in the same visit
+        Assert.True(claims.Claim(first, "friend", 0));
+        Assert.False(claims.Claim(first, "host", 0.1));
+        Assert.False(claims.Claim(first, "third", 0.2));
+        Assert.True(claims.Claim(second, "host", 0.3));
+        Assert.True(claims.Claim(first, "friend", 0.4)); // sent again
+        Assert.True(ActionClaims.GoesAlone(first));
+    }
+
+    // (0.7.4) two players who took Dust_06's Simple Key 2 ms apart had two
+    [Fact]
+    public void One_pickup_is_one_players_take() {
+        var claims = new ActionClaims();
+        var key = ActionClaims.Take("Dust_06", "CollectedDustCageKey", null, false, 1)!;
+        Assert.True(claims.Claim(key, "host", 0));
+        Assert.False(claims.Claim(key, "friend", 0.002));
+        Assert.False(claims.Claim(key, "third", 0.1));
+        Assert.True(ActionClaims.GoesAlone(key));
+        Assert.True(ActionClaims.GoesAlone(ActionClaims.Kill(7)));
+        Assert.False(ActionClaims.GoesAlone(Sherma)); // a wish's changes go back to the server's value
+    }
+
+    [Fact]
+    public void Only_a_pickup_with_a_name_of_its_own_that_never_comes_back_is_claimed() {
+        Assert.NotNull(ActionClaims.Take("Bone_04", null, "Shard A", false, 1));
+        Assert.NotEqual(ActionClaims.Take("Bone_04", null, "Shard A", false, 1), ActionClaims.Take("Bone_05", null, "Shard A", false, 1));
+        Assert.NotEqual(ActionClaims.Take("Bone_04", null, "Shard A", false, 1), ActionClaims.Take("Bone_04", null, "Shard B", false, 1));
+        Assert.Null(ActionClaims.Take("Bone_04", null, "Shard A", true, 1)); // out again after a rest: its next take is anyone's
+        Assert.Null(ActionClaims.Take("Bone_04", null, "Shard A", false, 2)); // two of that name: each is a take
+        Assert.Null(ActionClaims.Take("Bone_04", "", null, false, 0)); // nothing saves it: out again at each visit
+    }
+
     [Fact]
     public void A_second_claim_of_one_marker_is_refused() {
         var claims = new ActionClaims();

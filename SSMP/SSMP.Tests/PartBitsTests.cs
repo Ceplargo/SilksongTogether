@@ -35,4 +35,13 @@ public class PartBitsTests {
         Assert.True(PartBits.Carried(PartBits.Max - 1));
         Assert.False(PartBits.IsOn(bits, PartBits.Max));
     }
+
+    // 0.7.4: the Lightbearer's globe, thrown in the Black Thread World, still hurt in the friend's game when broken
+    [Theory]
+    [InlineData("Black Thread Projectile Effect(Clone)", true)]
+    [InlineData("Black Thread Projectile Effect", true)]
+    [InlineData("Damager", false)]
+    [InlineData("Pt Idle", false)]
+    public void The_effect_a_threaded_enemy_hangs_under_its_throw_is_no_part(string name, bool own) =>
+        Assert.Equal(own, PartBits.OwnLook(name));
 }

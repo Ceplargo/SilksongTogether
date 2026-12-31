@@ -342,7 +342,8 @@ internal static partial class EntityFsmActions {
     /// <summary>(0.5) Whether a fling's object is sent whole, an EntitySpawn the other games build (PlainSpawns).</summary>
     private static bool IsFlungEntity(GameObject gameObject) => PlainSpawns.FlingSentWhole(
         IsObjectInRegistry(gameObject),
-        EntityRegistry.TryGetEntry(gameObject, out var entry) && EntitySpawner.CanSpawn(entry.Type)
+        EntityRegistry.TryGetEntry(gameObject, out var entry) &&
+        PlainSpawns.OthersBuild(entry.Type, gameObject.name, EntitySpawner.CanSpawn(entry.Type))
     );
 
     /// <summary>
@@ -484,6 +485,15 @@ internal static partial class EntityFsmActions {
             var c = new ILCursor(il);
             EmitRandomInterceptInstructions<int, SpawnRandomObjectsRadialV2>(c);
             EmitRandomInterceptInstructions<float, SpawnRandomObjectsRadialV2>(c);
+            // (0.7.4) each spike is told to the enemy's ThrownComponent (ThrownRule.Broke)
+            c = new ILCursor(il);
+            c.GotoNext(i => i.MatchCall(typeof(ObjectPoolExtensions), "Spawn"));
+            c.Index++;
+            c.Emit(OpCodes.Ldarg_0);
+            c.EmitDelegate<Func<GameObject, SpawnRandomObjectsRadialV2, GameObject>>((go, action) => {
+                SSMP.Game.Client.Entity.Component.ThrownComponent.Burst(action.Fsm?.GameObject, go);
+                return go;
+            });
         } catch (Exception e) {
             Logger.Error($"Could not change SpawnRandomObjectsRadialV2#OnEnter IL:\n{e}");
         }
@@ -522,6 +532,7 @@ internal static partial class EntityFsmActions {
                     //Logger.Debug($"Delegate of FlingObjectsFromGlobalPool: {go.name}");
                     // (coop) an enemy's throw's fling: followed from the scene host's game (FlungThrows)
                     SSMP.Game.Client.Entity.Component.ThrownComponent.Flung(action.Fsm.GameObject, go);
+                    SSMP.Game.Client.Entity.Component.ThrownComponent.NotesFlung(action, go); // (coop, 0.7.4) ThrownRule
                     if (EntitySpawnEvent != null && EntitySpawnEvent.Invoke(
                             new EntitySpawnDetails {
                                 Type = EntitySpawnType.FsmAction,
@@ -773,6 +784,15 @@ internal static partial class EntityFsmActions {
         }
     }
 
+    /// <summary>(coop, 0.7.4) A copy is switched off: what its states still have running ends (CopyOff).</summary>
+    public static void EndCopyActions(GameObject copy, bool takenOver) {
+        foreach (var running in ActionsInState.Where(a => a.Fsm.GameObject != null &&
+                     a.Fsm.GameObject.transform.IsChildOf(copy.transform) &&
+                     CopyOff.Ends(takenOver, a.Fsm.RestartOnEnable, a.DelayedSpawns || a.RunsOutByFinish)).ToList()) {
+            ActionsInState.Remove(running);
+            running.ExitState();
+        }
+    }
 
     /// <summary>(coop, 0.7) The events of a state's transitions, and of the FSM's global ones, that lead to
     /// <paramref name="next"/> (DelaySpawns.RunsOutPastExit).</summary>

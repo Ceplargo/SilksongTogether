@@ -94,10 +94,10 @@ internal static class TakeoverStates {
     /// goes to Deparent, whose SetParents set its Patrol Point and Start Point free where it stands. The hidden original
     /// never ran it, so taken over its points were still its children and moved with it: it stood still in To Patrol V
     /// or flew off at its own child (Cog_08, the Act 2 takeover pass 2 of 2, the host-stays control 2 of 2 passing;
-    /// probe_takeover_fly). The Fly Spike's Control only: the Song Handmaiden's Silk Suck, the Fly Spike BG's Control and
-    /// Cradle_03's hands have a Deparent too. Not inlined: its twin skips TakesOverFlySpikes, which gives false.
+    /// probe_takeover_fly). (0.7.4) Cog_05's background ones, Fly Spike BG, the same (NOTES 4155). The Fly Spikes' Control
+    /// only: the Song Handmaiden's Silk Suck and Cradle_03's hands have a Deparent too. Not inlined: its twin skips TakesOverFlySpikes, which gives false.
     /// </summary>
-    public static bool FreesFlySpikePoints(string state, string fsm, string entity) => state == "deparent" && fsm == "Control" && entity == "Song Automaton Fly Spike" && TakesOverFlySpikes();
+    public static bool FreesFlySpikePoints(string state, string fsm, string entity) => state == "deparent" && fsm == "Control" && IsFlySpike(entity) && TakesOverFlySpikes();
 
     /// <summary>
     /// (coop, 0.6 enemies A) Whether this state of this FSM (entity: BaseName) runs with the init states, after
@@ -130,10 +130,10 @@ internal static class TakeoverStates {
     /// (Entity.MakeHost), or null: a Song Automaton Fly Spike's To Patrol V and To Patrol H fly at Destination every
     /// frame, which Start and Patrol set (Pick Destination: Start Point when Returning, else Patrol Point). The takeover
     /// carries no GameObject variable, so one taken over in To Patrol V had none and stood still (Cog_08's Fly Spike
-    /// (6), 2 of 2 with the points freed; probe_takeover_fly). The Fly Spike's Control only.
+    /// (6), 2 of 2 with the points freed; probe_takeover_fly). The Fly Spikes' Control only.
     /// </summary>
     public static string? DestinationFrom(string fsm, string entity, bool returning) =>
-        fsm == "Control" && entity == "Song Automaton Fly Spike" && TakesOverFlySpikes()
+        fsm == "Control" && IsFlySpike(entity) && TakesOverFlySpikes()
             ? returning ? "Start Point" : "Patrol Point"
             : null;
 
@@ -152,6 +152,8 @@ internal static class TakeoverStates {
     /// (no child refilled, as before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool RefillsChildPicks() => true;
+
+    private static bool IsFlySpike(string entity) => entity is "Song Automaton Fly Spike" or "Song Automaton Fly Spike BG";
 
     /// <summary>(coop, 0.5 enemies A) The switch of FreesFlySpikePoints and DestinationFrom.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -307,6 +309,9 @@ internal static class TakeoverStates {
     /// Told by the FSM's own states, so any enemy with this catch is covered (Bone_East_04c, Greymoor_05, Shadow_21).
     /// (0.7.3) A Clam Goomba holding a player too: each of its hold's states puts "Hero" in its mouth or hurts it. It goes on
     /// to its Spit Anim, the first that acts on no hero (Bay_Cave_05, Bay_Island_Clam).
+    /// (0.7.4) A Gloomfly holding a player too: it goes on to Follow (Abyss_02, 02b, 05, 13); BossRule's FlyGrabs puts it back
+    /// in the hold when the game that takes over is the held player's, or the held player is still in the room.
+    /// (0.7.4) A Swamp Barnacle holding a player too: it draws its tendril back (the Putrified Ducts).
     /// shortcut: the states after Is Cursed?'s TRUE (a cursed hero kills the Jailer) are left as they were.
     /// </summary>
     public static string? AfterCatch(string state, Func<string, bool> hasState) =>
@@ -314,16 +319,48 @@ internal static class TakeoverStates {
             ? "Stomp Land"
             : state is "Grab Start" or "Grabbed" or "Chomp" or "Throw Hero" && hasState("Throw Hero If Grabbed") && LetsCatchGo()
                 ? "Spit Anim"
-                : null;
+                : FlyHoldStates.Contains(state) && IsGloomfly(hasState) && LetsCatchGo() ? "Follow"
+                : BarnacleHoldStates.Contains(state) && hasState("Suck Up") && hasState("Reset Tendril") && LetsCatchGo()
+                    ? "Reset Tendril" : null;
+
+    /// <summary>
+    /// (0.7.4) Whether an enemy's end went on with the player who ran it, so that it does not wake in the game that takes
+    /// its room over: the Widow in To Memory Scene, which loads her memory. Woken there she took this game's player in by
+    /// herself: one dead at that moment never came back (widow_memory), one not following was left in the memory alone
+    /// (NOTES 322's fault, seen again with BossRule's memory follow off). A living player goes in by that follow before
+    /// the room changes hands. Her win and the Needolin were given three states earlier. At an earlier state she wakes and
+    /// goes on: her runner dropped out in the bind.
+    /// </summary>
+    public static bool WentWithItsRunner(EntityType type, string? state) =>
+        type == EntityType.Widow && state == "To Memory Scene" && LeavesEndToRunner();
+
+    /// <summary>Not inlined: widow_memory's twin "left" skips it, which gives false (she wakes and loads the memory).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool LeavesEndToRunner() => true;
+
+    private static readonly HashSet<string> BarnacleHoldStates = [
+        "Grab Start", "Capture Hero", "Open Maw", "Suck Start", "Check Weight", "Suck Up", "Struggle", "Escape", "Grab",
+        "Muffle Music?", "Chew Start", "Chewing", "Chew Damage", "Do Struggle", "Unmuffle Music?", "Unmuffle Music? 2",
+        "Kill Hornet", "Throw Hero"
+    ];
 
     /// <summary>
     /// (coop, 0.7.1 hits) Whether a copy's FSM runs a Slab Jailer's catch by itself, in the game of the player his stomp
     /// caught (BossRule.JailerCatches), told by the FSM's own Start Caged Sequence, as AfterCatch: "Pause", "Wipe" and
     /// "Caught" are other enemies' names too. The scene host's clips and steps for that copy are then left out: its Jailer shows the same catch a delay later, and each clip and sound would play twice, the clips
     /// over the ones the catch waits for.
+    /// (0.7.4) A Gloomfly's hold too (BossRule.FlyGrabs). Only an FSM that is on is asked: a copy's is off otherwise.
     /// </summary>
-    public static bool RunsOwnCatch(bool enabled, string? state, bool cages) =>
-        enabled && cages && state != null && CatchStates.Contains(state);
+    public static bool RunsOwnCatch(string? state, Func<string, bool> hasState) => state != null &&
+        (CatchStates.Contains(state) && hasState("Start Caged Sequence") || FlyHoldStates.Contains(state) && IsGloomfly(hasState));
+
+    private static bool IsGloomfly(Func<string, bool> hasState) => hasState("Capture Rise") && hasState("Do Struggle");
+
+    private static readonly HashSet<string> FlyHoldStates = [
+        "Grab Start", "Set Facing", "Capture", "Check Weight", "Capture Rise", "Capture Float", "Struggle F", "Struggle D",
+        "Struggle U", "Struggle L", "Struggle R", "Do Struggle", "Chomp", "Deal Damage To Hero", "Chomp End"
+    ];
 
     private static readonly HashSet<string> CatchStates = [
         "Catch Start", "Catch Land", "Catch Recover", "Catch Recover 2", "Caught", "Rune Flash 1", "Rune Flash 2",
@@ -506,6 +543,14 @@ internal static class TakeoverStates {
         !FillsTargets() ? null
         : hasCustom && sources.Contains("Custom Target") ? "Custom Target"
         : sources.Contains("Hero") ? "Hero" : null;
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether a takeover gives Garmond the hero as his Target: his spar's Setup 1 does so once, in the game
+    /// that ran him then. Taken over he held his resting place (Start Range) instead and struck there, wherever the player
+    /// stood. Not where he helps against enemies (Hero Battle off), nor on his walk back to that place.
+    /// </summary>
+    public static bool SparsHero(string fsm, string entity, bool heroBattle, string state) =>
+        fsm == "Control" && entity == "Garmond Fighter" && heroBattle && state != "Cit WalkTo";
 
     /// <summary>(coop, 0.7.1 looks) The switch of TargetFrom. Not inlined: takeover_rooms+target skips it, which gives
     /// false (the target left empty, as before).</summary>

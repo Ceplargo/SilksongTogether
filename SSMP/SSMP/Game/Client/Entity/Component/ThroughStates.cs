@@ -94,7 +94,20 @@ internal static class ThroughStates {
         // Each game's waves stand elsewhere, so a copy was often still above them (AtSeaOnly: a burst in the air has none)
         ("Bay Pirate Cannonball", "Control", "Air", "Explode", "Water", false),
         // (0.7.3) Grand Mother Silk's floor spikes: Slam, one frame, plays their sound and shake and tilts them
-        ("Spike Floor ", "Control", "Yank", "Spikes Out", "Slam", false)
+        ("Spike Floor ", "Control", "Yank", "Spikes Out", "Slam", false),
+        // (0.7.4) a Swamp Muckman's stake sticks in the ground in Stick, one frame: its sound, its shake, its hurt box off and
+        // the layer a needle hits it on. The host's word came before the copy's own touch (2026-12-29_085222-sweep). Snapped,
+        // its script picks at random between a break and a plain end: the host's pick is given again (Again). Left alone 6 s it
+        // comes to that plain end too, silently (Proof)
+        ("Swamp Stake Projectile", "Control", "Fly", "Stuck", "Stick", false),
+        ("Swamp Stake Projectile", "Control", "Stuck", "Broken Cleanup", "Insta Break?", true),
+        ("Swamp Stake Projectile", "Control", "Stuck", "Cleanup", "Insta Break?", true),
+        // (0.7.4) a stuck pin or javelin breaks in Break, one frame: its splinters. Each game picks its own wait before it, so
+        // the host's end came to a copy still stuck
+        ("Pin Projectile", "Control", "Stick", "Deactivate", "Break", false),
+        ("Song Reed Pin Projectile", "Javelin Control", "Stick", "Deactivate", "Break", false),
+        ("Bone Hunter Javelin", "Javelin Control", "Stick", "Deactivate", "Break", false),
+        ("Bone Hunter Chief Javelin", "Javelin Control", "Stick", "Deactivate", "Break", false)
     ];
 
     /// <summary>The state to set in place of <paramref name="to"/>, or null to set <paramref name="to"/> itself.</summary>
@@ -124,10 +137,12 @@ internal static class ThroughStates {
 
     /// <summary>(0.7.1 sounds B, S24) The part of the host's object that is on only if it went through
     /// <paramref name="through"/> itself, or null where the host's state alone says so. The Second Sentinel's shot goes from
-    /// Fly to End by a wall, or by itself after 0.7 s in the air: only Wall End switches its Wall Break Effect on.</summary>
+    /// Fly to End by a wall, or by itself after 0.7 s in the air: only Wall End switches its Wall Break Effect on. (0.7.4) A
+    /// Swamp Muckman's stake comes to Cleanup snapped, or by itself after 6 s: only a snap switches its Break Effect on.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a probe switches it off with a patch
     public static string? Proof(string name, string? through) =>
-        through == "Wall End" && name.StartsWith("Song Knight Projectile", StringComparison.Ordinal) ? "Wall Break Effect" : null;
+        through == "Wall End" && name.StartsWith("Song Knight Projectile", StringComparison.Ordinal) ? "Wall Break Effect" :
+        through == "Insta Break?" && name.StartsWith("Swamp Stake Projectile", StringComparison.Ordinal) ? "Break Effect" : null;
 
     /// <summary>(0.7.3) Whether the copy goes through that state only with the host's object at the sea: a cannon's ball
     /// comes to Explode off a player, a needle or its fuse too.</summary>

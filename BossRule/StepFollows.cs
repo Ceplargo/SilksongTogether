@@ -23,6 +23,8 @@ internal static class StepFollows {
     // the Uppercut Spear rises after it comes into Attack (its warning before that): a told x moves it until this
     private const float PlaceByS = 0.5f;
 
+    private const string Chute = "junk_chute_ manual";
+
     // (object name prefix, its FSM, the events a following game leaves to the scene host, the states those are left in
     // (none: any), the states told, the state a told one is taken from, whether it picks a sprite, the states the scene
     // host's game starts again when left waiting, the state where a following game's left event asks the scene host to
@@ -34,7 +36,7 @@ internal static class StepFollows {
         // from Choose Sprite (its SetPosition puts the platform back at its top first)
         ("Understore Grind Plat", "Control", ["DROP", "DROP SELF"], [], ["Antic Grind"], ["Choose Sprite"], true,
          ["Drop Pause"], "", "", false),
-        ("junk_chute_ manual", "Control", ["START", "STOP"], [], ["Flow", "Pause"], ["Flow", "Pause"], false, [], "", "",
+        (Chute, "Control", ["START", "STOP"], [], ["Flow", "Pause"], ["Flow", "Pause"], false, [], "", "",
          false),
         // (0.5 World B, 5b) Arborium_07's lightning (A, B): Idle waits for its own hero in its Attack Range (ENTER) or
         // its parent's ATTACK, then Antic (a Wait), Explode (the damager, a multi-hit wounder) and Zap Pause (a
@@ -74,16 +76,18 @@ internal static class StepFollows {
         return -1;
     }
 
-    /// <summary>(0.7.1 sounds B, NOTES 3226) Whether an FSM's random wait is a followed roar spike's: a Coral Spike under a
-    /// Spike Holder. "Coral Spike" also starts an enemy's name (the Coral Spike Goomba), so its holder is matched too.</summary>
-    public static bool WaitsAlike(string? parent, string name, string fsmName) =>
-        parent != null && parent.StartsWith("Spike Holder", StringComparison.Ordinal) && KindOf(parent, fsmName) >= 0 &&
-        name.StartsWith("Coral Spike", StringComparison.Ordinal);
-
     /// <summary>Whether a following game leaves this event, in this state (null: any), to the scene host's words.</summary>
     public static bool Blocks(int kind, string eventName, string? state = null) =>
         kind >= 0 && Array.IndexOf(Kinds[kind].Events, eventName) >= 0 &&
         (Kinds[kind].From.Length == 0 || state == null || Array.IndexOf(Kinds[kind].From, state) >= 0);
+
+    /// <summary>(0.7.4) Whether an event a following game left to the scene host's words is given to its FSM once this game
+    /// takes the room over with the FSM still waiting there: a junk chute's own clock fires once, and one that fired while
+    /// the leaver's next room loaded had no word to come, so the chute stood for good, its spikes across the way (NOTES
+    /// 4407). Not the START of Grind Plat Control's two (L, R): their controller's next pattern sends another.</summary>
+    public static bool GivesLeft(string objectName, string eventName) =>
+        objectName.StartsWith(Chute, StringComparison.Ordinal) &&
+        !(eventName == "START" && (objectName.EndsWith(" L", StringComparison.Ordinal) || objectName.EndsWith(" R", StringComparison.Ordinal)));
 
     /// <summary>Whether a following game's left event, in this state, asks the scene host to wake its own FSM.</summary>
     public static bool Wakes(int kind, string state, string eventName) =>

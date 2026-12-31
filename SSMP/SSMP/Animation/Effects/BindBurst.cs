@@ -114,6 +114,7 @@ internal class BindBurst : Bind {
         // Remove camera and haze components
         mirror.DestroyComponentsInChildren<CameraControlAnimationEvents>();
         mirror.DestroyGameObjectInChildren("haze2");
+        Tools.BaseAttackTool.FixRemoteTool(mirror);  // (coop, 0.7.4) its flash hurt the enemy in both games
 
         return mirror;
     }
@@ -159,8 +160,6 @@ internal class BindBurst : Bind {
             var damage = upgraded ? ServerSettings.ClawMirrorUpgradedDamage : ServerSettings.ClawMirrorDamage;
             var damageComponent = AddDamageHeroComponent(damager, damage);
             damageComponent.hazardType = GlobalEnums.HazardType.EXPLOSION;
-
-            FixRemoteAttack(damager);
         }
     }
 

@@ -15,6 +15,11 @@ internal enum MergeRule {
     Add,
 
     /// <summary>
+    /// (0.7.4) A set of flags, a bit each: every flag once set stays set (a crest's opened slots).
+    /// </summary>
+    Or,
+
+    /// <summary>
     /// The latest value wins.
     /// </summary>
     Last

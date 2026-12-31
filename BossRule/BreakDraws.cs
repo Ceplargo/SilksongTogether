@@ -39,24 +39,60 @@ internal static class BreakDraws {
 
     private const float AskAgain = 0.25f;
     private const int Asks = 8;
+    private static readonly VisitNumbers Visits = new();
     private static int _number, _room, _asked;
     private static float _loaded, _next;
-    private static bool _heard;
+    private static bool _heard, _company, _ahead;  // ahead: the visit began, and the game is not in its room yet
+    private static string _name = "";
+
+    /// <summary>(0.7.4) The number the room's players share for this visit.</summary>
+    public static int Number => _number;
+
+    /// <summary>(0.7.4) The switch same_picks+load's twin turns off: a player who comes in has the number only after their
+    /// room loaded.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool KnownBefore() => true;
+
+    /// <summary>(0.7.4) A scene has loaded, before its scripts start: the room this player goes into begins a visit.</summary>
+    public static void SceneLoaded(Scene scene, LoadSceneMode mode) {
+        if (GameManager.SilentInstance is { } game && scene.name == game.nextSceneName) {
+            NewVisit(scene);
+            _ahead = true;
+        }
+    }
+
+    private static void NewVisit(Scene scene) {  // a room loaded again (a respawn in it) counts as a new visit
+        if (_name != "") {
+            Visits.Leave(_name, _number, _company);
+            if (!_company) Send?.Invoke(_name, DrawNumber.Text(DrawNumber.Told, DrawNumber.Empty));
+        }
+
+        (_room, _asked, _loaded, _next, _heard, _company) = (scene.handle, 0, Time.unscaledTime, 0f, false, false);
+        _name = GameManager.GetBaseSceneName(scene.name);
+        var fresh = Guid.NewGuid().GetHashCode() & int.MaxValue;  // not the game's own random numbers
+        _number = KnownBefore() ? Visits.Enter(_name, fresh) : fresh;
+        SharedPicks.NewRoom();
+        Send?.Invoke(_name, DrawNumber.Text(DrawNumber.Told, _number));
+    }
 
     /// <summary>Once per frame: a new number as a room loads, asked against the other players' as soon as one is here.</summary>
     public static void Tick() {
         if (GameManager.SilentInstance is not { } game || string.IsNullOrEmpty(game.sceneName)) return;
         var scene = SceneManager.GetSceneByName(game.sceneName);
         if (!scene.isLoaded) return;
-        if (scene.handle != _room) {  // a room loaded again (a respawn in it) counts as a new visit
-            (_room, _asked, _loaded, _next, _heard) = (scene.handle, 0, Time.unscaledTime, 0f, false);
-            _number = Guid.NewGuid().GetHashCode() & int.MaxValue;  // not the game's own random numbers
-        }
-
-        if (_heard || _asked >= Asks || Time.unscaledTime < _next || Company?.Invoke() != true) return;
+        if (_ahead && scene.handle != _room) return;
+        _ahead = false;
+        if (scene.handle != _room) NewVisit(scene);
+        _company = Company?.Invoke() == true;
+        if (_heard || _asked >= Asks || Time.unscaledTime < _next || !_company) return;
         _asked++;
         _next = Time.unscaledTime + AskAgain;
         Send?.Invoke(game.sceneName, DrawNumber.Text(DrawNumber.Ask, _number));
+    }
+
+    /// <summary>(0.7.4) Another player's number for the room they loaded, or left empty: kept in any room.</summary>
+    public static void KeepTold(string room, string text) {
+        if (DrawNumber.ReadTold(text) is { } number) Visits.Told(room, number);
     }
 
     /// <summary>Another player's number, for this game's room; false for any other text.</summary>

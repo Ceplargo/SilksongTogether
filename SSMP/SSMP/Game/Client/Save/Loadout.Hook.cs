@@ -10,17 +10,49 @@ internal static partial class Loadout {
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool Keeps() => true;
 
-    private static readonly HarmonyLib.AccessTools.FieldRef<ToolCrest, ToolCrest> PreviousVersion =
+    internal static readonly HarmonyLib.AccessTools.FieldRef<ToolCrest, ToolCrest> PreviousVersion =
         HarmonyLib.AccessTools.FieldRefAccess<ToolCrest, ToolCrest>("previousVersion");
 
-    /// <summary>What this player wears now, encoded.</summary>
-    public static byte[] Read() {
+    /// <summary>What this player wears now, and what is left in its tools, encoded.</summary>
+    public static (byte[] Slots, byte[] Uses) Read() {
         var pd = PlayerData.instance;
-        return Encode(
+        return (Encode(
             pd.ToolEquips.Enumerate().Where(p => p.Value.Slots != null)
                 .ToDictionary(p => p.Key, p => p.Value.Slots.Select(Of).ToList()),
             pd.ExtraToolEquips.Enumerate().ToDictionary(p => p.Key, p => Of(p.Value))
-        );
+        ), KeepsUses()
+            ? EncodeUses(ToolItemManager.GetUnlockedTools().Where(t => Left(t) != Full(t)).ToDictionary(t => t.name, Left))
+            : []);
+    }
+
+    /// <summary>
+    /// (0.7.4) One number for all <see cref="Read"/> reads: the slots, what is left in each tool, and what "full" goes by
+    /// (the pouch upgrades; the worn crest, with the Shell Satchel in it or not). Read makes 8 KB with every tool, five times
+    /// a second; this next to nothing.
+    /// </summary>
+    public static long Mark() {
+        var pd = PlayerData.instance;
+        var mark = Mix(pd.ToolPouchUpgrades, Hash(pd.CurrentCrestID));
+        foreach (var (name, crest) in pd.ToolEquips.Enumerate()) {
+            mark = Mix(mark, Hash(name));
+            if (crest.Slots == null) continue;
+            foreach (var slot in crest.Slots) mark = With(mark, slot);
+        }
+
+        foreach (var (name, slot) in pd.ExtraToolEquips.Enumerate()) mark = With(Mix(mark, Hash(name)), slot);
+        foreach (var (name, tool) in pd.Tools.Enumerate()) {
+            mark = Mix(Mix(mark, Hash(name)), tool.AmountLeft);
+            mark = Mix(mark, (tool.IsUnlocked ? 1 : 0) + (tool.IsHidden ? 2 : 0));
+        }
+
+        foreach (var (name, liquid) in pd.ToolLiquids.Enumerate()) {
+            mark = Mix(Mix(Mix(mark, Hash(name)), liquid.RefillsLeft), liquid.UsedExtra ? 1 : 0);
+        }
+
+        return mark;
+
+        static int Hash(string? text) => text?.GetHashCode() ?? 0;
+        static long With(long mark, ToolCrestsData.SlotData slot) => Mix(Mix(mark, Hash(slot.EquippedTool)), slot.IsUnlocked ? 1 : 0);
     }
 
     /// <summary>
@@ -46,7 +78,7 @@ internal static partial class Loadout {
     /// </summary>
     public static void PutOn(byte[] kept) {
         var pd = PlayerData.instance;
-        var (crests, floating) = Decode(kept);
+        var (crests, floating, uses) = Decode(kept);
         foreach (var crest in ToolItemManager.GetAllCrests()) {
             var from = crest;
             while (from != null && !crests.ContainsKey(from.name)) from = PreviousVersion(from);
@@ -64,6 +96,37 @@ internal static partial class Loadout {
         }
 
         ToolItemManager.RefreshEquippedState();
+        // (0.7.4) after the slots: with the Shell Satchel worn a tool holds more. The unlocks above filled every tool
+        if (!KeepsUses()) return;
+        foreach (var tool in ToolItemManager.GetUnlockedTools()) {
+            SetLeft(tool, Back(uses.TryGetValue(tool.name, out var left) ? left : null, Full(tool)));
+        }
+    }
+
+    /// <summary>
+    /// (0.7.4) Whether a friend's used tools stay used over a rejoin; slots_kept+uses skips it: every rejoin fills them.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool KeepsUses() => true;
+
+    /// <summary>What is left in a tool by the save itself, not by a memory's own count (PlayerData.GetToolData).</summary>
+    private static Uses Left(ToolItem tool) {
+        var liquid = tool is ToolItemStatesLiquid ? PlayerData.instance.ToolLiquids.GetData(tool.name) : default;
+        return new Uses(PlayerData.instance.Tools.GetData(tool.name).AmountLeft, liquid.RefillsLeft, liquid.UsedExtra);
+    }
+
+    private static Uses Full(ToolItem tool) =>
+        new(ToolItemManager.GetToolStorageAmount(tool), (tool as ToolItemStatesLiquid)?.RefillsMax ?? 0, false);
+
+    private static void SetLeft(ToolItem tool, Uses left) {
+        var pd = PlayerData.instance;
+        var data = pd.Tools.GetData(tool.name);
+        data.AmountLeft = left.Left;
+        pd.Tools.SetData(tool.name, data);
+        if (tool is not ToolItemStatesLiquid) return;
+        var liquid = pd.ToolLiquids.GetData(tool.name);
+        (liquid.RefillsLeft, liquid.UsedExtra) = (left.Refills, left.Broken);
+        pd.ToolLiquids.SetData(tool.name, liquid);
     }
 
     /// <summary>

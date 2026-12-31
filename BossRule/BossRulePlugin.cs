@@ -20,7 +20,7 @@ public class BossRulePlugin : BaseUnityPlugin {
     /// server refuses a friend whose version differs, since synced values travel as positions in a list built into
     /// the mod.
     /// </summary>
-    internal const string Version = "0.7.3";
+    internal const string Version = "0.7.4";
 
     private BossRuleClientAddon? _client;
 
@@ -39,6 +39,9 @@ public class BossRulePlugin : BaseUnityPlugin {
         var harmony = new Harmony("bossrule");
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
             prefix: new HarmonyMethod(typeof(StartGate), nameof(StartGate.ProcessEventPrefix)));
+        // (0.7.4) a start a boss hears by name (the rest at Bonetown's bench) while the boss is off here (OffStart)
+        harmony.Patch(AccessTools.Method(typeof(EventRegister), nameof(EventRegister.SendEvent), [typeof(int), typeof(UnityEngine.GameObject)]),
+            prefix: new HarmonyMethod(typeof(StartGate), nameof(StartGate.RegisterPrefix)));
         // (0.7.2) a boss room's gates wait, open, for this game's own hero (BossGates)
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
             prefix: new HarmonyMethod(typeof(BossGates), nameof(BossGates.ProcessEventPrefix)));
@@ -49,6 +52,8 @@ public class BossRulePlugin : BaseUnityPlugin {
             prefix: new HarmonyMethod(typeof(SceneLoaders), nameof(SceneLoaders.DropDestroyed)));
         UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, _) => SceneLoaders.DropDestroyed();
         UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, _) => CutsceneFollower.PartLoaded();
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += BreakDraws.SceneLoaded;
+        SharedPicks.Patch(harmony);  // (0.7.4) a room's scripts pick the same in every game
         // (coop) the Lava Challenge's door waits up to WaitRule.RoomWaitS for every hero in its room (LavaHold)
         harmony.Patch(AccessTools.Method(typeof(Fsm), nameof(Fsm.ProcessEvent), [typeof(FsmEvent), typeof(FsmEventData)]),
             prefix: new HarmonyMethod(typeof(LavaHold), nameof(LavaHold.ProcessEventPrefix)));
@@ -60,6 +65,9 @@ public class BossRulePlugin : BaseUnityPlugin {
         // (0.7 sounds A) a trap plate waits for every player in the room before it comes back up (PlateClears)
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetDistance), "DoGetDistance"),
             postfix: new HarmonyMethod(typeof(PlateClear), nameof(PlateClear.Postfix)));
+        // (0.7.4) a catch the other player has just handed in pays nothing: the mansion's attendant goes on (MansionBoards)
+        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.RespondToCurrencyCounterEvents), "OnEnter"),
+            postfix: new HarmonyMethod(typeof(MansionBoards), nameof(MansionBoards.CounterPostfix)));
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.GetRandomChild), "OnEnter"),
             postfix: new HarmonyMethod(typeof(VinePicks), nameof(VinePicks.Postfix)));
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.SelectRandomString), "OnEnter"),
@@ -168,10 +176,6 @@ public class BossRulePlugin : BaseUnityPlugin {
         harmony.Patch(AccessTools.Method(typeof(Breakable), "FlingDebrisPart"),
             prefix: new HarmonyMethod(typeof(BreakDraws), nameof(BreakDraws.FlingPrefix)),
             postfix: new HarmonyMethod(typeof(BreakDraws), nameof(BreakDraws.FlingPostfix)));
-        // (0.7.1 sounds B) Crust King Khann's roar spikes come up at the same moment in every game
-        harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.WaitRandom), "OnEnter"),
-            prefix: new HarmonyMethod(typeof(SpikeWaits), nameof(SpikeWaits.EnterPrefix)),
-            postfix: new HarmonyMethod(typeof(SpikeWaits), nameof(SpikeWaits.EnterPostfix)));
         // (0.7.1 world) what such a rock breaks is the scene host's word
         harmony.Patch(AccessTools.Method(typeof(Breakable), nameof(Breakable.Hit)),
             prefix: new HarmonyMethod(typeof(RockBreaks), nameof(RockBreaks.HitPrefix)),
@@ -245,11 +249,13 @@ public class BossRulePlugin : BaseUnityPlugin {
             prefix: new HarmonyMethod(typeof(Spectate), nameof(Spectate.DiePrefix)));
         // The game heads for the main menu (the player's quit, or SSMP after a lost connection): a watcher does not die
         harmony.Patch(AccessTools.Method(typeof(UIManager), nameof(UIManager.ReturnToMainMenu)),
-            prefix: new HarmonyMethod(typeof(Spectate), nameof(Spectate.LeavingPrefix)));
+            prefix: new HarmonyMethod(typeof(Spectate), nameof(Spectate.QuitPrefix)));
         harmony.Patch(AccessTools.Method(typeof(GameManager), nameof(GameManager.ReturnToMainMenu)),
             prefix: new HarmonyMethod(typeof(Spectate), nameof(Spectate.LeavingPrefix)));
         harmony.Patch(AccessTools.Method(typeof(CollectableItemPickup), nameof(CollectableItemPickup.SetItem)),
             postfix: new HarmonyMethod(typeof(DropShare), nameof(DropShare.SetItemPostfix)));
+        BodyShare.Patch(harmony);  // (0.7.4) one item from one body
+        MorselShare.Patch(harmony);
         harmony.Patch(AccessTools.Method(typeof(PersistentEnemyItemDrop), "DropItem"),
             postfix: new HarmonyMethod(typeof(DropShare), nameof(DropShare.DropItemPostfix)));
         harmony.Patch(AccessTools.Method(typeof(HutongGames.PlayMaker.Actions.CollectableItemCollect), "DoAction"),
@@ -280,9 +286,13 @@ public class BossRulePlugin : BaseUnityPlugin {
             postfix: new HarmonyMethod(typeof(GreetingFollow), nameof(GreetingFollow.VoicePostfix)));
         VoiceClip.Apply(harmony);
         DialogueHooks.Apply(harmony);
+        Achievements.Apply(harmony);
         HeroSplashes.Apply(harmony);
         HiddenAreas.Apply(harmony);
         OwnSeen.Apply(harmony);
+        GhostSights.Apply(harmony);
+        QuietClean.Apply(harmony);
+        WraithGrabs.Apply(harmony);
         DialogueOverlay.Make();
         // SSMP's two copy dispatchers: a mark's record has the last 10 s of copied actions
         var ssmp = typeof(ClientAddon).Assembly;

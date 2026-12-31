@@ -9,8 +9,10 @@
    "object": "Hunter Queen Boss",
    "fsm": "Control",
    "state": "BG Dance",
-   "event": "CHALLENGE"
+   "event": "CHALLENGE",
+   "from": "Challenge Region"
   },
+  "release": true,
   "area": {
    "kind": "room"
   },
@@ -352,7 +354,14 @@
   },
   "needs": {},
   "hp": 580,
-  "phases": []
+  "phases": [
+   {
+    "object": "Dancer Control",
+    "fsm": "Control",
+    "var": "Phase 2 HP",
+    "value": 580
+   }
+  ]
  },
  {
   "flag": "defeatedCogworkDancers",
@@ -378,7 +387,26 @@
    {"object": "Boss Scene/Battle Gates/Battle Gate Cog (3)", "from": ["bot1"]}
   ],
   "hp": 190,
-  "phases": []
+  "phases": [
+   {
+    "object": "Dancer Control",
+    "fsm": "Control",
+    "var": "Phase 2 HP",
+    "value": 220
+   },
+   {
+    "object": "Dancer Control",
+    "fsm": "Control",
+    "var": "Phase 3 HP",
+    "value": 220
+   },
+   {
+    "object": "Dancer Control",
+    "fsm": "Control",
+    "var": "Phase 4 HP",
+    "value": 180
+   }
+  ]
  },
  {
   "flag": "defeatedCoralDrillers",
@@ -563,7 +591,13 @@
     "fsm": "Control",
     "var": "P4 HP",
     "value": 360
-   }
+   },
+   {"object": "Boss Scene", "fsm": "Control", "state": "Upgrade Slasher", "action": "CompareHP", "field": "integer2", "value": 350},
+   {"object": "Boss Scene", "fsm": "Control", "state": "Upgrade Slasher", "action": "CallMethodProper", "field": "parameters[0]", "value": 200},
+   {"object": "Boss Scene", "fsm": "Control", "state": "Upgrade Slasher", "action": "CallMethodProper", "field": "parameters[1]", "value": 350},
+   {"object": "Boss Scene", "fsm": "Control", "state": "Upgrade Thrower", "action": "CompareHP", "field": "integer2", "value": 350},
+   {"object": "Boss Scene", "fsm": "Control", "state": "Upgrade Thrower", "action": "CallMethodProper", "field": "parameters[0]", "value": 200},
+   {"object": "Boss Scene", "fsm": "Control", "state": "Upgrade Thrower", "action": "CallMethodProper", "field": "parameters[1]", "value": 350}
   ]
  },
  {
@@ -1418,7 +1452,8 @@
    "object": "Skull King",
    "fsm": "Behaviour",
    "state": "Invade Ready",
-   "event": "BENCHREST"
+   "event": "BENCHREST",
+   "from": "RestBench"
   },
   "refights": [
    {"state": "Invading Idle", "event": "WAKE|TOOK DAMAGE", "set": {"skullKingInvaded": true}, "range": "ReWake Range"}
@@ -1630,7 +1665,9 @@
     "fsm": "Death Control",
     "var": "P3 HP",
     "value": 900
-   }
+   },
+   {"object": "Lost Lace Boss", "fsm": "Control", "var": "P2 HP", "value": 1350},
+   {"object": "Lost Lace Boss", "fsm": "Control", "var": "P4 HP", "value": 540}
   ]
  },
  {

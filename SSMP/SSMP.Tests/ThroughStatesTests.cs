@@ -148,6 +148,42 @@ public class ThroughStatesTests {
         Assert.Null(ThroughStates.Through(blob, "Control", "Launch", state)); // already launched: not its sound again
     }
 
+    // 0.7.4: Groal's Muckmen's stakes stuck in the ground without their sound, shake and new layer in the other game, 5 of 7
+    // landings (2026-12-29_085222-sweep, _090558-sweep-pair2): Stick lasts one frame, so the update names Stuck
+    [Fact]
+    public void A_stake_that_sticks_lands_in_every_game() {
+        Assert.Equal("Stick", ThroughStates.Through("Swamp Stake Projectile(Clone)", "Control", "Fly", "Stuck"));
+        Assert.Null(ThroughStates.Through("Swamp Stake Projectile(Clone)", "Control", "Stick", "Stuck")); // its own landing
+        Assert.False(ThroughStates.Again("Swamp Stake Projectile(Clone)", "Control", "Fly", "Stuck"));
+    }
+
+    // its snap picks at random whether it breaks: the host's pick is given again by the next update
+    [Fact]
+    public void A_stuck_stake_that_snaps_breaks_with_its_sound() {
+        Assert.Equal("Insta Break?", ThroughStates.Through("Swamp Stake Projectile(Clone)", "Control", "Stuck", "Broken Cleanup"));
+        Assert.True(ThroughStates.Again("Swamp Stake Projectile(Clone)", "Control", "Stuck", "Broken Cleanup"));
+        Assert.Null(ThroughStates.Through("Swamp Stake Projectile(Clone)", "Control", "Cleanup", "Broken Cleanup"));
+        // the plain end it picks as often went silent in 6 of 14 snaps (2026-12-29_124122-pair2, _125428-pair4)
+        Assert.Equal("Insta Break?", ThroughStates.Through("Swamp Stake Projectile(Clone)", "Control", "Stuck", "Cleanup"));
+        Assert.True(ThroughStates.Again("Swamp Stake Projectile(Clone)", "Control", "Stuck", "Cleanup"));
+        Assert.Null(ThroughStates.Through("Swamp Stake Projectile(Clone)", "Control", "Broken Cleanup", "Cleanup")); // its own snap
+        // it ends so by itself too, silently: only a snap switches its Break Effect on
+        Assert.Equal("Break Effect", ThroughStates.Proof("Swamp Stake Projectile(Clone)", "Insta Break?"));
+        Assert.Null(ThroughStates.Proof("Swamp Stake Projectile(Clone)", "Stick"));
+        Assert.Null(ThroughStates.Proof("Swamp Stake Projectile(Clone)", null));
+    }
+
+    [Theory]
+    [InlineData("Pin Projectile(Clone)", "Control")]
+    [InlineData("Pin Projectile Juror(Clone)", "Control")]
+    [InlineData("Song Reed Pin Projectile(Clone)", "Javelin Control")]
+    [InlineData("Bone Hunter Javelin(Clone)", "Javelin Control")]
+    [InlineData("Bone Hunter Chief Javelin(Clone)", "Javelin Control")]
+    public void A_stuck_pin_breaks_on_the_hosts_word(string pin, string fsm) {
+        Assert.Equal("Break", ThroughStates.Through(pin, fsm, "Stick", "Deactivate"));
+        Assert.Null(ThroughStates.Through(pin, fsm, "Fly", "Deactivate")); // it hit a player: gone without a break
+    }
+
     [Fact]
     public void A_cannonball_that_burst_in_the_sea_splashes_in_every_game() {
         // Bay_Armada, 2026-12-26_062050: 3 of the host's 5 splashes missing, each copy given Explode from Air

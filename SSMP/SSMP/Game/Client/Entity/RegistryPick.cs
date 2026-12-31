@@ -30,4 +30,31 @@ internal static class RegistryPick {
 
         return found;
     }
+
+    /// <summary>A reason of WhyNotUnlisted: it goes with the enemy above it.</summary>
+    internal const string Part = "part of an enemy";
+
+    /// <summary>
+    /// (coop, 0.7.4) Why a thing with a HealthManager that no entry names stays each game's own, or null: it is an enemy,
+    /// shared by the general entry (EntityType.Unlisted). A game update's new enemy is one enemy for every player without
+    /// a list. Each reason is a kind of thing in today's rooms (NOTES 4120).
+    /// </summary>
+    /// <param name="hp">Its health as its room loads: a hit since then changes no game's pick.</param>
+    /// <param name="hasScript">Whether it carries an FSM of its own.</param>
+    /// <param name="underEnemy">Whether a shared enemy is above it: it is that enemy's part, copied with it.</param>
+    /// <param name="inCorpse">Whether it is, or is in, a corpse (a beaten boss's talk).</param>
+    /// <param name="offList">Whether the list leaves its name out on purpose (a twin's switch, a scent pile).</param>
+    /// <param name="talks">Whether it can be talked to (NPCControlBase): somebody, whose talk, call and spar each game's own
+    /// script runs. Shakra in Greymoor_08_mapper came to her bell pole in the scene host's game only (NOTES 4130).</param>
+    internal static string? WhyNotUnlisted(string name, string? parent, int hp, bool hasScript, bool underEnemy, bool inCorpse,
+        bool offList = false, bool talks = false) =>
+        underEnemy ? Part :
+        offList ? "off the list on purpose" :
+        inCorpse ? "in a corpse" :
+        talks ? "somebody to talk to" :
+        hp <= 0 ? "no health" :
+        !hasScript ? "no script" :
+        // the pad under a player bites that player, in their own game; shared, only the scene host's pads would bite
+        name == "Enemy" && parent?.StartsWith("Lilypad Plat", StringComparison.Ordinal) == true ? "a lily pad's bite" :
+        null;
 }

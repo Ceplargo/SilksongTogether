@@ -57,6 +57,9 @@ internal static class LocalTraps {
         // sends its trap folder TRAP (spikes rise, a boulder drops). Set directly: its Cam Checks cancel a wire out of
         // the other game's camera, and the other player's copy never snaps it
         ("Control", "Pilgrim Trap Wire", ["Idle"], [("Snap", "@Snap")]),
+        // (0.7.4) Bilewater's (17 in Shadow_03, _05, _10, _11, _12 and _21; NOTES 2611, 4160): the same, and its Snap fires
+        // its folder's stakes or swings its spiked ball
+        ("Control", "Swamp Trap Wire", ["Idle"], [("Snap", "@Snap")]),
         // (0.4 world Task 7) Dock_03's ambush: a hero's trigger (Idle's ENTER) explodes its roof and its Bomber Entry
         // wakes its two enemies (probe_t7_gates: the doer's game alone)
         ("Control", "Dock Bomber Ambush", ["Idle"], [("Explode", "ENTER")]),

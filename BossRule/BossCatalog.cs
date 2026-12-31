@@ -7,9 +7,10 @@ namespace BossRule;
 
 /// <summary>
 /// How a boss fight starts: an FSM that waits in <c>State</c> until <c>Event</c> (kind "fsm"), or a BattleScene
-/// (kind "battleScene").
+/// (kind "battleScene"). <c>From</c> (0.7.4): what a player uses to make it, whichever game runs the boss (OffStart).
 /// </summary>
-internal record BossStart(string Kind, string? Object, string? Fsm, string? State, string? Event, string? Then = null) {
+internal record BossStart(string Kind, string? Object, string? Fsm, string? State, string? Event, string? Then = null,
+    string? From = null) {
     /// <summary>
     /// (0.7.2) The event its room makes by itself after that start event (<c>Then</c>), which the FSM hears only once past
     /// the first: the Ant Trapper's trap bench sends BENCH BREAK and drops its player through her Start Range (ENTER).
@@ -22,6 +23,9 @@ internal record BossStart(string Kind, string? Object, string? Fsm, string? Stat
     /// '|'-separated parts of <c>State</c> and <c>Event</c>.
     /// </summary>
     public bool StartsOn(string state, string fsmEvent) => Has(State, state) && Has(Event, fsmEvent);
+
+    /// <summary>Whether that event is this start, whatever state its FSM is in.</summary>
+    public bool Hears(string fsmEvent) => Has(Event, fsmEvent);
 
     /// <summary>Whether its FSM waits for this start in that state (one of <c>State</c>'s parts).</summary>
     public bool WaitsIn(string state) => Has(State, state);
@@ -71,7 +75,11 @@ internal record BossArea(string Kind, string? Object, IReadOnlyList<float>? Box 
 /// so it follows that multiplier (the Savage Beastfly's 880 for 440); without it, it does not (the Vampire Gnat's 389).
 /// </summary>
 internal record BossPhase(string Object, string Fsm, string? Var, float Value, string? State = null, string? Action = null,
-    string? Field = null, bool Threaded = false);
+    string? Field = null, bool Threaded = false) {
+    /// <summary>(0.7.4) The action's field, and which of its values for one of many: a method call's "parameters[1]".</summary>
+    public (string Name, int? At) Slot() =>
+        Field?.Split('[') is [var name, var at] ? (name, int.Parse(at.TrimEnd(']'))) : (Field ?? "", null);
+}
 
 /// <summary>
 /// For an arena whose intro runs in the scene host's game only: once the scene host's start FSM is in <c>State</c>,
@@ -240,7 +248,7 @@ internal static class BossCatalog {
             (string) Need("gate")!,
             (string) Need("boss")!,
             new BossStart((string) start["kind"]!, (string?) start["object"], (string?) start["fsm"],
-                (string?) start["state"], (string?) start["event"], (string?) start["then"]),
+                (string?) start["state"], (string?) start["event"], (string?) start["then"], (string?) start["from"]),
             new BossArea((string) area["kind"]!, (string?) area["object"],
                 (area["box"] as JArray)?.Select(n => (float) n).ToArray()),
             (e["needs"] as JObject)?.Properties().ToDictionary(p => p.Name, p => (bool) p.Value)

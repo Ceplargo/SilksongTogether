@@ -40,6 +40,21 @@ internal static class NativeStartup {
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static bool KeepsGarmondRunning(EntityType type) => type == EntityType.GarmondAndZaza;
 
+    /// <summary>
+    /// (coop, 0.7.4) A Swamp Barnacle's tendril (its script Set Colliders) measures itself once: it takes its low end from
+    /// the Tendril to the barnacle and makes its box as high as that lies below. PlayMaker starts a script that never
+    /// started as its object is switched off (Fsm.ProcessEvent), which SSMP does as the room loads, and Unity moves no
+    /// child at that moment: every box was some 9 units high, Aqueduct_07's of 24.1, so nobody was caught lower down. It
+    /// measures just before that, its tendril at rest as in the game alone: left to when it comes on, the other game's
+    /// original would measure at a takeover, wherever its tendril is then.
+    /// </summary>
+    internal static bool MeasuresFirst(EntityType type, string fsmName, bool started) =>
+        type == EntityType.Barnak && fsmName == "Set Colliders" && !started && MeasuresTendrils();
+
+    /// <summary>Not inlined: the twin skips it, which gives false (measured as it is switched off, as before).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool MeasuresTendrils() => true;
+
     /// <summary>Not inlined: the twin skips it, which gives false (a wave enemy switched off at registration, as
     /// before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

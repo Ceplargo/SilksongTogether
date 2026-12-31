@@ -13,6 +13,7 @@ public class QuestRewardsTests {
     public void A_rosary_set_reward_is_paid_in_each_other_game() {
         Assert.True(QuestRewards.PaysOthers("CollectableItemBasic", "Rosary_Set_Medium", unique: false));
         Assert.True(QuestRewards.PaysOthers("CollectableItemBasic", "Rosary_Set_Large", unique: false));
+        Assert.True(QuestRewards.PaysOthers("CollectableItemBasic", "Rosary_Set_Huge_White", unique: false));  // Giant Gull Hunt (0.7.4)
     }
 
     [Fact]
@@ -28,6 +29,7 @@ public class QuestRewardsTests {
     public void A_rosary_set_taken_from_a_saved_world_pickup_is_paid_in_each_other_game() {
         Assert.True(QuestRewards.PaysOthersPickup("Rosary_Set_Medium", saved: true));
         Assert.True(QuestRewards.PaysOthersPickup("Rosary_Set_Large", saved: true));
+        Assert.True(QuestRewards.PaysOthersPickup("Rosary_Set_Huge_Pearl", saved: true));  // Bay_Cave_05 (0.7.4)
     }
 
     // a pickup with no saved flag (an enemy's drop) is each player's own on their own screen (the money decision)
@@ -37,6 +39,29 @@ public class QuestRewardsTests {
         Assert.False(QuestRewards.PaysOthersPickup("Heart Piece", saved: true));
         Assert.False(QuestRewards.PaysOthersPickup(null, saved: true));
     }
+
+    // (0.7.4) the Sprintmaster's first race paid its runner 120 rosaries and the friend nothing, the race won for both
+    // (act1b, 2026-12-29): a set a talk's own script hands out pays every player
+    [Fact]
+    public void A_rosary_set_a_script_hands_out_is_paid_in_each_other_game() {
+        Assert.True(QuestRewards.PaysOthersScript("SavedItemGet", "Rosary_Set_Medium", ["Heart Piece"]));  // the Sprintmaster's race
+        Assert.True(QuestRewards.PaysOthersScript("CollectableItemCollect", "Rosary_Set_Large", []));  // the pin gallery, Greyroot
+    }
+
+    // a quest board gives its reward by SavedItemGetV2, which its hand-in's note already pays the others
+    [Theory]
+    [InlineData("SavedItemGetV2", "Rosary_Set_Large")]
+    [InlineData("CollectableItemCollect", "Rosary_Set_Small")]  // the rosary machines': bought, and shared
+    [InlineData("SavedItemGet", "Heart Piece")]
+    [InlineData("SavedItemGet", null)]
+    public void A_boards_reward_or_another_item_from_a_script_pays_no_one_else(string action, string? item) =>
+        Assert.False(QuestRewards.PaysOthersScript(action, item, []));
+
+    // Giant Gull Hunt paid the friend twice (Checks, 2026-12-30): the tavern's bartender gives his quest's reward by
+    // SavedItemGet, 6 s after the hand-in, whose note had paid it
+    [Fact]
+    public void A_scripts_own_quests_reward_is_left_to_its_hand_in() =>
+        Assert.False(QuestRewards.PaysOthersScript("SavedItemGet", "Rosary_Set_Huge_White", [null, "Rosary_Set_Huge_White"]));
 
     [Fact]
     public void A_quest_with_no_reward_pays_nothing() => Assert.False(QuestRewards.PaysOthers(null, null, unique: false));

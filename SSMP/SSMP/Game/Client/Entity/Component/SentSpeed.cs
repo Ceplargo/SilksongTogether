@@ -35,9 +35,8 @@ internal static class SentSpeed {
     /// <summary>(coop, 0.7.1 looks) Whether an object its body flew at the last send (<paramref name="flew"/>) and flies
     /// no more (<paramref name="flies"/>) goes out with no speed: it stopped, and its move since then is the end of its
     /// flight, not one going on. The Father of the Flame's wisp fireballs stop as they burst on the floor, and the other
-    /// games predicted the burst on, its hurt box up to 2.1 units past the host's (NOTES 3179). Only those fireballs, by
-    /// name, for now: it holds for every thrown object, but each one's boss needs its rows again first.</summary>
+    /// games predicted the burst on, its hurt box up to 2.1 units past the host's (NOTES 3179). (0.7.4) Every followed thing:
+    /// a glob stuck at a wall slid 2.5 units on.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a sweep row's twin switches it off with a patch
-    public static bool BodyStops(string name, bool flew, bool flies) =>
-        flew && !flies && name.StartsWith("Wisp Fireball", System.StringComparison.Ordinal);
+    public static bool BodyStops(bool flew, bool flies) => flew && !flies;
 }

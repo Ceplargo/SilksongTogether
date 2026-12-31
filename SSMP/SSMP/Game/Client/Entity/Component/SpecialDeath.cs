@@ -6,8 +6,7 @@ internal static class SpecialDeath {
     /// <summary>
     /// Whether the copy dies the regular way. A kind whose scripted death the copy follows (kindFollows: the Shellwood
     /// Wasp, marked dead while its native animation runs) keeps the special path; every other kind dies the regular way,
-    /// as before 0.3.19: the Widow's scripted death is her end, which runs in the scene host's game only, and following
-    /// it took the friend into her memory (NOTES 322).
+    /// as before 0.3.19 (NOTES 322; the Widow it was about lives on again since 0.7.4: KindRespawns, NOTES 4266).
     /// </summary>
     internal static bool UsesRegularPath(bool markedDead, bool scripted, bool overridden, bool kindFollows) =>
         markedDead && (!(FollowsNativeDeath() && kindFollows) || overridden || !scripted);
@@ -42,10 +41,25 @@ internal static class SpecialDeath {
     /// special death off, so they still die the regular way. (0.7.3 network) The Mist's Wraith: its
     /// Control's Gone refills its health, and it is back at another place 3 s later, once the camera is far from it; its
     /// copy was gone for good after the first kill (probe_play_diffs). (0.7.3 network) A Song Automaton Tiny, which the
-    /// Maestro calls back from his Dead Flies.</summary>
+    /// Maestro calls back from his Dead Flies. (0.7.4) The Pinstress: her Set Defeated marks her dead, and Recover sits her up
+    /// again for her talk; her copy was gone, and only the scene host's player could have the talk and its reward (NOTES 4126).
+    /// (0.7.4) The Widow, bound after her last hit: her own clips draw Hornet's bind on her while the binder's hero is
+    /// hidden. Her copy was gone at the kill, so the friend's screen showed neither, and a friend left alone mid-bind had no
+    /// Widow to finish it with: her gates shut, no win (widow_bind). Not in KindFollows: its copies hold a hide till they
+    /// are dead (HideWaits), and she hides at each Tele Out of her fight. In 0.3.19 a copy of hers that lived on took the
+    /// friend into her memory alone (NOTES 322): as the host left for it, the friend's game took the room over and ran her To
+    /// Memory Scene. BossRule's memory follow (0.4) takes a living friend in before that, and
+    /// TakeoverStates.WentWithItsRunner keeps her from waking for one who stays (NOTES 4266).
+    /// </summary>
     internal static bool KindRespawns(EntityType type) =>
         (type is EntityType.Driftlin or EntityType.SwampSquit or EntityType.DregHusk or EntityType.Dregwheel or
-            EntityType.Wraith or EntityType.SongAutomatonTiny) && CopiesRespawns();
+            EntityType.Wraith or EntityType.SongAutomatonTiny or EntityType.Pinstress) && CopiesRespawns() ||
+        type == EntityType.Widow && FollowsTheBind();
+
+    /// <summary>Not inlined: widow_bind's twin skips it, which gives false (the Widow's copy dies the regular way).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool FollowsTheBind() => true;
 
     /// <summary>Not inlined: its check's twin skips it, which gives false (the drifter's copy dies the regular way).
     /// </summary>

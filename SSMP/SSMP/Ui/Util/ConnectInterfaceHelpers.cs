@@ -35,7 +35,7 @@ internal static class ConnectInterfaceHelpers {
     /// <summary>
     /// The height of the background panel.
     /// </summary>
-    private const float PanelHeight = 600f;
+    internal const float PanelHeight = 600f;
 
     /// <summary>
     /// The width of the border of the background panel.

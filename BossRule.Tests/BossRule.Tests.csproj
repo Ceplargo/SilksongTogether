@@ -8,17 +8,27 @@
 
     <!-- BossRule's Unity-free files, compiled here without the game. -->
     <ItemGroup>
+        <Compile Include="..\BossRule\Achievements.cs" Link="Achievements.cs"/>
         <Compile Include="..\BossRule\WaitRule.cs" Link="WaitRule.cs"/>
         <Compile Include="..\BossRule\RisingSea.cs" Link="RisingSea.cs"/>
         <Compile Include="..\BossRule\SkyPicks.cs" Link="SkyPicks.cs"/>
+        <Compile Include="..\BossRule\VinePods.cs" Link="VinePods.cs"/>
         <Compile Include="..\BossRule\OwnSeenRule.cs" Link="OwnSeenRule.cs"/>
         <Compile Include="..\BossRule\TripRule.cs" Link="TripRule.cs"/>
+        <Compile Include="..\BossRule\QuietCleanRule.cs" Link="QuietCleanRule.cs"/>
         <Compile Include="..\BossRule\MansionBoardRule.cs" Link="MansionBoardRule.cs"/>
         <Compile Include="..\BossRule\NpcPlaceRule.cs" Link="NpcPlaceRule.cs"/>
         <Compile Include="..\SSMP\SSMP\Game\OwnScenes.cs" Link="OwnScenes.cs"/>
         <Compile Include="..\BossRule\LogKeeper\OldLogs.cs" Link="OldLogs.cs"/>
         <Compile Include="..\BossRule\ReviveRule.cs" Link="ReviveRule.cs"/>
+        <Compile Include="..\BossRule\WatchRule.cs" Link="WatchRule.cs"/>
+        <Compile Include="..\BossRule\LastDeath.cs" Link="LastDeath.cs"/>
+        <Compile Include="..\BossRule\GhostTrail.cs" Link="GhostTrail.cs"/>
+        <Compile Include="..\BossRule\ZoneSteps.cs" Link="ZoneSteps.cs"/>
+        <Compile Include="..\BossRule\MusicWords.cs" Link="MusicWords.cs"/>
         <Compile Include="..\BossRule\AngelGrab.cs" Link="AngelGrab.cs"/>
+        <Compile Include="..\BossRule\BarnacleHold.cs" Link="BarnacleHold.cs"/>
+        <Compile Include="..\BossRule\WraithGrab.cs" Link="WraithGrab.cs"/>
         <Compile Include="..\BossRule\FriendWay.cs" Link="FriendWay.cs"/>
         <EmbeddedResource Include="..\BossRule\doors.txt" LogicalName="doors.txt"/>
         <Compile Include="..\BossRule\TauntHearing.cs" Link="TauntHearing.cs"/>
@@ -34,6 +44,8 @@
         <Compile Include="..\BossRule\SporeRule.cs" Link="SporeRule.cs"/>
         <Compile Include="..\BossRule\SmashRule.cs" Link="SmashRule.cs"/>
         <Compile Include="..\BossRule\DrawNumber.cs" Link="DrawNumber.cs"/>
+        <Compile Include="..\BossRule\PickRule.cs" Link="PickRule.cs"/>
+        <Compile Include="..\BossRule\StartRule.cs" Link="StartRule.cs"/>
         <Compile Include="..\BossRule\DeathCount.cs" Link="DeathCount.cs"/>
         <Compile Include="..\BossRule\OwnClocks.cs" Link="OwnClocks.cs"/>
         <Compile Include="..\BossRule\StepFollows.cs" Link="StepFollows.cs"/>
@@ -80,6 +92,7 @@
         <Compile Include="..\BossRule\MiteTraps.cs" Link="MiteTraps.cs"/>
         <Compile Include="..\BossRule\JailerCatch.cs" Link="JailerCatch.cs"/>
         <Compile Include="..\BossRule\ClamGrab.cs" Link="ClamGrab.cs"/>
+        <Compile Include="..\BossRule\FlyGrab.cs" Link="FlyGrab.cs"/>
         <Compile Include="..\BossRule\PlateClears.cs" Link="PlateClears.cs"/>
         <Compile Include="..\BossRule\TrapdoorWords.cs" Link="TrapdoorWords.cs"/>
         <Compile Include="..\BossRule\BenchBellRule.cs" Link="BenchBellRule.cs"/>
@@ -97,7 +110,9 @@
         <Compile Include="..\BossRule\HeartRepair.cs" Link="HeartRepair.cs"/>
         <Compile Include="..\BossRule\HeartsOn.cs" Link="HeartsOn.cs"/>
         <Compile Include="..\BossRule\CopyTalkRule.cs" Link="CopyTalkRule.cs"/>
+        <Compile Include="..\BossRule\PinstressRule.cs" Link="PinstressRule.cs"/>
         <Compile Include="..\BossRule\FollowedStart.cs" Link="FollowedStart.cs"/>
+        <Compile Include="..\BossRule\OffStart.cs" Link="OffStart.cs"/>
         <Compile Include="..\BossRule\BrokenNews.cs" Link="BrokenNews.cs"/>
         <Compile Include="..\BossRule\BrokenPropsRule.cs" Link="BrokenPropsRule.cs"/>
         <Compile Include="..\BossRule\VineDraws.cs" Link="VineDraws.cs"/>

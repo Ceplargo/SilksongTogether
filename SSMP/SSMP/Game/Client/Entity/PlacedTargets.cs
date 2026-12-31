@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using SSMP.Networking.Packet;
 
 namespace SSMP.Game.Client.Entity;
 
@@ -54,4 +55,30 @@ internal static class PlacedTargets {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool KeepsWorldPlace() => true;
+}
+
+/// <summary>
+/// (coop, 0.7.4) An enemy's last sent action, when that was a place (<see cref="PlacedTargets.Sends"/>): the same object
+/// placed again right after it, in the same frame, takes over its data, so only the last place goes out. The Coral
+/// Hunter's dodge tries up to 100 spots a frame with its Aiming Cursor, and an update holds 255 pieces: the rest, its
+/// sickles' updates among them, was lost (NOTES 4084). Unity-free, so it is tested without the game.
+/// </summary>
+internal sealed class PlacedOnce {
+    private object? _target;
+    private int _frame;
+    private Packet? _sent;
+
+    /// <summary>Each action sent, with the object it places (null: it places none): whether it went over the last one's
+    /// data and is not to be sent itself. <paramref name="waits"/>: what is sent now stays here until the frame's end
+    /// (FrameSends); one that went out at once is not changed after.</summary>
+    public bool GoesOver(object? target, int frame, bool waits, Packet data) {
+        if (waits && target != null && ReferenceEquals(target, _target) && frame == _frame) {
+            _sent!.Clear();
+            _sent.Write(data.ToArray());
+            return true;
+        }
+
+        (_target, _frame, _sent) = (waits ? target : null, frame, data);
+        return false;
+    }
 }

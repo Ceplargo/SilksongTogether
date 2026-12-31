@@ -589,7 +589,8 @@ internal static partial class EntityFsmActions {
             return;
         }
 
-        audioSource.Stop();
+        // (coop, 0.7.4) faded as the game fades it: stopped at once, the loop follow started it again (the Seafarer captain)
+        StopFaded(audioSource, action.fadeTime);
     }
 
     #endregion
@@ -611,8 +612,13 @@ internal static partial class EntityFsmActions {
             return;
         }
 
+        StopFaded(source, action.fadeTime);
+    }
+
+    /// <summary>Stops a copy's source as the game's own stop actions do, faded out over the time.</summary>
+    private static void StopFaded(AudioSource source, FsmFloat fadeTime) {
         EndFade(source); // (coop, 0.7 hits) also before a stop at once: the old fade's own stop cut the next voice
-        var fade = action.fadeTime.IsNone ? 0f : action.fadeTime.Value;
+        var fade = fadeTime.IsNone ? 0f : fadeTime.Value;
         if (fade < 0.01f || !source.isPlaying) {
             source.Stop();
             return;

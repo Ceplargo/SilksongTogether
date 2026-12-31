@@ -20,6 +20,12 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, CreateObject action) {
+        // (coop, 0.7.4) before the lookup, which throws on nothing spawned (see SpawnObjectFromGlobalPool)
+        var original = action.gameObject.Value;
+        if (original == null) {
+            return false;
+        }
+
         // We first check whether this action results in the spawning of an entity that is managed by the
         // system. Because if so, it would already be handled by an EntitySpawn packet instead, and this will only
         // duplicate the spawning and leave it uncontrolled. So we don't send the data at all
@@ -31,11 +37,6 @@ internal static partial class EntityFsmActions {
                 }
             )) {
             //Logger.Debug($"Tried getting CreateObject network data, but spawned object is entity");
-            return false;
-        }
-
-        var original = action.gameObject.Value;
-        if (original == null) {
             return false;
         }
 
@@ -154,9 +155,10 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, FireAtTarget action) {
-        var target = action.target;
+        // (coop, 0.7.4) with no target the game's own OnEnter throws nothing either
+        if (action.target.Value == null) return false;
 
-        var position = target.Value.transform.position;
+        var position = action.target.Value.transform.position;
         data.Packet.Write(position.x);
         data.Packet.Write(position.y);
 
@@ -580,6 +582,8 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, PreSpawnGameObjects action) {
+        if (!action.prefab.Value) return false; // (coop, 0.7.4) nothing was spawned (see SpawnObjectFromGlobalPool)
+
         {
             var spawnedEntity = false;
 

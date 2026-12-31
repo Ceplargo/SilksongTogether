@@ -58,10 +58,13 @@ internal static class SaveSyncRules {
     /// Not a pickup this player is taking or took here (taking: its pickup routine running, or its own save of the take
     /// set): its item can't be got again from 0.75 s into the routine, and putting it away there ended the routine before
     /// the hero got control back (the project's guard, NOTES 2344).
+    /// (0.7.4, NOTES 4133 and 4074) A saved item of its own speaks for it only where save-data.json shares it (listed): the
+    /// Grey Memento's and the Lodestone's, which a body drops, aren't.
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    public static bool PutsAwayByItem(string? playerDataBool, bool persistent, bool item, bool canGetMore, bool taking) =>
-        string.IsNullOrEmpty(playerDataBool) && !persistent && item && !canGetMore && !taking;
+    public static bool PutsAwayByItem(string? playerDataBool, bool persistent, bool listed, bool item, bool canGetMore,
+        bool taking) =>
+        string.IsNullOrEmpty(playerDataBool) && !(persistent && listed) && item && !canGetMore && !taking;
 
     /// <summary>
     /// (0.7.3 saves) The synced player values a join's snapshot leaves out: a friend's part of a mod save written before

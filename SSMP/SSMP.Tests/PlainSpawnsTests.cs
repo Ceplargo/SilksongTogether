@@ -1,3 +1,4 @@
+using SSMP.Game.Client.Entity;
 using SSMP.Game.Client.Entity.Action;
 using Xunit;
 
@@ -29,4 +30,15 @@ public class PlainSpawnsTests {
         spawns.Add(101);
         Assert.True(spawns.Has(101));
     }
+
+    // 0.7.4: the Lightbearer's globe came in no other game without its line in FlungThrows' table
+    [Theory]
+    [InlineData("Lampbearer", "Lightbearer Globe Projectile", true, false)]
+    [InlineData("Lampbearer", "Lightbearer Globe Projectile(Clone)", true, false)]
+    [InlineData("Lampbearer", "Lightbearer", true, true)]
+    [InlineData("Lampbearer", "Lightbearer(Clone)", true, true)]
+    [InlineData("Lampbearer", "Lightbearer", false, false)]
+    [InlineData("Gloomsac", "Gloomfly(Clone)", true, true)]
+    public void A_thing_named_after_an_enemy_the_others_can_build_is_not_that_enemy(string type, string name, bool canSpawn, bool builds) =>
+        Assert.Equal(builds, PlainSpawns.OthersBuild(System.Enum.Parse<EntityType>(type), name, canSpawn));
 }

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using Newtonsoft.Json;
 using SSMP.Game.Client.Entity.Component;
@@ -170,7 +172,10 @@ internal static class EntityRegistry {
     /// <param name="foundEntry">The matched entry, or <c>null</c> if none matched.</param>
     /// <returns><c>true</c> if a matching entry was found.</returns>
     public static bool TryGetEntry(GameObject gameObject, [NotNullWhen(true)] out EntityRegistryEntry? foundEntry) {
-        return TryGetEntry(Entries, gameObject, out foundEntry);
+        // (coop, 0.7.4) one that took the general entry is an enemy to every other asker too, and so is its copy
+        if (!TryGetEntry(Entries, gameObject, out foundEntry) &&
+            Unlisted.TryGetValue(Entity.OriginalOf(gameObject) ?? gameObject, out _)) foundEntry = General;
+        return foundEntry != null;
     }
 
     /// <summary>
@@ -197,6 +202,7 @@ internal static class EntityRegistry {
         // (coop) the Rock Rollers wish's scent piles are no enemy, though their names and FSMs match its entry
         if (ScentPiles.Excludes() && ScentPiles.IsPile(gameObject.name)) return false;
         if (FarCalls.Excludes() && FarCalls.IsCaller(gameObject.name)) return false;
+        if (SleepingKnight.Excludes() && SleepingKnight.IsHer(gameObject.name)) return false;
         var longestBaseName = 0;
 
         // GetComponents<T>() allocates a new array each call. We defer it until we encounter
@@ -252,6 +258,7 @@ internal static class EntityRegistry {
         // (coop) the Rock Rollers wish's scent piles are no enemy, though their names and FSMs match its entry
         if (ScentPiles.Excludes() && ScentPiles.IsPile(name)) return false;
         if (FarCalls.Excludes() && FarCalls.IsCaller(name)) return false; // nor are the Muckmen's calls in the distance
+        if (SleepingKnight.Excludes() && SleepingKnight.IsHer(name)) return false; // nor she who waits for a heart
 
         PlayMakerFSM[]? fsms = null;
         string? parentName = null;
@@ -274,6 +281,53 @@ internal static class EntityRegistry {
             return parentName != null && parentName.Contains(entry.ParentName);
         });
         return foundEntry != null;
+    }
+
+    /// <summary>(coop, 0.7.4) The entry an enemy without one gets: what 286 of the list's 299 hold (NOTES 4124).</summary>
+    private static readonly EntityRegistryEntry General =
+        JsonConvert.DeserializeObject<EntityRegistryEntry>("{\"type\":\"Unlisted\",\"components\":[\"Rotation\"]}")!;
+
+    /// <summary>(coop, 0.7.4) The originals that took it.</summary>
+    private static readonly ConditionalWeakTable<GameObject, EntityRegistryEntry> Unlisted = new();
+
+    /// <summary>(coop, 0.7.4) The switch of the general entry. Not inlined: a --skip of it gives false.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool SharesUnlisted() => true;
+
+    /// <summary>(coop, 0.7.4) The general entry for an object of the room that no entry names and that is an enemy.</summary>
+    internal static bool TryGetUnlisted(GameObject gameObject, [NotNullWhen(true)] out EntityRegistryEntry? entry) {
+        entry = SharesUnlisted() && WhyNotUnlisted(gameObject) == null ? General : null;
+        if (entry == null) return false;
+        Unlisted.GetValue(gameObject, _ => General);
+        Logger.Info($"(coop) on the general entry: {gameObject.scene.name} '{gameObject.name}'");
+        return true;
+    }
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether this name was taken off the list on purpose: by one of the switches above (a twin's), or as no
+    /// enemy. The general entry would share it after all.
+    /// </summary>
+    private static bool OffList(string name) => ScentPiles.IsPile(name) || FarCalls.IsCaller(name) || SleepingKnight.IsHer(name) ||
+        Entries.Any(entry => Skipped(entry) && name.Contains(entry.BaseObjectName));
+
+    /// <summary>
+    /// (coop, 0.7.4) Why an object no entry names is no shared enemy, or null: it is one (RegistryPick.WhyNotUnlisted).
+    /// </summary>
+    internal static string? WhyNotUnlisted(GameObject gameObject) {
+        if (!gameObject.TryGetComponent<HealthManager>(out var health)) return "no health";
+        bool underEnemy = false, inCorpse = IsCorpse(gameObject);
+        for (var up = gameObject.transform.parent; up != null; up = up.parent) {
+            inCorpse |= IsCorpse(up.gameObject);
+            underEnemy |= TryGetEntry(up.gameObject, out _) || WhyNotUnlisted(up.gameObject) == null;
+        }
+
+        var parent = gameObject.transform.parent;
+        return RegistryPick.WhyNotUnlisted(gameObject.name, parent ? parent.name : null, health.hp,
+            gameObject.GetComponent<PlayMakerFSM>() != null, underEnemy, inCorpse, OffList(gameObject.name),
+            gameObject.GetComponent<NPCControlBase>() != null);
+
+        static bool IsCorpse(GameObject o) => o.name.StartsWith("corpse", StringComparison.OrdinalIgnoreCase) ||
+            o.GetComponent<Corpse>() != null || o.GetComponent<ActiveCorpse>() != null || o.GetComponent<CorpseItems>() != null;
     }
 
     /// <summary>Whether this entry is switched off (its type's switch above).</summary>

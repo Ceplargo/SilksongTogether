@@ -37,17 +37,20 @@ internal sealed class Spectate {
     /// </summary>
     public static bool IsDown(ushort id) => Instance?._down.Contains(id) ?? false;
 
+    /// <summary>(0.7.4) Whether this player is down and can still get up: not one dying for good.</summary>
+    private bool Down => _watching && _diesAt < 0f;
+
     private static bool _bypass;
 
     /// <summary>
     /// Whether this game is on its way to the main menu: the player's Quit to Menu, or SSMP after a lost connection.
-    /// Set by a prefix on both games' ReturnToMainMenu, cleared on the next connect.
+    /// Set by a prefix on both games' ReturnToMainMenu, cleared on the next connect. A quit the game refuses sets nothing.
     /// </summary>
     public static bool Leaving;
 
     private readonly IClientManager _client;
     private readonly IReadOnlyList<BossEntry> _bosses;
-    private readonly Action<string, bool> _sendDowned;
+    private readonly Action<string, bool, bool> _sendDowned;
     private readonly Action<string> _sendDefeated;
     private readonly Action<string> _sendGaveUp;
     private readonly ReviveHelp _help;
@@ -71,8 +74,11 @@ internal sealed class Spectate {
     private float _waited;
     private bool _toldGaveUp;
     private float _risenAt = -1f;  // the end of the getting up, below 0 when none runs
+    private float _diesAt = -1f;   // (0.7.4) dying for good: when the server is told, below 0 when not
+    private bool _toldDeath;
+    private int _wordsThen;       // the server's words of the dead that had come by then
 
-    public Spectate(IClientManager client, IReadOnlyList<BossEntry> bosses, Action<string, bool> sendDowned,
+    public Spectate(IClientManager client, IReadOnlyList<BossEntry> bosses, Action<string, bool, bool> sendDowned,
         Action<string> sendDefeated, Action<string> sendGaveUp, Action<string, ushort> sendRevive) {
         _client = client;
         _bosses = bosses;
@@ -107,12 +113,12 @@ internal sealed class Spectate {
                 return;
             case OutcomeKind.Revived:
                 _down.Remove(packet.Players[0]);
-                if (packet.Players[0] == _fight.Self && _watching) GetUp();
+                if (packet.Players[0] == _fight.Self && Down) GetUp();
                 if (packet.Players[1] == _fight.Self) _help.Pay();
                 return;
             case OutcomeKind.Died:
                 _down.ExceptWith(packet.Players);
-                if (packet.Players.Contains(_fight.Self) && _watching) DieAfterAll();
+                if (packet.Players.Contains(_fight.Self) && Down) DieAfterAll();
                 return;
             case OutcomeKind.On:
             case OutcomeKind.Off:
@@ -138,7 +144,8 @@ internal sealed class Spectate {
         if (kind == OutcomeKind.Watch) return;
 
         // Won or wiped: the fight is over, for a watcher the outcome does not name too (its down came too late)
-        var action = OutcomeRule.ForLocal(_watching, kind);
+        if (_watching && !Down) Debug.Log($"[BossRule] {kind} came while dying: dead for good all the same");
+        var action = OutcomeRule.ForLocal(Down, kind);
         _fight.Told(packet.Scene, false, packet.Word);
         _fight.End();
         if (action == ReturnAction.ComeBack) ComeBack();
@@ -169,6 +176,11 @@ internal sealed class Spectate {
     [MethodImpl(MethodImplOptions.NoInlining)]  // so revive_saves' twin can skip it
     public static void LeavingPrefix() => Leaving = true;
 
+    /// <summary>The pause menu's quit, which the game may refuse (ReviveRule.QuitGoes).</summary>
+    public static void QuitPrefix() {
+        if (GameManager.instance.playerData is not { } pd || ReviveRule.QuitGoes(pd.disablePause, pd.disableSaveQuit)) LeavingPrefix();
+    }
+
     /// <summary>
     /// Once per frame: report the boss beaten when its flag turns true in this game (the server keeps the first
     /// report), and keep the camera on a friend who still fights.
@@ -176,7 +188,8 @@ internal sealed class Spectate {
     public void Tick() {
         if (_leftWhileWatching) {
             _leftWhileWatching = false;
-            if (Leaving || HeroController.SilentInstance == null) {
+            // (0.7.4) a connection lost before the server heard of a death for good: no death
+            if (Leaving || HeroController.SilentInstance == null || !Down) {
                 StopWatching();
             } else if (_risenAt >= 0f) {
                 Risen(HeroController.instance);  // a friend had them up already
@@ -186,7 +199,8 @@ internal sealed class Spectate {
         }
 
         if (_watching) TickDown();
-        else _help.Tick(DownedBeside(), GameManager.SilentInstance?.sceneName ?? "");
+        else if (!Ghosts.Here && !SteelDeath()) _help.Tick(DownedBeside(), GameManager.SilentInstance?.sceneName ?? "");
+        GhostHero.Sign();
         ReviveSign.Tick();
         if (_fight.Scene == null) return;
 
@@ -204,6 +218,11 @@ internal sealed class Spectate {
     private void TickDown() {
         var hero = HeroController.SilentInstance;
         if (hero == null || GameManager.SilentInstance == null) return;
+        if (_diesAt >= 0f) {
+            TickDying(hero);
+            return;
+        }
+
         if (GameManager.instance.sceneName != _room) {
             // the story took this game to another room: up there, no death
             hero.AddHealth(ReviveRule.Masks);
@@ -319,23 +338,26 @@ internal sealed class Spectate {
         }
 
         // While watching, the game can call its death again (damage ticks such as acid or frost): nothing happens
-        if (Instance?._watching == true) {
+        if (Instance?._watching == true || Ghosts.Here) {
             __result = Nothing();
             return false;
         }
 
         var s = Instance;
-        if (s == null || nonLethal || GameManager.instance == null || s._client.Players.Count == 0) return true;
+        if (s == null || nonLethal || GameManager.instance == null) return true;
+        var steel = SteelDeath();
+        if (s._client.Players.Count == 0) return !steel || !s.DieForGood(__instance, ref __result);
 
         var fights = s.InFight();
-        if (!fights && !ReviveRule.GoesDown()) return true;
+        if (!fights && !steel && !ReviveRule.GoesDown()) return true;
 
-        var friendUp = fights
-            ? s._fight.Fighters.Any(id => id != s._fight.Self && !s._down.Contains(id) && s._client.TryGetPlayer(id, out _))
-            : s.FriendStanding() != null;
+        // (0.7.4) nobody is revived in a Steel Soul save (the decision "2026-12-29 In Steel Soul with friends nobody is revived")
+        var friendUp = !steel && (fights
+            ? s._fight.Fighters.Any(id => id != s._fight.Self && !s._down.Contains(id) && !Ghosts.Is(id) && s._client.TryGetPlayer(id, out _))
+            : s.FriendStanding() != null);
         // The server needs every down, the last one's too, to tell when nobody is left standing
-        s._sendDowned(GameManager.instance.sceneName, friendUp);
-        if (!friendUp) return true;
+        s._sendDowned(GameManager.instance.sceneName, friendUp, steel);
+        if (!friendUp) return !steel || !s.DieForGood(__instance, ref __result);
 
         s.StartWatching(__instance);
         __result = Nothing();
@@ -346,8 +368,61 @@ internal sealed class Spectate {
         yield break;
     }
 
+    /// <summary>
+    /// (0.7.4, Steel Soul with friends) Whether a death here is one for good: this save's mode is on, and it is no death in a
+    /// memory, which the game makes a harmless one too.
+    /// </summary>
+    private static bool SteelDeath() => GhostHero.ForGood() &&
+        PlayerData.instance is { permadeathMode: PermadeathModes.On } && !GameManager.instance.IsMemoryScene();
+
+    /// <summary>
+    /// (0.7.4) A death in a Steel Soul save: not the game's own, which would end the run, but one for good. The
+    /// hero lies until the server's word (GhostHero), half a second on: what they carried is gone, as in the game's own
+    /// death, and that is on its way first. False, and the game's own death runs, in a save nobody else has played.
+    /// </summary>
+    private bool DieForGood(HeroController hero, ref IEnumerator result) {
+        if (LastDeath.GamesOwn(GhostHero.Online, Ghosts.PlayedAlone, _client.Players.Count, !GhostHero.Online && GhostHero.OthersPlayed())) return false;
+        StartWatching(hero);
+        DeliveryQuestItem.BreakAll();
+        _diesAt = Time.unscaledTime + 0.5f;
+        _toldDeath = false;
+        Debug.Log("[BossRule] A death in a Steel Soul save: dead for good");
+        result = Nothing();
+        return true;
+    }
+
+    private void TickDying(HeroController hero) {
+        if (!hero.controlReqlinquished) hero.RelinquishControl();
+        SpectateCamera.Follow(FriendStanding() ?? hero.transform);
+        if (_toldDeath || Time.unscaledTime < _diesAt) return;
+        _toldDeath = true;
+        _wordsThen = Ghosts.Words;
+        GhostHero.TellDeath();
+    }
+
+    /// <summary>
+    /// (0.7.4) Each frame, for the server's answer: a ghost now, or the game's own death where the save is no Steel Soul one.
+    /// </summary>
+    public void LookBuried() {
+        if (!_watching) return;
+        if (Ghosts.Here) Recover(HeroController.instance);
+        else if (_diesAt >= 0f && LastDeath.Refused(_toldDeath, _wordsThen, Ghosts.Words, Ghosts.Steel)) EndRun();
+    }
+
+    /// <summary>The game's own death, whatever this player is doing.</summary>
+    public void EndRun() {
+        var hero = HeroController.instance;
+        Recover(hero);
+        // the last one may have died while this ghost watched in a memory, where the game's own death is a harmless one
+        if (PlayerData.instance.permadeathMode == PermadeathModes.On && GameManager.instance.IsMemoryScene() && Ghosts.Over)
+            PlayerData.instance.permadeathMode = PermadeathModes.Dead;
+        _bypass = true;
+        hero.StartCoroutine((IEnumerator) AccessTools.Method(typeof(HeroController), "Die").Invoke(hero, [false, HeroController.DeathTypes.Normal]));
+    }
+
     private void StartWatching(HeroController hero) {
         _watching = true;
+        _diesAt = -1f;
         _room = GameManager.instance.sceneName;
         _waited = 0f;
         _toldGaveUp = false;
@@ -383,7 +458,7 @@ internal sealed class Spectate {
         return true;
     }
 
-    /// <summary>A Swamp Barnacle's killing bite has no way on: it goes on as after a hero who got away.</summary>
+    /// <summary>What held the hero goes on as after one who got away (BarnacleHold: the game that runs the room holds them).</summary>
     private void LetTheHolderGo(HeroController hero) {
         if (AngelGrabEnd.Holding() is { } angel) {
             // (0.7.3) the Blue Angel kills on a stage above the room: down where she puts a hero who lives
@@ -394,13 +469,17 @@ internal sealed class Spectate {
             return;
         }
 
-        foreach (var fsm in RoomScan.All<PlayMakerFSM>().Where(f => f is { FsmName: "Control", ActiveStateName: "Kill Hornet" }))
-            fsm.SetState("Throw Hero");
+        foreach (var fsm in RoomScan.All<PlayMakerFSM>().Where(f => f is { enabled: true, FsmName: "Control" })) {
+            if (BarnacleHold.Release(fsm.ActiveStateName) is not { } way || fsm.Fsm.GetState(BarnacleHold.Kills) == null) continue;
+            Debug.Log($"[BossRule] {fsm.gameObject.name} let the downed player go: {fsm.ActiveStateName} to {way}");
+            fsm.SetState(way);
+        }
     }
 
     /// <summary>
     /// (0.7.2) Where the body comes to lie: the ground under it, or the game's own last safe ground when there is none in
-    /// reach, or spikes, lava, a pit or water in between, where no friend could stand beside it. (0.7.3) Over water with
+    /// reach, or spikes, lava, a pit or water in between, where no friend could stand beside it; (0.7.4) also in steam or a
+    /// fan (InTrap). (0.7.3) Over water with
     /// that ground off the screen it floats: a friend swims to it (ReviveRule.Floats).
     /// </summary>
     private const float AboveWater = 0.3f;  // the feet just out of it: in it the game makes the hero swim
@@ -413,6 +492,7 @@ internal sealed class Spectate {
         var below = Physics2D.OverlapAreaAll(new Vector2(at.x - 0.4f, at.y + 0.5f), new Vector2(at.x + 0.4f, ground.y - 0.8f));
         var hurts = below.Any(c => c.GetComponent<DamageHero>() is
             { enabled: true, hazardType: not (HazardType.NON_HAZARD or HazardType.ENEMY or HazardType.EXPLOSION) });
+        if (!none && !hurts) hurts = InTrap(hero, ground, safe);
         var water = Waters(below);
         Debug.Log($"[BossRule] A body at {at}: ground {ground}, last safe ground {safe}, over water {water.Count}, hurt {hurts}");
         if ((none || hurts || water.Count > 0) && safe != Vector3.zero) {
@@ -425,6 +505,21 @@ internal sealed class Spectate {
         }
 
         return new Vector3(ground.x, ground.y, at.z);
+    }
+
+    /// <summary>
+    /// (0.7.4) Whether the ground is in steam or a fan and the last safe ground is not (ReviveRule.LeavesTrap). LiesAt's
+    /// own look misses them: steam's collider is off between two blows, and a fan has no DamageHero. Both hurt by one FSM,
+    /// its Hazard Hit true. Not in a listed boss fight: whether that ground is in its closed arena is not known.
+    /// </summary>
+    private static bool InTrap(HeroController hero, Vector3 ground, Vector3 safe) {
+        if (safe == Vector3.zero || FightOnIn(GameManager.instance.sceneName)) return false;
+        var traps = RoomScan.All<PlayMakerFSM>()
+            .Where(f => f.enabled && f.FsmVariables.FindFsmBool("Hazard Hit") is { Value: true })
+            .Select(f => f.GetComponent<Collider2D>()).Where(c => c != null).Select(Presence.ArenaBounds)
+            .Select(b => (b.min.x, b.min.y, b.max.x, b.max.y)).ToList();
+        var there = hero.FindGroundPoint(safe, true);
+        return ReviveRule.LeavesTrap(ground.x, ground.y, there.x, there.y, traps);
     }
 
     private static readonly AccessTools.FieldRef<MaggotRegion, SurfaceWaterRegion> MaggotWater =
@@ -491,7 +586,7 @@ internal sealed class Spectate {
             Recover(hero);
         } else {
             _watching = false;
-            _risenAt = -1f;
+            _risenAt = _diesAt = -1f;
             SpectateCamera.Restore();
             HeroBox.Inactive = false;
             _client.SetLocalPlayerTargetable(true);
@@ -502,6 +597,7 @@ internal sealed class Spectate {
 
     private void Recover(HeroController hero) {
         _watching = false;
+        _diesAt = -1f;
         _risenAt = -1f;
         SpectateCamera.Restore();
         hero.Body.bodyType = RigidbodyType2D.Dynamic;
@@ -523,12 +619,14 @@ internal sealed class Spectate {
         _client.Players.Where(p => p.IsInLocalScene && !IsDown(p.Id) && p.PlayerObject != null)
             .OrderByDescending(p => _fight.Fighters.Contains(p.Id)).Select(p => p.PlayerObject!.transform).FirstOrDefault();
 
-    /// <summary>(0.7.2) The downed player this hero stands beside.</summary>
+    /// <summary>(0.7.2) The downed player this hero stands beside, the nearest of several (0.7.4).</summary>
     private IClientPlayer? DownedBeside() {
         if (_down.Count == 0 || HeroController.SilentInstance is not { } hero) return null;
         var at = hero.transform.position;
-        return _client.Players.FirstOrDefault(p => p.IsInLocalScene && IsDown(p.Id) && p.PlayerObject != null &&
-            ReviveRule.Beside(p.PlayerObject.transform.position.x - at.x, p.PlayerObject.transform.position.y - at.y));
+        var downed = _client.Players.Where(p => p.IsInLocalScene && IsDown(p.Id) && !GhostSights.Unseen(p.Id) && p.PlayerObject != null).ToList();
+        var pick = ReviveRule.Nearest(downed.Select(p => (p.Id, p.PlayerObject!.transform.position.x - at.x,
+            p.PlayerObject.transform.position.y - at.y)), _help.Helped);
+        return downed.FirstOrDefault(p => p.Id == pick);
     }
 
     private Transform? AnyFriend() =>

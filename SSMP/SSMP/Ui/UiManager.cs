@@ -133,6 +133,11 @@ internal class UiManager : IUiManager {
     public event Action? RequestServerStopHostEvent;
 
     /// <summary>
+    /// (coop, 0.7.4) Event raised when the host's hosting ends for a join, the player still in the room.
+    /// </summary>
+    internal event Action? LeaveHostingEvent;
+
+    /// <summary>
     /// Event raised when the user requests to connect to a server from the UI.
     /// Parameters: address, port, username, transport type, is auto-connect (localhost), the invite code's secret or null.
     /// </summary>
@@ -495,6 +500,7 @@ internal class UiManager : IUiManager {
     private void RegisterInterfaceCallbacks() {
         _connectInterface.StartHostButtonPressed += OnStartHostRequested;
         _connectInterface.ConnectButtonPressed += OnConnectRequested;
+        _connectInterface.BackButtonPressed += GoBack;
     }
 
     /// <summary>
@@ -557,11 +563,14 @@ internal class UiManager : IUiManager {
     /// invite or a friend's-list join taken from the overlay, SteamManager.JoinLobby) whose continue came while a door's
     /// room load was under way. ContinueGame's own load of the save's room then started on top of it: the game came out
     /// in the door's room with the save's room as its scene name, no tilemap, a respawn that threw, and no hero
-    /// (boss_spectate's forced twin, NOTES 1925). From the menu this is never so.
+    /// (boss_spectate's forced twin, NOTES 1925). From the menu this is never so. (0.7.4) Or its hero is dead: the respawn,
+    /// a room change of its own about 5 s after the death, went on past the continue, and one that came as the player left
+    /// their bench left no hero (join_mid_move+dead, NOTES 4251).
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static bool WaitsForRoomChange() =>
-        GM.IsInSceneTransition || GM.GameState is GameState.EXITING_LEVEL or GameState.ENTERING_LEVEL;
+        GM.IsInSceneTransition || GM.GameState is GameState.EXITING_LEVEL or GameState.ENTERING_LEVEL ||
+        HeroController.SilentInstance is { cState.dead: true };
 
     /// <summary>(coop, 0.7 hits) The continue once the room change under way has ended, at most 15 s later.</summary>
     private static IEnumerator ContinueAfterRoomChange() {
@@ -608,6 +617,9 @@ internal class UiManager : IUiManager {
             if (load.IsValid() && load.Result.Scene.IsValid()) yield return load.Result.ActivateAsync();
         }
     }
+
+    /// <summary>(coop, 0.7.4) End the hosting for a join (<see cref="LeaveHostingEvent"/>).</summary>
+    public void LeaveHosting() => LeaveHostingEvent?.Invoke();
 
     /// <summary>
     /// Callback invoked when client successfully connects to a server.
@@ -978,14 +990,26 @@ internal class UiManager : IUiManager {
     /// </summary>
     private void CheckKeyBinds() {
         if (_connectGroup.IsActive() && InputHandler.Instance.inputActions.Pause.IsPressed) {
-            HandlePauseKey();
+            GoBack();
         }
     }
 
     /// <summary>
-    /// Handles pause key press to return to main menu.
+    /// (coop, 0.7.4) Whether going back gives up a join or a lobby still being made. Not inlined: menu_back's twin skips
+    /// it, and the host's answer takes the player who went back out of the main menu, or out of their own save.
     /// </summary>
-    private void HandlePauseKey() {
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool GivesUp() => true;
+
+    /// <summary>
+    /// Handles the BACK button or a pause key press to return to main menu.
+    /// </summary>
+    private void GoBack() {
+        if (GivesUp()) {
+            _connectInterface.GiveUp();
+            RequestClientDisconnectEvent?.Invoke();
+        }
+
         UM.StartCoroutine(UM.HideCurrentMenu());
         UM.UIGoToMainMenu();
         HideMultiplayerMenu();

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using HutongGames.PlayMaker;
 using UnityEngine;
@@ -414,6 +415,7 @@ internal static class StateEcho {
         var hero = HeroController.instance;
         var own = spot?.Value;
         var moved = own != null && hero != null && own == hero.gameObject;
+        if (spot != null && Gone(own, from, moved)) yield break;
         try {
             if (delay != null) delay.Value = 0f;
             if (moved) spot!.Value = from;
@@ -423,6 +425,10 @@ internal static class StateEcho {
             if (moved) spot!.Value = own;
         }
     }
+
+    // (0.7.4) whether the sound's place went with its room during the delay: the game's action would throw on it
+    [MethodImpl(MethodImplOptions.NoInlining)] // a probe skips it: the error, as before
+    private static bool Gone(GameObject? own, GameObject from, bool moved) => own == null || moved && from == null;
 
     // (0.7.1 sounds A, NOTES 3120) a spa's healing look at the sender's hero, as its Do Effect? shows it at its own game's:
     // the burst put there and played (SetPositionToObject2D, PlayParticleEmitter), the hero flashed (DoSpriteFlash,

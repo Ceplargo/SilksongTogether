@@ -13,10 +13,14 @@ namespace BossRule;
 /// missing, and then every game's lift takes its own hero. Before, it went up with the one who used it, and a friend in
 /// the room as it unlocked kept a locked lift until they came in again (probe_lace_lift). A held press gives its hero
 /// back at once (PlayMakerNPC's own way when nothing takes its event) and stays wanted while that hero is at the lift.
+/// (0.7.4) The room's gates too: the Cogwork Dancers' fight shuts them, and only the talk at the lectern that begins the
+/// quest Citadel Ascent Melodies opens them. That quest is everyone's, so the other player's own talk opened nothing and
+/// they stayed shut in (probe_dancers_doors). Once it is begun, gates still shut open here.
 /// </summary>
 internal static class LaceLift {
     public const string Prefix = "LaceLift:";
     private const string Room = "Cog_Dancers", Root = "Boss Scene", Inspect = "Lift Unlocked Inspect", Press = "LIFT INSPECTED";
+    private const string Quest = "Citadel Ascent Melodies", Floor = "Battle Gates/gate ground";
     private const float LookEvery = 0.5f;
     private const float AlongS = 5f; // a player in mid jump or a menu as the ride goes has this long to be taken along
 
@@ -31,6 +35,7 @@ internal static class LaceLift {
 
     private static PlayMakerFSM? _lift;
     private static PlayMakerNPC? _press;
+    private static PlayMakerFSM? _floor; // the gate in the floor: Closed until the gates open
     private static float _nextLook;
     private static bool _wanted; // this game's player used the lift and it waits for the others
     private static bool _sent; // the press was used again for them, and has not come through yet
@@ -44,6 +49,10 @@ internal static class LaceLift {
     /// <summary>Whether a lift another game unlocked opens here. Not inlined: a twin switches it off with a patch.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool OpensHere() => true;
+
+    /// <summary>Whether gates another player's talk opened open here. Not inlined: a twin switches it off with a patch.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool GatesOpen() => true;
 
     /// <summary>Prefix on <c>PlayMakerNPC.SendEvent</c>: the lift's press, refused while a player is missing.</summary>
     public static bool PressPrefix(PlayMakerNPC __instance, string eventName, ref bool __result) {
@@ -85,6 +94,10 @@ internal static class LaceLift {
         if (LaceLiftRule.OpensHere(PlayerData.instance.UnlockedMelodyLift, _lift!.ActiveStateName) && OpensHere()) {
             Debug.Log("[BossRule] Lace's lift was unlocked in another game: it opens here");
             _lift.SetState("Gates Opened"); // as for a player who comes in after
+        } else if (_floor != null && LaceLiftRule.GatesOpenHere(QuestManager.GetQuest(Quest)?.IsAccepted == true,
+                       _lift.ActiveStateName, _floor.ActiveStateName) && GatesOpen()) {
+            Debug.Log("[BossRule] The Cogwork Dancers' gates were opened in another game: they open here");
+            _lift.SetState("Gates Opened 2"); // as for a player who comes in after the talk
         }
 
         var along = Time.unscaledTime < _alongUntil;
@@ -138,6 +151,7 @@ internal static class LaceLift {
         if (root == null) return false;
         _lift = root.GetComponents<PlayMakerFSM>().FirstOrDefault(f => f.FsmName == "Sequence");
         _press = root.transform.Find(Inspect) is { } press ? press.GetComponent<PlayMakerNPC>() : null;
+        _floor = root.transform.Find(Floor) is { } floor ? floor.GetComponent<PlayMakerFSM>() : null;
         return _lift != null && _press != null;
     }
 

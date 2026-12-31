@@ -40,6 +40,9 @@ internal record FoundNote(string Finder, string ItemKey, string QuestKey, int Co
 /// </summary>
 internal record TakenNote(string Taker, string ItemKey, string Scene);
 
+/// <summary>(0.7.4) An achievement the sender's game awarded, for a thing the group shares (Achievements).</summary>
+internal record EarnedNote(string Key);
+
 /// <summary>
 /// (0.7.1 sounds B; known-differences row 10) A sound a talk's own script plays at its NPC (the Wood Witch's roots,
 /// Lace's voice at the Blasted Bridge, in the Citadel and the Abyss): only the talker's game runs that script, so it
@@ -87,6 +90,8 @@ internal static class DialogueShare {
 
     public static string Encode(TakenNote n) => string.Join(Sep.ToString(), "R", n.Taker, n.ItemKey, n.Scene);
 
+    public static string Encode(EarnedNote n) => "A" + Sep + n.Key;
+
     public static string Encode(HeroSplash s) => string.Join(Sep.ToString(), "W", s.Player, s.Scene, s.Region, s.Kind, Num(s.X), Num(s.Y));
 
     public static string Encode(TalkSound s) => string.Join(Sep.ToString(), "S", s.Scene, s.Clip, Num(s.Volume), Num(s.X), Num(s.Y));
@@ -125,6 +130,7 @@ internal static class DialogueShare {
                 ? new QuestNote(f[1], f[2], f[3] == "1", f[4], qx, qy, f[3] == "2")
                 : null;
         }
+        if (f[0] == "A" && f.Length == 2) return new EarnedNote(f[1]);
         if (f[0] == "R" && f.Length == 4) return new TakenNote(f[1], f[2], f[3]);
         if (f[0] == "W" && f.Length == 7 && f[4] is "in" or "big" or "out") {
             return float.TryParse(f[5], NumberStyles.Float, CultureInfo.InvariantCulture, out var wx)

@@ -162,6 +162,12 @@ internal class ConnectInterface {
     /// </summary>
     private const float FeedbackTextHeight = 72f;
 
+    /// <summary>
+    /// (coop, 0.7.4) From the panel's bottom edge down to the middle of the BACK button: outside the panel, clear of the
+    /// feedback text and the lobby settings.
+    /// </summary>
+    private const float BackButtonSpacing = 40f;
+
     #endregion
 
     #region UI Text Constants
@@ -273,6 +279,11 @@ internal class ConnectInterface {
     /// Text for the Host button in Direct IP tab.
     /// </summary>
     private const string HostButtonText = "HOST";
+
+    /// <summary>
+    /// (coop, 0.7.4) Text for the button under the panel that does what Escape does.
+    /// </summary>
+    private const string BackButtonText = "BACK";
 
     #endregion
 
@@ -492,6 +503,11 @@ internal class ConnectInterface {
     /// </summary>
     public event Action<string, int, string, TransportType, string?>? StartHostButtonPressed;
 
+    /// <summary>
+    /// (coop, 0.7.4) The BACK button was pressed.
+    /// </summary>
+    public event Action? BackButtonPressed;
+
     #endregion
 
     #region Tab Enum
@@ -547,9 +563,12 @@ internal class ConnectInterface {
 
         // Create Steam lobby config panel
         if (_steamGroup != null) {
+            // (coop, 0.7.4) it is no Component, so the panel doesn't take it in (FinalizeLayout) and its distance from the
+            // panel's top stayed screen pixels: on the Steam tab at 1440p, over the panel's lower edge at 720p
+            var panelTop = InitialY - (HeaderToNotchSpacing + NotchToPanelSpacing) / UiManager.ScreenHeightRatio;
             _steamLobbyConfigPanel = new LobbyConfigPanel(
                 _backgroundGroup,
-                new Vector2(InitialX, currentY),
+                new Vector2(InitialX, panelTop - (panelTop - currentY) * UiManager.ScreenHeightRatio),
                 new Vector2(ContentWidth, 280f)
             );
             _steamLobbyConfigPanel.SetOnCreate(visibility => {
@@ -579,6 +598,7 @@ internal class ConnectInterface {
         currentY -= FeedbackTextOffset / UiManager.ScreenHeightRatio;
 
         _feedbackText = CreateFeedbackText(currentY);
+        CreateBackButton();
 
         FinalizeLayout();
 
@@ -708,6 +728,13 @@ internal class ConnectInterface {
     #region Tab Content Creation
 
     /// <summary>
+    /// (coop, 0.7.4) A step to the side of so many units, as a place on the 1920 wide layout. The places are taken while
+    /// the canvas is still as wide as the screen's pixels, so the step shrinks with the width: by the height squared,
+    /// CONNECT and HOST lay on each other above 1080p.
+    /// </summary>
+    internal static float SideOffset(float units, int screenWidth) => units * 1920f / screenWidth;
+
+    /// <summary>
     /// Creates the Invite code tab content with the code input and connect/host buttons.
     /// </summary>
     private (ComponentGroup group, IInputComponent codeInput, IButtonComponent connectButton)
@@ -762,8 +789,7 @@ internal class ConnectInterface {
         // Two buttons side-by-side (same layout as Direct IP tab)
         var buttonGap = 10f;
         var buttonWidth = (ContentWidth - buttonGap) / 2f;
-        var buttonOffset = ((buttonWidth + buttonGap) / 2f) /
-                           (float) System.Math.Pow(UiManager.ScreenHeightRatio, 2);
+        var buttonOffset = SideOffset((buttonWidth + buttonGap) / 2f, Screen.width);
 
         // Connect button (left)
         var connectButton = new ButtonComponent(
@@ -896,8 +922,7 @@ internal class ConnectInterface {
         // Direct IP button values
         var buttonGap = 10f;
         var buttonWidth = (ContentWidth - buttonGap) / 2f;
-        var buttonOffset = ((buttonWidth + buttonGap) / 2f) /
-                           (float) System.Math.Pow(UiManager.ScreenHeightRatio, 2);
+        var buttonOffset = SideOffset((buttonWidth + buttonGap) / 2f, Screen.width);
 
         // Connect button (left)
         var connectButton = new ButtonComponent(
@@ -944,6 +969,23 @@ internal class ConnectInterface {
         feedback.SetActive(false);
 
         return feedback;
+    }
+
+    /// <summary>
+    /// (coop, 0.7.4) Creates the BACK button under the panel, for every tab.
+    /// </summary>
+    private void CreateBackButton() {
+        var down = HeaderToNotchSpacing + NotchToPanelSpacing + ConnectInterfaceHelpers.PanelHeight + BackButtonSpacing;
+        var backButton = new ButtonComponent(
+            _backgroundGroup,
+            new Vector2(InitialX, InitialY - down / UiManager.ScreenHeightRatio),
+            new Vector2((ContentWidth - 10f) / 2f, UniformHeight),
+            BackButtonText,
+            Resources.TextureManager.ButtonBg,
+            Resources.FontManager.UIFontRegular,
+            UiManager.NormalFontSize
+        );
+        backButton.SetOnPress(() => BackButtonPressed?.Invoke());
     }
 
     /// <summary>
@@ -1042,6 +1084,7 @@ internal class ConnectInterface {
     private IEnumerator GiveUpOnSteam() {
         yield return new WaitForSecondsRealtime(SteamAnswerSeconds);
         Logger.Warn($"ConnectInterface: no answer from Steam in {SteamAnswerSeconds} s");
+        SteamManager.GiveUp(); // (coop, 0.7.4) an answer later than this joined after all
         OnLobbyFailed(false);
     }
 
@@ -1185,6 +1228,8 @@ internal class ConnectInterface {
     /// Called when Steam made the lobby to host in: picks the hosting's secret, and starts the host.
     /// </summary>
     private void OnLobbyCreated(CSteamID lobbyId, string username) {
+        if (!SteamManager.IsIn(lobbyId)) return; // (coop, 0.7.4) left again by Back in the same moment
+
         string? secret = null;
         if (_hostWithCode) {
             secret = InviteCode.NewSecret();
@@ -1226,6 +1271,8 @@ internal class ConnectInterface {
     /// </summary>
     /// <param name="lobbyId">The Steam ID of the joined lobby.</param>
     private void OnLobbyJoined(CSteamID lobbyId) {
+        if (!SteamManager.IsIn(lobbyId)) return; // (coop, 0.7.4) left again by Back in the same moment
+
         StopWaitingForSteam();
         Logger.Info($"Joined lobby: {lobbyId}");
         ShowFeedback(Color.green, "Joined lobby! Connecting to host...");
@@ -1351,6 +1398,17 @@ internal class ConnectInterface {
     }
 
     /// <summary>
+    /// (coop, 0.7.4) Back or Escape: a lobby being made or entered is given up, and what the menu said of it goes.
+    /// </summary>
+    public void GiveUp() {
+        StopWaitingForSteam();
+        _hostedLobbyPending = false;
+        SteamManager.GiveUp();
+        ResetConnectionButtons();
+        _feedbackText.SetActive(false);
+    }
+
+    /// <summary>
     /// Resets the connection buttons to their default state after a connection attempt.
     /// </summary>
     private void ResetConnectionButtons() {
@@ -1362,7 +1420,7 @@ internal class ConnectInterface {
     /// </summary>
     /// <param name="result">The connection failure details.</param>
     /// <returns>A formatted error message string.</returns>
-    private static string GetFailureMessage(ConnectionFailedResult result) {
+    internal static string GetFailureMessage(ConnectionFailedResult result) {
         return result.Reason switch {
             ConnectionFailedReason.InvalidAddons => ErrorInvalidAddons,
             ConnectionFailedReason.SocketException or

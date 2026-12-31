@@ -17,3 +17,15 @@ internal sealed class DropTakes {
     /// <summary>(0.7.2 story) The server stopped: the next hosted game may be another save, its takes start empty.</summary>
     public void Clear() => _taken.Clear();
 }
+
+/// <summary>
+/// (0.7.4, NOTES 4253) The name of the kill an item on a body is from (BodyShare): the same in every game of the room's
+/// players, and another one for the same enemy killed again on a later visit.
+/// </summary>
+internal static class BodyRule {
+    private const string Prefix = "body ";
+
+    public static string Id(string room, int visit, string enemy) => $"{Prefix}{room} {visit} {enemy}";
+
+    public static bool Is(string id) => id.StartsWith(Prefix, System.StringComparison.Ordinal);
+}

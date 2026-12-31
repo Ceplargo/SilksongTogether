@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Threading;
 using Steamworks;
 using SSMP.Logging;
+using SSMP.Networking.Transport.SteamP2P;
 using SSMP.Util;
 
 namespace SSMP.Game;
@@ -32,6 +33,9 @@ public static class SteamManager {
     /// The current Steam lobby ID if hosting.
     /// </summary>
     private static CSteamID CurrentLobbyId { get; set; }
+
+    /// <summary>(coop, 0.7.4) Whether that is the lobby we are in now.</summary>
+    public static bool IsIn(CSteamID lobbyId) => CurrentLobbyId == lobbyId;
 
     /// <summary>
     /// Whether we are currently hosting a Steam lobby.
@@ -102,10 +106,10 @@ public static class SteamManager {
     private static readonly string ModVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.0.0";
 
     /// <summary>
-    /// Reusable callback instances to avoid GC allocations.
+    /// (coop, 0.7.4) Which of Steam's answers still count. Each ask has a CallResult of its own (Steam's library holds it
+    /// until its answer): one shared by all dropped the earlier answer unseen, and its lobby was never left.
     /// </summary>
-    private static CallResult<LobbyCreated_t>? _lobbyCreatedCallback;
-    private static CallResult<LobbyEnter_t>? _lobbyEnterCallback;
+    private static readonly LobbyAsks Asks = new();
 
     /// <summary>
     /// Thread-safe timer using Threading.Timer instead of System.Timers.Timer for better performance.
@@ -145,10 +149,6 @@ public static class SteamManager {
             Callback<GameLobbyJoinRequested_t>.Create(OnGameLobbyJoinRequested);
             Callback<GameRichPresenceJoinRequested_t>.Create(OnGameRichPresenceJoinRequested);
 
-            // Pre-allocate callback instances to reuse
-            _lobbyCreatedCallback = CallResult<LobbyCreated_t>.Create(OnLobbyCreated);
-            _lobbyEnterCallback = CallResult<LobbyEnter_t>.Create(OnLobbyEnter);
-
             // Start a timer-based callback loop that runs independently of frame rate
             StartCallbackTimer();
 
@@ -186,9 +186,11 @@ public static class SteamManager {
         
         Logger.Info($"Creating Steam lobby for {maxPlayers} players (type: {lobbyType})...");
 
-        // Create lobby and register callback (reuse pre-allocated callback)
+        // Create lobby and register callback
+        var ask = Asks.Ask();
         var apiCall = SteamMatchmaking.CreateLobby(lobbyType, maxPlayers);
-        _lobbyCreatedCallback?.Set(apiCall);
+        CallResult<LobbyCreated_t>.Create((answer, ioFailure) =>
+            ThreadUtil.RunActionOnMainThread(() => OnLobbyCreated(answer, ioFailure, ask))).Set(apiCall);
     }
 
     /// <summary>
@@ -200,8 +202,27 @@ public static class SteamManager {
 
         Logger.Info($"Joining Steam lobby: {lobbyId}");
         
+        var ask = Asks.Ask(lobbyId.m_SteamID);
         var apiCall = SteamMatchmaking.JoinLobby(lobbyId);
-        _lobbyEnterCallback?.Set(apiCall);
+        CallResult<LobbyEnter_t>.Create((answer, ioFailure) =>
+            ThreadUtil.RunActionOnMainThread(() => OnLobbyEnter(answer, ioFailure, ask))).Set(apiCall);
+    }
+
+    /// <summary>
+    /// (coop, 0.7.4) The player went back from a lobby being made or entered: its answer is dropped when it comes, and
+    /// the lobby they are in already is left.
+    /// </summary>
+    public static void GiveUp() {
+        Asks.GiveUp();
+        LeaveLobby();
+    }
+
+    /// <summary>(coop, 0.7.4) Whether an answer comes too late to count; its lobby (0: none was made or entered) is left.</summary>
+    private static bool TooLate(int ask, ulong lobby) {
+        if (Asks.Wanted(ask)) return false;
+        Logger.Info($"Steam's answer comes after its ask was given up: lobby {lobby}");
+        if (lobby != 0 && Asks.Leaves(ask, lobby, CurrentLobbyId.m_SteamID)) SteamMatchmaking.LeaveLobby(new CSteamID(lobby));
+        return true;
     }
 
     /// <summary>
@@ -385,8 +406,10 @@ public static class SteamManager {
     /// <summary>
     /// Callback invoked when a Steam lobby is created.
     /// </summary>
-    private static void OnLobbyCreated(LobbyCreated_t callback, bool ioFailure) {
-        if (ioFailure || callback.m_eResult != EResult.k_EResultOK) {
+    private static void OnLobbyCreated(LobbyCreated_t callback, bool ioFailure, int ask) {
+        var failed = ioFailure || callback.m_eResult != EResult.k_EResultOK;
+        if (TooLate(ask, failed ? 0 : callback.m_ulSteamIDLobby)) return;
+        if (failed) {
             Logger.Error($"Failed to create Steam lobby: {callback.m_eResult}");
             Volatile.Write(ref _pendingLobbyUsername, null);
             LobbyFailedEvent?.Invoke(true);
@@ -418,7 +441,10 @@ public static class SteamManager {
     /// <summary>
     /// Callback invoked when a lobby is entered.
     /// </summary>
-    private static void OnLobbyEnter(LobbyEnter_t callback, bool ioFailure) {
+    private static void OnLobbyEnter(LobbyEnter_t callback, bool ioFailure, int ask) {
+        var entered = !ioFailure &&
+                      callback.m_EChatRoomEnterResponse == (uint) EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess;
+        if (TooLate(ask, entered ? callback.m_ulSteamIDLobby : 0)) return;
         if (ioFailure) {
             Logger.Error("Failed to join lobby: IO Failure");
             LobbyFailedEvent?.Invoke(false);
@@ -443,14 +469,15 @@ public static class SteamManager {
     }
 
     /// <summary>
-    /// (coop, 0.7.3) Whether an invite taken now is refused, the player told why (ClientManager.RefusesHost). Asked on the
-    /// main thread: Steam's answers come on a timer's.
+    /// (coop, 0.7.4) Given what enters an accepted invite's lobby: at once, or for a host once their game is saved and the
+    /// hosting has stopped (ClientManager.AfterSave). Called on the main thread: Steam's answers come on a timer's.
     /// </summary>
-    internal static Func<bool>? RefusesInvite { private get; set; }
+    internal static Action<Action>? BeforeInvite { private get; set; }
 
-    /// <summary>(coop, 0.7.3) Enter an accepted invite's lobby, unless it is refused.</summary>
+    /// <summary>(coop, 0.7.3) Enter an accepted invite's lobby.</summary>
     private static void TakeInvite(CSteamID lobbyId) => ThreadUtil.RunActionOnMainThread(() => {
-        if (RefusesInvite?.Invoke() != true) JoinLobby(lobbyId);
+        if (BeforeInvite is { } before) before(() => JoinLobby(lobbyId));
+        else JoinLobby(lobbyId);
     });
 
     /// <summary>

@@ -316,6 +316,7 @@ internal partial class GamePatcher {
         AddHook(typeof(AudioSource), nameof(AudioSource.Play), AudioSourceOnPlay, Type.EmptyTypes);
         AddHook(typeof(FlingObject), nameof(FlingObject.OnEnter), FlingObjectOnEnter);
         AddHook(typeof(HealthManager), "SpawnItemDrop", HealthManagerSpawnItemDrop);
+        AddHook(typeof(HealthManager), nameof(HealthManager.ApplyExtraDamage), HealthManagerOnApplyExtraDamage, [typeof(HitInstance)]);
         AddHook(typeof(RespawnEnemyInScene), "Respawn", RespawnEnemyInSceneOnRespawn);
         if (typeof(FlingUtils).GetMethod(nameof(FlingUtils.FlingObject), BindingFlags.Public | BindingFlags.Static, null,
                 [typeof(FlingUtils.SelfConfig), typeof(Transform), typeof(Vector3)], null) is { } fling) {
@@ -792,10 +793,15 @@ internal partial class GamePatcher {
     private static void HealthManagerSpawnItemDrop(
         Action<HealthManager, SavedItem, int, CollectableItemPickup, Transform, int> orig,
         HealthManager self, SavedItem dropItem, int count, CollectableItemPickup prefab, Transform spawnPoint, int limit) {
-        if (dropItem != null && Entity.Component.ThrownComponent.SkipsOwnDrop(self)) {
+        // (0.7.4) a tool's kill leaves its item in every game (QueueToolDrop), and one take counts (BossRule's MorselShare)
+        var ready = dropItem is CollectableItemToolDamage && HitKind.CarriesTool();
+        if (dropItem != null && !ready && Entity.Component.ThrownComponent.SkipsOwnDrop(self)) {
             Logger.Info($"(coop) Drop {dropItem.name} of {self.name} left out: the scene host's comes");
             return;
         }
+
+        // a stunned corpse drops 1 s after the death, the enemy's object gone and its name with it (0.7.4)
+        if (ready) Logger.Info($"(coop) {count} {dropItem!.name} of {(self ? self.name : spawnPoint.name)} out at {spawnPoint.position}");
 
         _dropping = dropItem != null ? (self, dropItem) : null;
         try {
@@ -942,11 +948,6 @@ internal partial class GamePatcher {
         }
     }
 
-    /// <summary>
-    /// Determines whether a hit source belongs to the local player.
-    /// </summary>
-    /// <param name="source">The source object stored on a hit or attack object.</param>
-    /// <returns>True when the source is local or unknown; otherwise false.</returns>
     /// <summary>(coop) Whether a hit source is another player's: under a tracked player that is not this game's hero.</summary>
     private static bool IsRemotePlayerSource(GameObject? source) {
         if (source == null) return false;
@@ -957,7 +958,7 @@ internal partial class GamePatcher {
     /// <summary>(coop) The other player a hit source is under, null for none.</summary>
     private static GameObject? RemotePlayerOf(GameObject? source) {
         if (source == null) return null;
-        var root = source.GetHitSourceRoot();
+        var root = source.transform.root;
         var hero = HeroController.instance != null ? HeroController.instance.gameObject : null;
         foreach (var player in PlayerTargetRegistry.GetTrackedPlayers()) {
             if (player == null || player == hero) continue;
@@ -967,13 +968,23 @@ internal partial class GamePatcher {
         return null;
     }
 
+    /// <summary>(coop, 0.7.4) The switch carried_hits' twin turns off: a hero who hangs under what carries it (a lift, a
+    /// boat: the game's HeroPlatformStick) is not found, as before.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool CountsCarried() => true;
+
+    /// <summary>
+    /// Determines whether a hit source belongs to the local player: the hero or anything under it, whatever carries the hero.
+    /// </summary>
+    /// <param name="source">The source object stored on a hit or attack object.</param>
+    /// <returns>True when the source is local or unknown; otherwise false.</returns>
     private static bool IsLocalHitSource(GameObject? source) {
-        var root = source.GetHitSourceRoot();
-        if (root == null) {
+        if (source == null) return true;
+        if (HeroController.SilentInstance is { } hero && hero && source.transform.IsChildOf(hero.transform) && CountsCarried()) {
             return true;
         }
 
-        var rootObject = root.gameObject;
+        var rootObject = source.transform.root.gameObject;
         return rootObject.CompareTag("Player") || rootObject.name == "Knight";
     }
 
@@ -990,14 +1001,12 @@ internal partial class GamePatcher {
     /// Gets the best available world position for a hit source.
     /// </summary>
     /// <param name="source">The source object stored on a hit or attack object.</param>
-    /// <returns>The root transform position when available, otherwise the source position or zero.</returns>
+    /// <returns>The place of the other player it is under, otherwise its own (a boat's or a boss scene's is neither) or
+    /// zero.</returns>
     private static Vector3 GetHitSourcePosition(GameObject? source) {
-        var root = source.GetHitSourceRoot();
-        if (root != null) {
-            return root.position;
-        }
-
-        return source != null ? source.transform.position : Vector3.zero;
+        if (source == null) return Vector3.zero;
+        var player = RemotePlayerOf(source);
+        return player != null ? player.transform.position : source.transform.position;
     }
 
     /// <summary>
@@ -1467,6 +1476,17 @@ internal partial class GamePatcher {
         }
 
         orig(self, shake, source, doFreeze, vibrate, sendWorldForce);
+    }
+
+    /// <summary>
+    /// (coop, 0.7.4) A late hit left on an enemy (the Claw Mirror's two, after its flash) takes health only in the game of
+    /// the player who dealt it, as the hit before it (<see cref="HealthManagerOnTakeDamageOnlyLanded"/>); it still shows.
+    /// </summary>
+    private static void HealthManagerOnApplyExtraDamage(
+        Action<HealthManager, HitInstance> orig, HealthManager self, HitInstance hitInstance
+    ) {
+        if (RemoteAttackComponent.IsRemoteAttack(hitInstance.Source)) return;
+        orig(self, hitInstance);
     }
 
     private static bool HealthManagerOnApplyTagDamage(

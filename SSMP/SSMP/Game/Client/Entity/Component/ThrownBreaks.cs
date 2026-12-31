@@ -19,6 +19,13 @@ internal static class ThrownBreaks {
     /// and the sent one is another of that FSM's states.</summary>
     public static bool Applies(byte current, byte from, byte to, int stateCount) => current == from && to != from && to < stateCount && Shares();
 
+    /// <summary>(0.7.4) A copy's game: whether the scene host's word switches a copy's part on (<paramref name="hostOn"/>).
+    /// Not the hurt box of one that broke here on this game's own player (<paramref name="broke"/>): that word is from
+    /// before the break, and the thing could hurt again after it was gone. Off it goes as ever, and the pool's next throw is
+    /// a new copy.</summary>
+    public static bool GivesOn(bool hostOn, bool isOn, bool hurtBox, bool broke) =>
+        hostOn && (isOn || !hurtBox || !broke);
+
     /// <summary>The switch a twin skips: each game's copy breaks on its own again.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Shares() => true;

@@ -9,14 +9,15 @@ namespace BossRule;
 /// (0.7.1 World, S27 and S29; NOTES 2808) Two characters whose body one game runs, the room's scene host's, and who could
 /// be talked to in that game alone: Garmond in the Grand Library (his spar's question) and the resting Song Knight. A
 /// player who sees SSMP's copy now has the talk there, in its own game; the scene host's game lets one player talk at a
-/// time and carries out what the talk brings (CopyTalk). Unity-free for the tests.
+/// time and carries out what the talk brings (CopyTalk). (0.7.4) The sleeping Second Sentinel of the High Halls is a third:
+/// her talk wakes her and starts her fight. Unity-free for the tests.
 /// </summary>
 internal static class CopyTalkRule {
     public const string Prefix = "CopyTalk:";
 
     /// <summary>A following game's words: for the scene host's state, and its player's talk started, ended, taken to its
-    /// yes. The scene host's: its state (<see cref="Word"/>), a talk refused.</summary>
-    public const string Ask = "ask", Start = "start", End = "end", Yes = "yes", State = "state", No = "no";
+    /// yes, or (the Second Sentinel) to where she wakes. The scene host's: its state (<see cref="Word"/>), a talk refused.</summary>
+    public const string Ask = "ask", Start = "start", End = "end", Yes = "yes", State = "state", No = "no", Up = "up";
 
     /// <summary>One of them: its body's object and Control, its talk's child ("" for the body itself) and FSM, the state a
     /// talk ends in with its result, and the body states of a fight's end (a fight only Garmond has).</summary>
@@ -27,15 +28,22 @@ internal static class CopyTalkRule {
 
     public static readonly Talker Knight = new("Song Knight Resting NPC", "", "Control", "End Dialogue", []);
 
+    public static readonly Talker Sentinel = new("Song Knight", "Meet NPC", "Control", "Become Active", []);
+
+    /// <summary>The states her talk passes through, in a game that shows the copy.</summary>
+    public static readonly string[] HerTalk = ["Sleeping", "Hornet Call", "Call End", "Wake", "Bow", "Bowing", "Dialogue", "Dialogue End"];
+
     public static Talker? In(string? room) => room switch {
         "Library_09" => Garmond,
         "Song_24" or "Song_07" or "Hang_02" => Knight,
+        "Hang_17b" => Sentinel,
         _ => null
     };
 
     /// <summary>The state a copy's talk FSM waits in while its body stands in this state, or "": no talk now.</summary>
     public static string Waits(Talker talker, string body) => talker == Garmond
         ? body == "Cit NPC" ? "Idle" : ""
+        : talker == Sentinel ? body is "Sleeping" or "Bowing" ? body : ""  // asleep, or awake as her player left the talk
         : body switch {
             "Idle" => "Idle",  // asleep: the talk wakes him
             "Bowing Idle" or "Sing" or "Sing End" => "Bowing Idle",  // awake already (a needolin, a talk broken off)

@@ -41,9 +41,9 @@ internal class ReliabilityManager<TOutgoing, TPacketId>(
     /// <summary>
     /// (coop, 0.7.1 K2) Notes the packets an ack picture shows as lost; the next send judges them.
     /// </summary>
-    public void OnAckField(ushort ack, bool[] ackField) {
-        for (var i = AckLoss.From(ackField); i < ackField.Length; i++) {
-            if (!ackField[i] && _sentPackets.TryGetValue((ushort) (ack - 1 - i), out var tracked)) tracked.Missed = true;
+    public void OnAckField(ushort ack, ulong ackField) {
+        for (var i = AckLoss.From(ackField); i < ConnectionManager.AckSize; i++) {
+            if ((ackField >> i & 1) == 0 && _sentPackets.TryGetValue((ushort) (ack - 1 - i), out var tracked)) tracked.Missed = true;
         }
     }
 

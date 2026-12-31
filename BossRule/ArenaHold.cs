@@ -90,11 +90,12 @@ internal static class ArenaHold {
     }
 
     /// <summary>Prefix on <c>Trigger2dEvent.DoTriggerEnter2D</c>: hold a hero's walk into an arena's Start Range
-    /// (ArenaStart.IsRangeWalkIn) while a hero in its room stands outside that range. Patched there, where the walk-in
+    /// (ArenaStart.IsRangeWalkIn) while a hero in its room stands outside that range; one into a won arena's starter
+    /// (ArenaStart.IsStarterWalkIn) is spent. Patched there, where the walk-in
     /// comes from, so it runs only as something enters such a trigger, not on every event of every FSM.</summary>
     public static bool RangePrefix(Trigger2dEvent __instance) {
         if (__instance.Fsm is not { Owner: PlayMakerFSM owner } fsm ||
-            !ArenaStart.IsRangeWalkIn(owner.gameObject.name, fsm.ActiveStateName, __instance.sendEvent?.Name) ||
+            !ArenaStart.IsStarterWalkIn(owner.gameObject.name, fsm.ActiveStateName, __instance.sendEvent?.Name) ||
             owner.GetComponentInParent<BattleScene>() is not { } battle) {
             return true;
         }
@@ -104,12 +105,12 @@ internal static class ArenaHold {
             // PersistentBoolItem saves (left false, the room's saved Start Range read True and False across the games:
             // the world sweep's Hang_04 friend late, 2026-12-21_003054-world-pair2)
             if (fsm.Variables.FindFsmBool("Activated") is { } activated) activated.Value = true;
-            Debug.Log($"[BossRule] The arena {battle.name}'s Start Range, walked into after its win: spent, nothing " +
+            Debug.Log($"[BossRule] The arena {battle.name}'s {owner.gameObject.name}, walked into after its win: spent, nothing " +
                       $"starts ({Time.unscaledTime:F3})");
             return false;
         }
 
-        return MayStart(battle, fsm);
+        return !ArenaStart.IsRangeWalkIn(owner.gameObject.name, fsm.ActiveStateName, __instance.sendEvent?.Name) || MayStart(battle, fsm);
     }
 
     /// <summary>

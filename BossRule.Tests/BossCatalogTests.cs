@@ -197,6 +197,43 @@ public class BossCatalogTests {
             (stun.Fsm, stun.State, stun.Action, stun.Field, stun.Value));
     }
 
+    // (0.7.4) each later phase starts the dancers at a health of its own, which no player count changed
+    [Theory]
+    [InlineData("defeatedCloverDancers", new[] { "Phase 2 HP" }, new[] { 580f })]
+    [InlineData("defeatedCogworkDancers", new[] { "Phase 2 HP", "Phase 3 HP", "Phase 4 HP" }, new[] { 220f, 220f, 180f })]
+    public void Both_pairs_of_dancers_scale_the_health_of_each_later_phase(string flag, string[] vars, float[] values) {
+        var phases = Row(flag).Phases;
+        Assert.All(phases, p => Assert.Equal(("Dancer Control", "Control"), (p.Object, p.Fsm)));
+        Assert.Equal(vars, phases.Select(p => p.Var));
+        Assert.Equal(values, phases.Select(p => p.Value));
+    }
+
+    // (0.7.4) as one Foreman dies, the other at 350 or less is healed by 200, to 350 at most: at base in a two-player fight,
+    // the test caught a smaller share of its health and healed a smaller one (probe_health_points)
+    [Theory]
+    [InlineData("Upgrade Slasher")]
+    [InlineData("Upgrade Thrower")]
+    public void The_last_foremans_heal_scales_whole(string state) =>
+        Assert.Equal(new (string?, string?, float)[] {
+            ("CompareHP", "integer2", 350f), ("CallMethodProper", "parameters[0]", 200f), ("CallMethodProper", "parameters[1]", 350f)
+        }, Row("defeatedDockForemen").Phases.Where(p => p.State == state && p.Object == "Boss Scene" && p.Fsm == "Control")
+            .Select(p => (p.Action, p.Field, p.Value)));
+
+    // (0.7.4) her Attack Choice compares its own two; at base, two players never saw her second phase: her third, at half
+    // her health, came first
+    [Fact]
+    public void Lost_Laces_second_and_last_phase_scale() =>
+        Assert.Equal(new[] { ("P2 HP", 1350f), ("P4 HP", 540f) },
+            Row("coopLostLace").Phases.Where(p => p.Fsm == "Control").Select(p => (p.Var!, p.Value)));
+
+    [Theory]
+    [InlineData("integer2", "integer2", null)]
+    [InlineData("parameters[0]", "parameters", 0)]
+    [InlineData("parameters[1]", "parameters", 1)]
+    [InlineData(null, "", null)]
+    public void A_phases_field_can_be_one_of_a_calls_parameters(string? field, string name, int? at) =>
+        Assert.Equal((name, at), new BossPhase("O", "F", null, 1f, Field: field).Slot());
+
     // (0.7.3) the Pirate Captain at the town, the last of the assault's waves: beaten as he kneels, before the talk that
     // saves it, so a player down then comes back for that talk
     [Fact]
@@ -450,7 +487,7 @@ public class BossCatalogTests {
     // The Widow's talk takes the talker's hero and only her own roar gives it back, which runs in the scene host's game
     // only: a game that does not run her gives its hero back once her fight starts there
     [Fact]
-    public void A_boss_whose_start_leaves_the_hero_held_says_so_and_only_the_widow_does() {
+    public void A_boss_whose_start_leaves_the_hero_held_says_so_as_the_widow_and_karmelita_do() {
         var e = BossCatalog.Load("""
             [{"flag": "spinnerDefeated", "scene": "Belltown_Shrine", "gate": "right1", "boss": "Spinner Boss",
               "start": {"kind": "fsm", "object": "Spinner Boss", "fsm": "Control", "state": "Dormant", "event": "BATTLE START"},
@@ -459,7 +496,7 @@ public class BossCatalogTests {
         Assert.True(e.Release);
         Assert.False(BossCatalog.Load(SampleJson)[0].Release);
         var shipped = BossCatalog.Load(File.ReadAllText(Path.Combine("..", "..", "..", "..", "BossRule", "bosses.json")));
-        Assert.Equal(["spinnerDefeated"], shipped.Where(b => b.Release).Select(b => b.Flag));
+        Assert.Equal(["defeatedAntQueen", "spinnerDefeated"], shipped.Where(b => b.Release).Select(b => b.Flag));
     }
 
     [Fact]

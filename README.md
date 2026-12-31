@@ -39,6 +39,7 @@ You need the Steam version of the game, on Windows. Invites go through Steam.
 
 ### Reviving and finding each other
 - **Get a friend up:** if you lose your last mask with a friend in the room, you go down instead of dying. The friend stands beside you and holds Up for 3 seconds; it costs them the silk of one Bind. Outside boss fights you have 30 seconds.
+- **Steel Soul:** nobody can be got up there. A death is for good; you stay in the game and watch, and the run ends when everyone is dead. We don't recommend Steel Soul with this mod yet: a bug could end your run for good.
 - **An arrow to your friends:** when a friend isn't on your screen, an arrow shows where they are, or which exit leads to them and how many rooms away they are. F8 turns it off and on.
 
 ### Cutscenes and memories
@@ -62,6 +63,8 @@ You need the Steam version of the game, on Windows. Invites go through Steam.
 | 0.7.1 | Fixes for many of the small differences listed in 0.7's notes, and two Act 2 bosses, Trobbio and the Cogwork Dancers, the same on every screen (out) |
 | 0.7.2 | Fixes for known problems in 0.7.1's notes, the Sea of Sorrow crest first; reviving and finding each other; invite codes through Steam; then Act 2's cutscenes, memories and quests (out) |
 | 0.7.3 | Sea of Sorrow: the whole new area together (out) |
+| 0.7.4 | Every enemy, everything they throw and every random pick shared; Steel Soul with friends (out) |
+| 0.7.5 | Sea of Sorrow's bosses and Lost Lace closer to the game alone, less memory use, a menu that looks more like Silksong's |
 | 0.8 | Boss polish part 2 (Acts 2 and 3), then the small differences between screens, a group of areas at a time |
 | 0.9 | Groups of 3 and 4 tested |
 | 1.0 | The whole game |

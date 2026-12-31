@@ -59,6 +59,10 @@ internal static class LiftPicture {
     /// <summary>Where a lift told of age s ago is now.</summary>
     public static float At(float y, float speed, float age) => y + speed * Math.Min(age, GoesOnS);
 
-    /// <summary>Whether the other player's lift is drawn, rather than this game's own only: never two to be seen.</summary>
-    public static bool Shows(bool ownInUse, float apart) => !ownInUse && apart > SameU;
+    /// <summary>Whether the other player's lift is drawn: wherever this game's own is not. (0.7.4) Also while this player
+    /// rides their own or it is on its way (both): two lifts are in use then, and each player is seen on theirs.</summary>
+    public static bool Shows(bool ownInUse, float apart, bool both) => (both || !ownInUse) && apart > SameU;
+
+    /// <summary>Whether this game's own lift is not drawn beside the other player's: only one nobody uses.</summary>
+    public static bool HidesOwn(bool ownInUse, bool shows) => shows && !ownInUse;
 }

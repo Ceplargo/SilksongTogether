@@ -23,6 +23,8 @@ internal static class RoomAgain {
         BenchBells.LeftRoom();
         ClockFollow.LeftRoom();
         CopyTalk.LeftRoom();
+        PinstressTalk.LeftRoom();
+        PodFollow.LeftRoom();
         DirectorTakeover.LeftRoom();
         FightFollow.LeftRoom();
         FreeStarts.LeftRoom();
@@ -31,6 +33,7 @@ internal static class RoomAgain {
         GroundPins.LeftRoom();
         HeroHides.LeftRoom();
         JailerCatches.LeftRoom();
+        FlyGrabs.LeftRoom();
         LampFollow.LeftRoom();
         LiftPictures.LeftRoom();
         LilyTrapFollow.LeftRoom();

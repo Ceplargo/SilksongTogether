@@ -10,7 +10,7 @@ public class CutsceneCatalogTests {
     [Fact]
     public void The_shipped_catalog_loads_every_cutscene_with_its_room_fsm_and_start() {
         var entries = CutsceneCatalog.Load(Shipped);
-        Assert.Equal(62, entries.Count);  // Sea of Sorrow's 4 and its 3 trips, the Pirate Captain's four (0.7.3); the Shaman's two shrines (0.7.2); 28 cutscenes, the Bell Beast's heart's memory part and the Widow's (Memory_Needolin) (0.4 world Task 17; no Fourth Chorus heart: the game has no Memory_Silk_Heart_SongGolem); Act 2's 7 (0.5 world B Task 4); Under_20's Architect crest and Under_18's Clawline shrine (0.5 world B, UNDERSTORE); Act 2's two Silk Hearts and their memories (0.5 world B, 5d); Grand Mother Silk's ending (0.5.1 world B); the Flea Festival's opening, Abandoned_town's memento, the Ant Queen's and Coral_Tower_01's deep memories (0.6 world B); Lost Lace's ending (0.6 world B, 6b B)
+        Assert.Equal(63, entries.Count);  // the broken Second Sentinel's (0.7.4); Sea of Sorrow's 4 and its 3 trips, the Pirate Captain's four (0.7.3); the Shaman's two shrines (0.7.2); 28 cutscenes, the Bell Beast's heart's memory part and the Widow's (Memory_Needolin) (0.4 world Task 17; no Fourth Chorus heart: the game has no Memory_Silk_Heart_SongGolem); Act 2's 7 (0.5 world B Task 4); Under_20's Architect crest and Under_18's Clawline shrine (0.5 world B, UNDERSTORE); Act 2's two Silk Hearts and their memories (0.5 world B, 5d); Grand Mother Silk's ending (0.5.1 world B); the Flea Festival's opening, Abandoned_town's memento, the Ant Queen's and Coral_Tower_01's deep memories (0.6 world B); Lost Lace's ending (0.6 world B, 6b B)
         Assert.Equal(entries.Count, entries.Select(e => e.Name).Distinct().Count());
         Assert.All(entries, e => Assert.True(e.Scenes.Count > 0 && e.Object != "" && e.Fsm != "" && e.Start.Count > 0, e.Name));
     }
@@ -56,7 +56,7 @@ public class CutsceneCatalogTests {
                 "caravan_ride", "citadel_arrival", "first_sinner_intro", "double_jump", "silk_intro", "silk_heart_lacetower", "silk_heart_lacetower/memory", "silk_heart_wardboss", "silk_heart_wardboss/memory", "silk_ending", "flea_festival_intro",
                 "abandoned_town_memento", "lace_ending", "bay_opening", "bay_engine", "bay_escape", "crest_seafarer",
                 "bay_boat", "bay_boat_town", "bay_submersible",
-                "captain_town", "captain_intro", "captain_beaten", "captain_shrine" },
+                "captain_town", "captain_intro", "captain_beaten", "captain_shrine", "song_knight_wakes" },
             entries.Where(e => e.Follow).Select(e => e.Name));
         // (0.4 world Task 17) the Bell Beast's heart and its memory: each game's own Silk Heart Memory Return gives
         // its hero back; Shellwood_11b's deep memory (0.4 world Task 17 Step 4): the Flower Queen's own death in each
@@ -69,7 +69,7 @@ public class CutsceneCatalogTests {
                 "Set Finished", "End 2", "End 2", "End 2", "End 2", "End 2", "End 2", "Set Finished", "Talk End 3", "Down To Idle", null, null, null, null, null, null, null,
                 "Return Control", "Silk Enter", null, null, null, null, null, "Start Festival", null, null, null, "Wake", null, "End 2",
                 null, null, null,  // (0.7.3) a trip ends in another room, which gives the hero back
-                "End", "Battle Start", "Activate Crest Shrine", "End 2" },
+                "End", "Battle Start", "Activate Crest Shrine", "End 2", null },
             entries.Where(e => e.Follow).Select(e => e.Release));
         // (0.5.1 world B) her ending is the one cutscene a player's choice starts: the first game to choose decides
         // (0.6 world B, 6b B) and Lost Lace's: the first game to interact with her decides
@@ -118,7 +118,7 @@ public class CutsceneCatalogTests {
         // (0.7.3) and the bay's chapel: its fall ends only for a hero at the shrine; and the galleon's engine, whose blast
         // moves its hero sideways alone too
         Assert.Equal(new[] { "double_jump", "bay_opening", "bay_engine" }, entries.Where(e => e.Gather != null).Select(e => e.Name));
-        Assert.Equal(new[] { "silk_intro" }, entries.Where(e => e.FightStarts).Select(e => e.Name));
+        Assert.Equal(new[] { "first_sinner_intro", "silk_intro" }, entries.Where(e => e.FightStarts).Select(e => e.Name));
         Assert.Equal(new[] { "Needolin Lock", "Fade Atmos" }, entries.Single(e => e.Name == "double_jump").Start);
     }
 
@@ -127,7 +127,7 @@ public class CutsceneCatalogTests {
     [Fact]
     public void A_ride_is_followed_without_the_followers_hero() {
         var entries = CutsceneCatalog.Load(Shipped);
-        Assert.Equal(new[] { "mr_mushroom", "bellway_ride", "caravan_ride", "abandoned_town_memento" }, entries.Where(e => e.KeepsHero).Select(e => e.Name));
+        Assert.Equal(new[] { "mr_mushroom", "bellway_ride", "caravan_ride", "abandoned_town_memento", "song_knight_wakes" }, entries.Where(e => e.KeepsHero).Select(e => e.Name));
         var beast = entries.Single(e => e.Name == "bellway_ride");
         Assert.Equal(new[] { "Appear Delay" }, beast.Start);
         Assert.Subset(beast.Skip!.ToHashSet(), new[] { "Open map", "Fade", "Hero Jump", "Hero Fire", "Jump Sing",
@@ -139,6 +139,26 @@ public class CutsceneCatalogTests {
         Assert.False(bare[0].KeepsHero);
         Assert.Empty(bare[0].LeaveAt!);
     }
+
+    // (0.7.4) the broken Second Sentinel, given her heart by one player, wakes and leaves on every screen; the giver's own
+    // steps stay the giver's. Her row alone: every other scene plays as before
+    [Fact]
+    public void Only_the_woken_knights_scene_leaves_the_givers_steps_out() =>
+        Assert.Equal(new[] { "song_knight_wakes" }, CutsceneCatalog.Load(Shipped).Where(e => e.RoomPart).Select(e => e.Name));
+
+    [Theory]
+    [InlineData("RunDialogue", null, true)]
+    [InlineData("DisplayNPCTitle", null, true)]
+    [InlineData("HideNPCTitle", null, true)]
+    [InlineData("Tk2dPlayAnimation", "Hero", true)]
+    [InlineData("Tk2dPlayAnimationWithEvents", "Hero", true)]
+    [InlineData("ActivateGameObject", "CamLock Meet", true)]
+    [InlineData("Tk2dPlayAnimation", null, false)] // her own
+    [InlineData("ActivateGameObject", "Unlock Flash", false)]
+    [InlineData("EndDialogue", null, true)] // RoomPart closes this player's own talk with her
+    [InlineData("ActivateInteractible", null, false)]
+    public void The_givers_steps_are_the_talk_the_hero_and_the_camera(string action, string? target, bool givers) =>
+        Assert.Equal(givers, CutsceneCatalog.IsGivers(action, target));
 
     // (0.5 world B Task 4) Act 2's scenes from its rooms' dumps (NOTES 703 and 704): six story, intro and ability
     // scenes and the tube, a new kind of travel. Listed for the cutscene probe, and followed by no game until the probe
@@ -168,6 +188,8 @@ public class CutsceneCatalogTests {
         Assert.True(sinner.Follow);
         // her landing is the game that runs her's to tell (CutsceneRun); her roar in each game gives its hero back
         Assert.Equal(new[] { "Intro Land" }, sinner.BossTells);
+        Assert.Equal(new[] { "Break Out", "Shoot Down" }, sinner.TakenOver);
+        Assert.All(entries.Where(e => e != sinner), e => Assert.Empty(e.TakenOver ?? []));  // hers alone: no other scene is played again
         Assert.Empty(entries.Single(e => e.Name == "shrine_silkspear").BossTells!);
         Assert.Equal(new[] { "door_cutsceneEndLaceTower", "Boss Scene/Silk Heart" },
             CutsceneCatalog.InRoom(entries, "Song_Tower_01").Select(e => e.Object));

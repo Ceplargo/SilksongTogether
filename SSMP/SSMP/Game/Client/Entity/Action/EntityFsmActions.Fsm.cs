@@ -220,6 +220,9 @@ internal static partial class EntityFsmActions {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     private static void SendCopiedEvent(HutongGames.PlayMaker.Fsm fsm, FsmEventTarget eventTarget, string eventName) {
+        // (coop, 0.7.4) as the game's own, an event that waits out its delay ends with its enemy
+        if (fsm.GameObject == null) return;
+
         if (eventTarget.target is FsmEventTarget.EventTarget.GameObject or FsmEventTarget.EventTarget.GameObjectFSM &&
             eventTarget.gameObject != null &&
             TargetOf(fsm, eventTarget.gameObject) is { } target &&

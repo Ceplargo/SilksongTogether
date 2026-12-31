@@ -114,9 +114,12 @@ internal class EntityManager {
         MusicComponent.RegisterHooks();
         // (coop, 0.3.23) a room's random child pick leaves out SSMP's copies (Crawl_03's Crypt Worms)
         RandomChildPicks.Register();
+        // (coop, 0.7.4) a script that waits for its enemies' deaths counts none that died in the room's game
+        DeadChildren.Register();
         CopyParents.Register();
         OffscreenCrew.Register();
-        CrewRebuild.Register();
+        CrewRebuild.Register(this);
+        UnlistedLog.Register();
         // (coop, 0.7 looks) Silk Boss's Rubble Fields drop their boulders alike in every game
         SilkRubble.Register();
 
@@ -141,9 +144,11 @@ internal class EntityManager {
         FsmActionHooks.DeregisterHooks();
         MusicComponent.DeregisterHooks();
         RandomChildPicks.Deregister();
+        DeadChildren.Deregister();
         CopyParents.Deregister();
         OffscreenCrew.Deregister();
         CrewRebuild.Deregister();
+        UnlistedLog.Deregister();
         SilkRubble.Deregister();
 
         EntityFsmActions.EntitySpawnEvent -= OnGameObjectSpawned;
@@ -371,6 +376,17 @@ internal class EntityManager {
             }
         }
 
+        // (coop, 0.7.4) an airship's pirate made anew, or another game asking for it (CrewRebuild)
+        if (update.UpdateTypes.Contains(EntityUpdateType.Data) &&
+            update.GenericData.Find(data => data.Type == EntityComponentType.Anew) is { } anew) {
+            update.GenericData.Remove(anew);
+            var made = anew.Packet.ReadBool();
+            if (made == IsSceneHost) return true;  // another game's question, or one from before a takeover
+            if (IsSceneHost) CrewRebuild.Asked(entity);
+            else CrewRebuild.Follow(entity);
+            if (!_entities.TryGetValue(update.Id, out entity)) return true;
+        }
+
         // Death effects must read visibility before this same packet hides the copy.
         var hideAfterDeath = !IsSceneHost && update.UpdateTypes.Contains(EntityUpdateType.Active) &&
                              update.UpdateTypes.Contains(EntityUpdateType.Data) &&
@@ -527,6 +543,46 @@ internal class EntityManager {
                 UseStableSceneId = true
             }.Process();
         }
+
+        CrewRebuild.Learn();
+    }
+
+    /// <summary>(coop, 0.7.4) That entity's name for a log line.</summary>
+    internal string NameOf(ushort id) => _entities.TryGetValue(id, out var entity) && entity.Object.Host != null
+        ? entity.Object.Host.name : "?";
+
+    /// <summary>(coop, 0.7.4) The enemy whose original this is, also one the game has destroyed, or null.</summary>
+    internal Entity? EntityOf(GameObject? original) => ReferenceEquals(original, null)
+        ? null
+        : _entities.Values.FirstOrDefault(e => ReferenceEquals(e.Object.Host, original));
+
+    /// <summary>
+    /// (coop, 0.7.4) A new object takes over the number of an enemy that died (CrewRebuild). The scene host says so in the
+    /// same update as the new one's first states, so the server and the other games start it from nothing.
+    /// </summary>
+    internal void Renew(Entity dead, GameObject made) {
+        if (IsSceneHost) dead.SendsAnew(true);
+        var (original, copy) = (dead.Object.Host, dead.Object.Client);
+        var thrown = dead.Thrown;
+        if (thrown != null) thrown.HandsThrown = CrewRebuild.KeepsThrown();
+        dead.Destroy();
+        _entities.Remove(dead.Id);
+        if (original != null) Object.Destroy(original);
+        if (copy != null) Object.Destroy(copy);
+        var renewed = new EntityProcessor {
+            GameObject = made,
+            IsSceneHost = IsSceneHost,
+            IsSceneHostDetermined = _sceneRoleDetermined,
+            SceneHostEpoch = _sceneHostEpoch,
+            LateLoad = true,
+            SpawnedId = dead.Id
+        }.Process();
+        if (thrown is { HandsThrown: true }) {
+            if (renewed.Success && renewed.Entities[0].Thrown is { } its) its.TakesThrown(thrown);
+            else thrown.LetsCopiesGo();
+        }
+
+        if (renewed.Success && IsSceneHost) renewed.Entities[0].SendsFsmWhole();  // its FSMs ran before this
     }
 
     /// <summary>

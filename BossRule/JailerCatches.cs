@@ -120,7 +120,7 @@ internal static class JailerCatches {
 
     /// <summary>Runs a copy's switched-off FSM from that state, entered once: its own start state is that one for now, as
     /// a first enable enters the start state.</summary>
-    private static void Run(PlayMakerFSM fsm, string state) {
+    internal static void Run(PlayMakerFSM fsm, string state) {
         (fsm.Fsm.StartState, fsm.Fsm.RestartOnEnable) = (state, true);
         fsm.enabled = true;
         if (!fsm.Fsm.Started) fsm.Fsm.Start();

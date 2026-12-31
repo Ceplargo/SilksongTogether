@@ -101,15 +101,15 @@ internal static class ArenaWins {
 
         if (WonHere.Count > 0 && Time.unscaledTime >= _nextTell) {  // in the game that runs the room too
             _nextTell = Time.unscaledTime + 1f;
-            foreach (var battle in RoomScan.All<BattleScene>()) {
-                if (WonHere.Contains(PathOf(battle.transform))) ArenaStarts.TellSpeaker(battle);
+            foreach (var battle in RoomScan.Shared<BattleScene>(inactive: true)) {
+                if (battle.gameObject.activeInHierarchy && WonHere.Contains(PathOf(battle.transform))) ArenaStarts.TellSpeaker(battle);
             }
         }
 
         if (room == null || Time.unscaledTime < _nextLook || NotSceneHost?.Invoke() != true ||
             Rooms.Skipped(room, CatalogRoom)) return;
         _nextLook = Time.unscaledTime + 0.5f;
-        foreach (var battle in RoomScan.All<BattleScene>()) {
+        foreach (var battle in RoomScan.Shared<BattleScene>(inactive: true)) {
             if (!battle.isActiveAndEnabled) continue;
             var won = Won.Contains(PathOf(battle.transform)) ||
                       battle.setPDBoolOnEnd is { Length: > 0 } flag && PlayerData.instance.GetBool(flag);

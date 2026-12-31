@@ -28,6 +28,15 @@ public class ThunkFollowTests {
         Assert.False(ThunkFollow.Sticks("Vampire Gnat Sickle(Clone)", "Control", "Thunk"));
     }
 
+    [Fact]
+    public void A_pin_given_the_state_that_looks_for_its_wall_is_put_where_the_hosts_stuck() {
+        // Song Reed's: given Stick 0.05 s after the host's hit, short of the wall, its ray found none and it broke at
+        // once, 13 of 50, the host's standing in the wall for 4 s (2026-12-29_055217)
+        Assert.True(ThunkFollow.LooksForWall(rayBreaksIt: true, stands: true));
+        Assert.False(ThunkFollow.LooksForWall(rayBreaksIt: true, stands: false)); // one that flies on keeps its place
+        Assert.False(ThunkFollow.LooksForWall(rayBreaksIt: false, stands: true));
+    }
+
     [Theory]
     [InlineData("Chef Maggot Blob(Clone)")]
     [InlineData("Chef Maggot Blob High(Clone)")]

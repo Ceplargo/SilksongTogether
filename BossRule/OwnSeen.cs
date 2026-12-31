@@ -28,15 +28,51 @@ internal static class OwnSeen {
         harmony.Patch(AccessTools.Method(typeof(AreaTitleController), "Finish"),
             prefix: new HarmonyMethod(typeof(OwnSeen), nameof(TitlePrefix)),
             finalizer: new HarmonyMethod(typeof(OwnSeen), nameof(PutBack)));
+        // 0.7.4: Lace's two meetings
+        harmony.Patch(AccessTools.Method(typeof(GetPlayerDataBool), nameof(GetPlayerDataBool.OnEnter)),
+            prefix: new HarmonyMethod(typeof(OwnSeen), nameof(ReadPrefix)),
+            finalizer: new HarmonyMethod(typeof(OwnSeen), nameof(PutBack)));
+        harmony.Patch(AccessTools.Method(typeof(DeactivateIfPlayerdataTrue), "ForceEvaluate"),
+            prefix: new HarmonyMethod(typeof(OwnSeen), nameof(ObjectPrefix)),
+            finalizer: new HarmonyMethod(typeof(OwnSeen), nameof(PutBack)));
+        harmony.Patch(AccessTools.Method(typeof(DeactivateIfPlayerdataFalse), nameof(DeactivateIfPlayerdataFalse.ForceEvaluate)),
+            prefix: new HarmonyMethod(typeof(OwnSeen), nameof(ObjectPrefix)),
+            finalizer: new HarmonyMethod(typeof(OwnSeen), nameof(PutBack)));
+        harmony.Patch(AccessTools.Method(typeof(QuestPlaymakerActions.BeginQuest), "DoQuestAction"),
+            prefix: new HarmonyMethod(typeof(OwnSeen), nameof(QuestPrefix)));
+        harmony.Patch(AccessTools.Method(typeof(ConvertBoolToString), nameof(ConvertBoolToString.OnEnter)),
+            postfix: new HarmonyMethod(typeof(OwnSeen), nameof(LinePostfix)));
         harmony.Patch(AccessTools.Method(typeof(SetPlayerDataVariable), nameof(SetPlayerDataVariable.OnEnter)),
             postfix: new HarmonyMethod(typeof(OwnSeen), nameof(SetPostfix)));
         harmony.Patch(AccessTools.Method(typeof(SetBoolAction), nameof(SetBoolAction.OnEnter)),
             postfix: new HarmonyMethod(typeof(OwnSeen), nameof(SetBoolPostfix)));
+        harmony.Patch(AccessTools.PropertyGetter(typeof(GetIsCrestUnlocked), nameof(GetIsCrestUnlocked.IsTrue)),
+            postfix: new HarmonyMethod(typeof(OwnSeen), nameof(CrestPostfix)));
     }
 
-    /// <summary>Whether a missed scene plays at the player's own first visit.</summary>
+    /// <summary>Whether a missed scene plays at the player's own first visit. Not for one dead for good (0.7.4): it goes on
+    /// with its friend, in the middle of the scene too.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // own_scenes' twin switches it off with a patch (it then reads false)
-    public static bool Plays() => true;
+    public static bool Plays() => !Ghosts.Here;
+
+    /// <summary>Whether everyone who rides down in the diving bell gets Ballow's full line.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // own_scenes+bell switches it off with a patch (it then reads false)
+    public static bool TellsRiders() => true;
+
+    /// <summary>Whether Bellhart's film gets its title at a first visit too, not only when missed (0.7.4).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // own_scenes+title switches it off with a patch (it then reads false)
+    public static bool TitlesFirst() => true;
+
+    /// <summary>Whether a player who closes the crest's message at the Pirate Captain's shrine after the other gets their
+    /// hero back (0.7.4).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // probe_captain+late switches it off with a patch (it then reads false)
+    public static bool TakesLateBack() => true;
+
+    private static readonly WreckLine Wreck = new();
+
+    /// <summary>Whether a scene played again for one more player leaves its quest as it is.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // own_scenes+quest switches it off with a patch (it then reads false)
+    public static bool KeepsQuests() => true;
 
     /// <summary>Whether this game's player has seen a catalog scene, so another player's run of it is not followed.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // own_scenes+pulled switches it off with a patch (it then reads false)
@@ -54,6 +90,58 @@ internal static class OwnSeen {
         }
     }
 
+    private static void ReadPrefix(GetPlayerDataBool __instance, out FieldInfo? __state) {
+        __state = null;
+        if (__instance.boolName?.Value == WreckLine.Value) {
+            if (__instance.Fsm?.GameObject?.name != WreckLine.Owner || PlayerData.instance is not { } save || !TellsRiders()) return;
+            Wreck.Read(__instance.State?.Name, save);
+            if (Wreck.Due) __state = Hide(save, WreckLine.Value);
+            return;
+        }
+
+        if (__instance.boolName?.Value is not { } value || !OwnScenes.IsScene(value) ||
+            __instance.Fsm?.GameObject is not { } owner || PlayerData.instance is not { } pd) return;
+        if (Plays() && OwnSeenRule.HidesFromRead(pd.unlockedBossScenes, owner.scene.name, owner.name, value, pd.GetBool,
+                pd.blackThreadWorld)) {
+            __state = Hide(pd, value);
+        }
+    }
+
+    /// <summary>A dead-for-good player's too: the door has taken their hero as well.</summary>
+    private static void CrestPostfix(GetIsCrestUnlocked __instance, ref bool __result) {
+        if (!__result || __instance.Fsm?.GameObject is not { } owner || !TakesLateBack() ||
+            !OwnSeenRule.HidesCrest(owner.scene.name, owner.name, GameManager.SilentInstance?.entryGateName ?? "")) return;
+        __result = false;
+        Debug.Log("[BossRule] The captain's crest is unlocked by another player: this one's way back plays too");
+    }
+
+    private static void ObjectPrefix(MonoBehaviour __instance, string ___boolName, out FieldInfo? __state) {
+        __state = null;
+        if (Wreck.Due && ___boolName == WreckLine.Value && __instance.name == WreckLine.Loop) {
+            __state = Hide(PlayerData.instance, WreckLine.Value);
+            return;
+        }
+
+        if (___boolName is null || !OwnScenes.IsScene(___boolName) || PlayerData.instance is not { } pd || !Plays()) return;
+        if (OwnSeenRule.HidesFromObject(pd.unlockedBossScenes, __instance.gameObject.scene.name, __instance.name, ___boolName,
+                pd.blackThreadWorld) is { } value) {
+            __state = Hide(pd, value);
+        }
+    }
+
+    /// <summary>The gramophone's line is chosen; its script's own "heard" stays as it is, for it is saved for everyone.</summary>
+    private static void LinePostfix(ConvertBoolToString __instance) {
+        if (!Wreck.Due || __instance.Fsm?.GameObject?.name != WreckLine.Owner || PlayerData.instance is not { } save) return;
+        if (Wreck.Take(__instance.State?.Name, save)) __instance.stringVariable.Value = __instance.falseString.Value;
+    }
+
+    private static bool QuestPrefix(QuestPlaymakerActions.BeginQuest __instance) {
+        if (PlayerData.instance is not { } pd || !KeepsQuests() ||
+            OwnSeenRule.BeginsQuest(__instance.Fsm?.GameObject?.name ?? "", pd.GetBool)) return true;
+        __instance.Finish();
+        return false;
+    }
+
     private static void LoaderPrefix(string ___sceneNameToLoad, out FieldInfo? __state) {
         __state = PlayerData.instance is { } pd && Plays() &&
                   OwnSeenRule.HidesFromLoader(pd.unlockedBossScenes, ___sceneNameToLoad, pd.blackThreadWorld) is { } value
@@ -69,14 +157,14 @@ internal static class OwnSeen {
             : null;
     }
 
-    /// <summary>The title of a scene that plays as the player's own first visit comes up as on a first visit: the scene
+    /// <summary>The title of a scene that plays (OwnSeenRule.BringsTitle) comes up as on a first visit: the scene
     /// waits for it for good, and the game shows none in the area the player is in already, nor in a visited one right
     /// after a join.</summary>
     private static void TitlePrefix(AreaTitleController __instance, out FieldInfo? __state) {
         __state = null;
         if (!Plays() || PlayerData.instance is not { } pd ||
-            OwnSeenRule.HidesFromLoader(pd.unlockedBossScenes, __instance.gameObject.scene.name, pd.blackThreadWorld)
-                is not { } value || !pd.GetBool(value)) return;
+            !OwnSeenRule.BringsTitle(pd.unlockedBossScenes, __instance.gameObject.scene.name, pd.GetBool, pd.blackThreadWorld,
+                ClockFollow.Connected?.Invoke() == true && TitlesFirst())) return;
         var area = Traverse.Create(__instance).Field("currentAreaData"); // a private struct: Harmony cannot hand it over
         if (area.Field("Identifier").GetValue<string>() == pd.currentArea) pd.currentArea = "";
         if (area.Field("VisitedBool").GetValue<string>() is { Length: > 0 } visited) __state = Hide(pd, visited);

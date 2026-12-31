@@ -64,6 +64,11 @@ internal class ModServerManager : ServerManager {
     /// </summary>
     private volatile bool _friendLeft;
 
+    /// <summary>(coop, 0.7.4) The mod save of the slot this game hosts, and the lock around its writes.</summary>
+    private string _modSavePath = "";
+
+    private readonly object _modSaveLock = new();
+
     public ModServerManager(
         NetServer netServer,
         PacketManager packetManager,
@@ -75,6 +80,7 @@ internal class ModServerManager : ServerManager {
         _uiManager = uiManager;
         _modSettings = modSettings;
         _settingsCommand = new SettingsCommand(this, InternalServerSettings);
+        SteelAlone.AuthKey = () => _modSettings.AuthKey;
     }
 
     /// <inheritdoc />
@@ -98,10 +104,12 @@ internal class ModServerManager : ServerManager {
             OnRequestServerStartHost(port, _modSettings.FullSynchronisation, transportType);
         };
         _uiManager.RequestServerStopHostEvent += OnStopHost;
+        _uiManager.LeaveHostingEvent += OnLeaveHosting;
 
         // (coop, 0.7) On for as long as the game runs, not taken off at a server stop: only this puts it on, so a second
         // hosting in the same game wrote no friends' data with the host's saves. OnGameSave does nothing with no server.
         EventHooks.GameManagerSaveGame += OnGameSave;
+        EventHooks.GameManagerStartNewGame += OnNewGame;
         SaveManager.LoadoutSettled += number => {
             lock (ServerSaveData) {
                 ServerSaveData.Loadouts.Settle(number);
@@ -131,16 +139,17 @@ internal class ModServerManager : ServerManager {
 
         if (fullSynchronisation) {
             var profileId = global::GameManager.instance.profileID;
-            var modSavePath = Path.Combine(FileUtil.GetConfigPath(), $"user{profileId}.modsav");
+            var modSavePath = _modSavePath = Path.Combine(FileUtil.GetConfigPath(), $"user{profileId}.modsav");
 
             var modSaveFile = LoadModSave(modSavePath);
 
-            // A mod save of an earlier game in this slot: the host's save has less play time than it recorded
-            if (modSaveFile != null &&
-                ModSaveLifecycle.ShouldArchive(modSaveFile.HostPlayTime, PlayerData.instance.playTime)) {
+            // A mod save of an earlier game in this slot
+            if (modSaveFile != null && OtherSaves(modSaveFile)) {
                 MoveAside(modSavePath, "old");
                 modSaveFile = null;
             }
+
+            SlotDraws = modSaveFile?.Draws ?? SlotDraws;
 
             // The save keeps the item sharing value it was first hosted with; it must be known before the save data
             // is split into shared and per-player values
@@ -164,13 +173,24 @@ internal class ModServerManager : ServerManager {
                 }
             }
 
+            // (0.7.4) before the host's crests and lockets are read: slots each player had opened alone are everyone's
+            var serverSave = modSaveFile?.ToServerSaveData();
+            if (InternalServerSettings.ItemSharing) {
+                try {
+                    OpenSlots.JoinOldSave(PlayerData.instance.unlockedBossScenes ??= [], serverSave?.PlayerLoadouts(_modSettings.AuthKey) ?? []);
+                } catch (Exception e) {
+                    Logging.Logger.Error($"Could not open the friends' crest slots for everyone:\n{e}");
+                }
+            }
+
             // Get the global save data from the save manager, which obtains the global save data from the loaded
             // save file that the user selected
             ServerSaveData.GlobalSaveData = SaveManager.GetCurrentSaveData(true, InternalServerSettings.ItemSharing);
 
             // Load remote players' player-specific data from disk for the current profile ID
-            if (modSaveFile != null) {
-                var serverSave = modSaveFile.ToServerSaveData();
+            ServerSaveData.Dead = serverSave?.Dead ?? [];
+            ServerSaveData.Names = serverSave?.Names ?? new Dictionary<string, string>();
+            if (serverSave != null) {
                 ServerSaveData.PlayerSaveData = serverSave.PlayerSaveData;
                 ServerSaveData.GlobalSaveData = ModSaveLifecycle.MergeGlobalSaveData(
                     ServerSaveData.GlobalSaveData,
@@ -257,6 +277,13 @@ internal class ModServerManager : ServerManager {
     }
 
     /// <summary>
+    /// (coop, 0.7.4) The host joins another game. Its save and the friends' data were just written together
+    /// (OwnSave.Begin), and nothing is written here: the friends' data would then be newer than the host's save.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] // host_joins' twin skips it
+    private void OnLeaveHosting() => Stop(Networking.Packet.Data.DisconnectReason.HostJoins);
+
+    /// <summary>
     /// (coop, 0.7) host_quit_saves' twin switch: CoopQA skips it, and the quit writes nothing, as before.
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -280,6 +307,7 @@ internal class ModServerManager : ServerManager {
             WriteModSave(saveSlot);
         } catch (Exception e) {
             Logging.Logger.Error($"Could not save remote players' save data to disk: {e}");
+            OwnSave.FriendsWritten = false;
         }
     }
 
@@ -287,8 +315,8 @@ internal class ModServerManager : ServerManager {
     /// While friends are in, save the host's game every few minutes and when a friend leaves, with the game's own save
     /// (as quitting does): its save hook writes the friends' save data in the same moment, so after a crash the world
     /// and everyone's things come back in step (upstream review #5: friends' progress reached disk only at the host's
-    /// bench). Only while the host's hero is in control (not dead, watching a fight, in a cutscene, between rooms or
-    /// paused); otherwise it waits. Looks once a second.
+    /// bench). Only while the host's hero is in control (not dead, watching a fight, in a cutscene or between rooms)
+    /// or (0.7.4) at rest, at a bench or in the pause menu; otherwise it waits. Looks once a second.
     /// </summary>
     private void AutoSaveIfDue() {
         var now = UnityEngine.Time.unscaledTimeAsDouble;
@@ -299,10 +327,13 @@ internal class ModServerManager : ServerManager {
         _nextAutoSaveCheck = now + 1;
         var gm = global::GameManager.instance;
         var hero = HeroController.SilentInstance;
-        var inControl = gm != null && gm.GameState == GlobalEnums.GameState.PLAYING && !gm.IsInSceneTransition &&
-                        !gm.isPaused && hero != null && hero.acceptingInput && !hero.controlReqlinquished &&
-                        !hero.cState.dead && !hero.cState.transitioning && !hero.cState.hazardRespawning &&
-                        PlayerData.instance.health > 0;
+        var pd = PlayerData.instance;
+        var inControl = gm != null && !gm.IsInSceneTransition && hero != null && !hero.cState.dead &&
+                        !hero.cState.transitioning && !hero.cState.hazardRespawning && pd.health > 0 &&
+                        (gm.GameState == GlobalEnums.GameState.PLAYING && !gm.isPaused && hero.acceptingInput &&
+                         !hero.controlReqlinquished ||
+                         SavesAtRest() && CoopAutoSave.AtRest(OwnSave.Allowed(gm), pd.atBench, gm.isPaused,
+                             hero.controlReqlinquished, pd.isInventoryOpen));
         var hostAuthKey = _modSettings.AuthKey;
         var friends = Players.Count(player => player.AuthKey != hostAuthKey);
         if (!CoopAutoSave.Due(now, _lastSave, friends, _friendLeft, inControl)) {
@@ -315,6 +346,10 @@ internal class ModServerManager : ServerManager {
         gm!.SaveGame(null);
     }
 
+    /// <summary>(coop, 0.7.4) crash_save+rest's twin switch: off, no autosave at a bench or in the pause menu.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static bool SavesAtRest() => true;
+
     /// <summary>
     /// Write the remote players' save data and the save's item sharing value to the slot's mod save.
     /// </summary>
@@ -322,7 +357,8 @@ internal class ModServerManager : ServerManager {
     private void WriteModSave(int saveSlot) {
         // Create a copy of ServerSaveData for serialization; network updates write it on another thread
         ModSaveFile modSaveFile;
-        var inGame = new HashSet<string>(Players.Select(player => player.AuthKey));
+        // (0.7.4) what one dead for good carried is gone: their deliveries start over too
+        var inGame = new HashSet<string>(Players.Where(player => !player.Dead).Select(player => player.AuthKey));
         lock (ServerSaveData) {
             modSaveFile = ModSaveFile.FromServerSaveData(ServerSaveData);
             // (coop, 0.3.22) carriers are kept; the items of players not in the game reset at the next start
@@ -332,6 +368,7 @@ internal class ModServerManager : ServerManager {
 
         modSaveFile.ItemSharing = InternalServerSettings.ItemSharing;
         modSaveFile.HostPlayTime = PlayerData.instance.playTime;
+        modSaveFile.Draws = ModSaveLifecycle.Recorded(OwnDraws(), SlotDraws, modSaveFile.Draws);
 
         // Filter out the host player's auth key to avoid duplicate/redundant data in the remote players' file
         var hostAuthKey = _modSettings.AuthKey;
@@ -345,6 +382,46 @@ internal class ModServerManager : ServerManager {
         }
 
         var modSavePath = Path.Combine(configPath, $"user{saveSlot}.modsav");
+        lock (_modSaveLock) {
+            lock (ServerSaveData) modSaveFile.Dead = ServerSaveData.Dead.ToList();  // a death since the copy above
+            Write(modSaveFile, modSavePath);
+        }
+
+        Logging.Logger.Info($"Remote players' save data successfully written to {modSavePath}");
+    }
+
+    /// <summary>Whether a mod save belongs to another save than the one loaded (<see cref="ModSaveLifecycle.Anothers"/>).</summary>
+    internal static bool OtherSaves(ModSaveFile file) =>
+        ModSaveLifecycle.Anothers(file.Draws, OwnDraws(), file.HostPlayTime, PlayerData.instance.playTime);
+
+    /// <summary>
+    /// The draws last known to be in the slot itself: of the save the game wrote last (<see cref="OwnSave.Register"/>), or of the
+    /// mod save the hosting began with.
+    /// </summary>
+    internal static string? SlotDraws;
+
+    /// <summary>The loaded save's draws; of the three rooms the names alone, as a find changes the rest.</summary>
+    internal static string? OwnDraws() {
+        var pd = PlayerData.instance;
+        return ModSaveLifecycle.Draws(pd.mossBerryValueList, pd.GrubFarmerMimicValueList,
+            pd.SteelQuestSpots?.Where(spot => spot != null).Select(spot => spot.SceneName));
+    }
+
+    /// <summary>
+    /// (coop, 0.7.4) A new game in a slot: the mod save of the game before it goes aside at once, or a Steel Soul run that was
+    /// over would end the new one too.
+    /// </summary>
+    private static void OnNewGame() {
+        var slot = global::GameManager.instance.profileID;
+        if (slot <= 0) return;  // a friend's game has no slot
+        try {
+            MoveAside(Path.Combine(FileUtil.GetConfigPath(), $"user{slot}.modsav"), "old");
+        } catch (Exception e) {
+            Logging.Logger.Error($"Could not move slot {slot}'s old mod save aside at a new game: {e}");
+        }
+    }
+
+    internal static void Write(ModSaveFile modSaveFile, string modSavePath) {
         var tmpPath = modSavePath + ".tmp";
         File.WriteAllText(tmpPath, JsonConvert.SerializeObject(modSaveFile, Formatting.Indented));
 
@@ -354,8 +431,32 @@ internal class ModServerManager : ServerManager {
         } else {
             File.Move(tmpPath, modSavePath);
         }
+    }
 
-        Logging.Logger.Info($"Remote players' save data successfully written to {modSavePath}");
+    /// <inheritdoc />
+    public override bool SteelSoul =>
+        FullSynchronisation && PlayerData.instance is { permadeathMode: not GlobalEnums.PermadeathModes.Off };
+
+    /// <summary>
+    /// (coop, 0.7.4) The death goes into the mod save as it lies on disk, nothing else in it changed: the friends' things
+    /// there stay in step with the host's own save, which follows as soon as the host's hero is free.
+    /// </summary>
+    protected override void KeepDead() {
+        try {
+            lock (_modSaveLock) {
+                if (LoadModSave(_modSavePath) is not { } modSaveFile) return;
+                lock (ServerSaveData) {
+                    modSaveFile.Dead = ServerSaveData.Dead.ToList();
+                    modSaveFile.Names = new Dictionary<string, string>(ServerSaveData.Names);
+                }
+
+                Write(modSaveFile, _modSavePath);
+            }
+        } catch (Exception e) {
+            Logging.Logger.Error($"Could not write the death to the mod save: {e}");
+        }
+
+        _friendLeft = true;
     }
 
     /// <summary>
@@ -363,7 +464,7 @@ internal class ModServerManager : ServerManager {
     /// </summary>
     /// <param name="modSavePath">The path of the mod save.</param>
     /// <returns>The mod save, or null if there is none or it could not be read.</returns>
-    private static ModSaveFile? LoadModSave(string modSavePath) {
+    internal static ModSaveFile? LoadModSave(string modSavePath) {
         if (!File.Exists(modSavePath)) {
             return null;
         }
@@ -385,8 +486,8 @@ internal class ModServerManager : ServerManager {
     /// Rename a mod save to "[path].[reason]-[yyyyMMddHHmmss]", never over an earlier one.
     /// </summary>
     private static void MoveAside(string modSavePath, string reason) {
-        var newPath = ModSaveLifecycle.ArchivePath(modSavePath, reason, DateTime.Now, File.Exists);
-        File.Move(modSavePath, newPath);
-        Logging.Logger.Info($"Moved mod save {modSavePath} to {newPath}");
+        if (ModSaveLifecycle.SetAside(modSavePath, reason, DateTime.Now) is { } newPath) {
+            Logging.Logger.Info($"Moved mod save {modSavePath} to {newPath}");
+        }
     }
 }

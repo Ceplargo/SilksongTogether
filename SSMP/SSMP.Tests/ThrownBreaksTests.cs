@@ -21,4 +21,14 @@ public class ThrownBreaksTests {
         Assert.False(ThrownBreaks.Applies(2, 2, 9, 8));
         Assert.False(ThrownBreaks.Applies(2, 2, 2, 8));
     }
+
+    // 0.7.4: what broke here hurts nobody here again, whatever word is still on its way
+    [Theory]
+    [InlineData(true, false, true, true, false)]   // its hurt box went off with the break: an older "on" leaves it off
+    [InlineData(true, true, true, true, true)]     // still on by its own script: left on
+    [InlineData(false, true, true, true, false)]   // the host's off is taken
+    [InlineData(true, false, false, true, true)]   // a picture follows as ever
+    [InlineData(true, false, true, false, true)]   // not broken here, or thrown again from the pool: a new copy
+    public void A_copy_that_broke_here_is_not_made_to_hurt_again(bool hostOn, bool isOn, bool hurtBox, bool broke, bool on) =>
+        Assert.Equal(on, ThrownBreaks.GivesOn(hostOn, isOn, hurtBox, broke));
 }

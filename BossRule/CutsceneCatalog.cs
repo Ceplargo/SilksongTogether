@@ -24,13 +24,15 @@ namespace BossRule;
 /// (0.7.2) A scene that plays at one place of a large room (<c>gather</c>: its FSM's variable that holds the place's
 /// region; the double jump's tuning fork): a following game's hero elsewhere in the room is brought there as it starts,
 /// for the scene moves it sideways alone.
-/// (0.7.2) An intro its fight's gate starts in the game that runs the boss (<c>fight_starts</c>: Grand Mother Silk's),
+/// (0.7.2) An intro its fight's gate starts in the game that runs the boss (<c>fight_starts</c>: Grand Mother Silk's, the First Sinner's),
 /// with no press there to take that game's hero: held as the presser's is, to the release.
 /// (0.7.3) A scene on a boss (<c>on_copy</c>: the Pirate Captain's talks and shrine, his children, whose own machines run
 /// in every game): in a game that does not run him the live one is on SSMP's copy of him.
 /// (0.7.3) The save values it sets (<c>values</c>): a player who has seen one's scene is not pulled into it (OwnSeenRule).
 /// (0.7.3) A trip by boat or submersible (<c>trip</c>): every player in the room goes to the place its rider picked, each
 /// game by its own script's timers (TripRule).
+/// (0.7.4) States that move the boss itself (<c>taken_over</c>: the First Sinner's Break Out and Shoot Down): a game that takes
+/// the room over in one of them plays them again from the first (<see cref="CutsceneRun.TakesOver"/>).
 /// The catalog's other fields (kind, how, probe, check, note) are the tests' and the list's.
 /// </summary>
 internal record CutsceneEntry(string Name, IReadOnlyList<string> Scenes, string Object, string Fsm,
@@ -39,7 +41,7 @@ internal record CutsceneEntry(string Name, IReadOnlyList<string> Scenes, string 
     CutsceneEnter? Enter = null, IReadOnlyList<string>? BossTells = null, bool OneChoice = false,
     bool ByDoor = false, string? Gather = null, bool FightStarts = false,
     bool OnCopy = false, IReadOnlyList<string>? Values = null,
-    bool Trip = false);
+    bool Trip = false, bool RoomPart = false, IReadOnlyList<string>? TakenOver = null);
 
 /// <summary>A memory a game whose cutscene FSM is off enters itself: at the leader's <c>State</c>, that state's own
 /// scene change (the Widow's To Memory Scene: BeginSceneTransition to Memory_Needolin by door_wakeOnGround).</summary>
@@ -79,7 +81,9 @@ internal static class CutsceneCatalog {
             (bool?) e["fight_starts"] ?? false,
             OnCopy: (bool?) e["on_copy"] ?? false,
             Values: e["values"]?.Select(s => (string) s!).ToList() ?? new List<string>(),
-            Trip: (bool?) e["trip"] ?? false);
+            Trip: (bool?) e["trip"] ?? false,
+            RoomPart: (bool?) e["room_part"] ?? false,
+            TakenOver: e["taken_over"]?.Select(s => (string) s!).ToList() ?? new List<string>());
         yield return entry;
         if (e["memory"] is JObject m) {
             yield return new CutsceneEntry(entry.Name + MemoryPart, new List<string> { (string) m["scene"]! },
@@ -96,6 +100,13 @@ internal static class CutsceneCatalog {
     /// (<c>on_copy</c>) that child of the copy, a root object of the scene ("Bay Pirate Boss(Clone)/Final Defeat NPC").</summary>
     public static bool IsAt(CutsceneEntry entry, string path) => path == entry.Object ||
         entry.OnCopy && MultiHitPath.IsCopy(path) && MultiHitPath.Names(entry.Object, MultiHitPath.Of(path));
+
+    /// <summary>(0.7.4) Whether a step of a scene is the other player's own (<c>room_part</c>): its talk's box and title,
+    /// what it plays on the hero, the talk's camera.</summary>
+    /// <param name="action">The step's type name.</param>
+    /// <param name="target">The variable that names its object, or null: the script's own object.</param>
+    public static bool IsGivers(string action, string? target) =>
+        action is "RunDialogue" or "EndDialogue" or "DisplayNPCTitle" or "HideNPCTitle" || target is "Hero" or "CamLock Meet";
 
     /// <summary>The entries that play in a room.</summary>
     public static IEnumerable<CutsceneEntry> InRoom(IEnumerable<CutsceneEntry> entries, string scene) =>

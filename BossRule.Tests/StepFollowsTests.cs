@@ -23,17 +23,6 @@ public class StepFollowsTests {
         Assert.Equal(-1, StepFollows.KindOf("Zap Worm Lightning A", "hornet_multi_wounder"));
     }
 
-    // 0.7.1: each spike of the holder that rises waits 1 to 1.2 s of its own roll, so it rose up to 0.24 s apart in the two games
-    [Fact]
-    public void Only_a_roar_spike_under_its_holder_waits_alike_in_every_game() {
-        Assert.True(StepFollows.WaitsAlike("Spike Holder 2", "Coral Spike", "Control"));
-        Assert.True(StepFollows.WaitsAlike("Spike Holder 3", "Coral Spike (5)", "Control"));
-        Assert.False(StepFollows.WaitsAlike(null, "Coral Spike Goomba", "Control"));
-        Assert.False(StepFollows.WaitsAlike("Enemies", "Coral Spike", "Control"));
-        Assert.False(StepFollows.WaitsAlike("Spike Holder 2", "Coral Spike", "Set Defeated"));
-        Assert.False(StepFollows.WaitsAlike("Spike Holder 2", "Dust Barrier", "Control"));
-    }
-
     [Fact]
     public void A_following_game_leaves_only_the_steps_own_events_to_the_scene_host() {
         var plat = StepFollows.KindOf("Understore Grind Plat (1)", "Control");
@@ -173,6 +162,19 @@ public class StepFollowsTests {
         Assert.False(StepFollows.Picks(control));
         Assert.False(StepFollows.Restarts(control, sceneHost: true, state: "Can Die", secondsIn: 10f));
     }
+
+    // 0.7.4, NOTES 4407: Under_06's chutes stood for good once the player whose game ran the room walked out
+    [Theory]
+    [InlineData("junk_chute_ manual", "START", true)]
+    [InlineData("junk_chute_ manual (3)", "STOP", true)]
+    [InlineData("junk_chute_ manual L", "STOP", true)]  // it flows on its own clock's 1 s
+    [InlineData("junk_chute_ manual L", "START", false)]  // its controller's, sent again with the next pattern
+    [InlineData("junk_chute_ manual R", "START", false)]
+    [InlineData("Understore Grind Plat", "DROP SELF", false)]  // Restarts
+    [InlineData("Zap Worm Lightning A", "ENTER", false)]
+    [InlineData("Spike Holder 1", "SPIKE UP", false)]  // the next roar picks again
+    public void A_chutes_step_left_to_a_player_who_went_is_given_at_the_takeover(string name, string step, bool given) =>
+        Assert.Equal(given, StepFollows.GivesLeft(name, step));
 
     // 0.7.1 looks, NOTES 3212: the Coral King's Uppercut Spear stands 8.21 units beside "the hero", each game's own, so
     // it rose in another place on each screen. Its own SPEAR still raises it in every game (a lost word leaves it where

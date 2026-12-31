@@ -28,7 +28,10 @@ internal abstract class TypedEntries {
     /// The getters for a container type, or null where it has no Enumerate() or Dictionary of (string, struct data), or
     /// they can't be made: the caller then reads by reflection, as before.
     /// </summary>
-    public static TypedEntries? For(Type containerType, ComplexFieldSpec spec) {
+    /// <param name="computed">The members the data has no field for: each a Func of the data's type to int.</param>
+    public static TypedEntries? For(
+        Type containerType, ComplexFieldSpec spec, IReadOnlyDictionary<string, Delegate>? computed = null
+    ) {
         try {
             var container = Expression.Parameter(containerType, "container");
             Expression? source = containerType.GetMethod("Enumerate", Type.EmptyTypes) is { } enumerate
@@ -41,7 +44,8 @@ internal abstract class TypedEntries {
             }
 
             return (TypedEntries) Activator.CreateInstance(
-                typeof(TypedEntries<,>).MakeGenericType(containerType, dataType), container, source, spec
+                typeof(TypedEntries<,>).MakeGenericType(containerType, dataType), container, source, spec,
+                computed ?? new Dictionary<string, Delegate>()
             )!;
         } catch (Exception) {
             return null;
@@ -64,12 +68,19 @@ internal sealed class TypedEntries<TContainer, TData> : TypedEntries where TData
     private readonly Dictionary<string, Func<TData, int>> _members = new();
     private readonly Func<TData, string, int?> _value;
 
-    public TypedEntries(ParameterExpression container, Expression source, ComplexFieldSpec spec) {
+    public TypedEntries(
+        ParameterExpression container, Expression source, ComplexFieldSpec spec, IReadOnlyDictionary<string, Delegate> computed
+    ) {
         _entries = Expression.Lambda<Func<TContainer, IEnumerable<KeyValuePair<string, TData>>>>(
             Expression.Convert(source, typeof(IEnumerable<KeyValuePair<string, TData>>)), container
         ).Compile();
         var data = Expression.Parameter(typeof(TData), "data");
         foreach (var member in spec.MemberNames) {
+            if (computed.TryGetValue(member, out var made)) {
+                _members[member] = (Func<TData, int>) made;
+                continue;
+            }
+
             if (typeof(TData).GetField(member) is not { } field) {
                 continue;
             }

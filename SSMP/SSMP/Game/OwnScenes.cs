@@ -21,7 +21,9 @@ public static class OwnScenes {
         ["SeenLastJudgeGateOpen"] = "visitedCitadel",
         ["visitedCitadel"] = null,
         ["SeenBelltownCutscene"] = null, // Bellhart's arrival
-        ["bayIntroSequenceCompleted"] = null // the Sea of Sorrow's opening, from the chapel to the bay's house
+        ["bayIntroSequenceCompleted"] = null, // the Sea of Sorrow's opening, from the chapel to the bay's house
+        ["laceMeetCitadel"] = null, // (0.7.4) Lace in the Citadel's halls
+        ["encounteredLaceBlastedBridge"] = null // (0.7.4) Lace at the Blasted Steps, or in the Sinner's Road in their place
     };
 
     private const string UnseenMark = "unseen:";

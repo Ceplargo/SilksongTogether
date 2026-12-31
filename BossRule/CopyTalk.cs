@@ -13,7 +13,8 @@ namespace BossRule;
 /// host, SSMP's copy of him has its talk FSM switched on while the real one waits for a talk: its player reads the game's
 /// own lines there, with the copy's body left to SSMP. Its result goes to the scene host's game: Garmond's spar starts,
 /// the knight leaves. Meanwhile that game's own talk is off. While the spar is on, every player in the room has the place
-/// to wake his Setup 1 gives his runner's alone.
+/// to wake his Setup 1 gives his runner's alone. (0.7.4) The Second Sentinel's fight begins once a copy's talk with her is
+/// through; her wake is the start the gate holds until everyone is in (StartGate).
 /// </summary>
 internal static class CopyTalk {
     private const float AskEvery = 0.5f;
@@ -42,13 +43,14 @@ internal static class CopyTalk {
     private static string _told = "";
     private static bool _held;  // its own talk put off for another player's
     private static bool _broken;  // its player's press, under way as that talk began, broken off
+    private static bool _through;  // the Second Sentinel's talk is, in the game of the player who had it
     private static FsmFloat? _leaveAt;  // how far the knight lets his player go
     private static float _leaveWas;
     private static float _stood;  // how long he has stood over the player he beat
 
     private static (string Waits, bool Spar, string Who)? _word;  // the scene host's state, in the other games
     private static string? _offered;
-    private static bool _talking, _readied;
+    private static bool _talking, _readied, _woke;
     private static bool _beaten;  // this player woke from a spar lost to him, and he has not spoken of it yet
 
     private static string Me => Username?.Invoke() ?? "";
@@ -110,8 +112,13 @@ internal static class CopyTalk {
             case Start:
                 Send?.Invoke(_scene!, $"{Prefix}{No}|{who}");
                 break;
+            case Up when talker == Sentinel && _turn.Who == who:
+                WakeHer();
+                break;
             case End when _turn.Give(who):
                 FreeKnight();
+                _through = talker == Sentinel;
+                if (_through) WakeHer();  // back asleep as this game's own talk gave way to one begun at her bow
                 if (talker == Knight && _body.ActiveStateName is "Idle" or "Wake" or "Bow To Idle" or "Bowing Idle" or "Sing" or "Sing End") {
                     _body.SetState("Leave Antic");
                 }
@@ -129,6 +136,12 @@ internal static class CopyTalk {
     private static void RunHost(Talker talker) {
         _beaten = false;  // his own talk here knows
         FreeWinner(talker);
+        if (_through && _body!.ActiveStateName == "Bowing") {
+            _through = false;
+            _body.SetState(talker.Done);
+        }
+
+        var waits = _through ? "" : Waits(talker, _body!.ActiveStateName);
         if (_turn.Who == "" && _npc!.IsRunningDialogue) _turn.Take(Me, true);
         else if (_turn.Who == Me && !_npc!.IsRunningDialogue) _turn.Give(Me);
         if (_turn.Who != "" && _turn.Who != Me) {
@@ -138,17 +151,17 @@ internal static class CopyTalk {
             if (_npc.IsRunningDialogue && !_broken) {
                 _broken = true;
                 _npc.ForceEndDialogue();
-                _fsm!.SetState(talker == Garmond ? "Idle" : "Bowing Idle");
+                _fsm!.SetState(talker == Garmond ? "Idle" : talker == Sentinel ? "Sleeping" : "Bowing Idle");
                 Debug.Log($"[BossRule] {talker.Body}: this player's talk gives way to {_turn.Who}'s");
             }
         } else if (_held) {
             _held = _broken = false;
-            if (Waits(talker, _body!.ActiveStateName) != "") _npc!.Activate();
+            if (waits != "") _npc!.Activate();
         }
 
         var spar = Sparring(talker, _body!.ActiveStateName, _body.FsmVariables.FindFsmBool("Hero Battle")?.Value == true);
         Wake(spar);
-        var word = Word(Waits(talker, _body.ActiveStateName), _turn.Who, spar);
+        var word = Word(waits, _turn.Who, spar);
         if (word == _told) return;
         _told = word;
         Send?.Invoke(_scene!, Prefix + word);
@@ -175,6 +188,11 @@ internal static class CopyTalk {
 
         Wake(word.Spar);
         if (_talking) {
+            if (talker == Sentinel && !_woke && _fsm!.ActiveStateName == "Wake") {
+                _woke = true;
+                Send?.Invoke(_scene!, $"{Prefix}{Up}|{Me}");
+            }
+
             if (_fsm!.ActiveStateName == talker.Done) Finish(talker == Garmond ? Yes : End);
             else if (!_npc!.IsRunningDialogue && _fsm.ActiveStateName == "Idle") Finish(End);
             return;
@@ -201,6 +219,7 @@ internal static class CopyTalk {
 
         if (_offered == null || !_npc!.IsRunningDialogue) return;
         _talking = true;
+        _woke = false;
         Send?.Invoke(_scene!, $"{Prefix}{Start}|{Me}");
     }
 
@@ -258,6 +277,10 @@ internal static class CopyTalk {
             }
         }
 
+        foreach (var action in talker == Sentinel ? HerTalk.SelectMany(s => _fsm!.Fsm.GetState(s)?.Actions ?? []) : []) {
+            if (action is not (RunDialogue or EndDialogue or ActivateInteractible or Wait)) action.Enabled = false;
+        }
+
         if (_fsm!.Fsm.GetState(talker.Done) is not { } done) return;
         done.Transitions = [];
         foreach (var action in done.Actions) {
@@ -276,7 +299,7 @@ internal static class CopyTalk {
         _body = RoomScan.All<PlayMakerFSM>(true).FirstOrDefault(f => f.name == name && f.FsmName == "Control");
         var at = _body == null ? null : talker.Child == "" ? _body.transform : _body.transform.Find(talker.Child);
         if (at == null) return false;
-        _fsm = at.GetComponents<PlayMakerFSM>().FirstOrDefault(f => f.FsmName == talker.Fsm);
+        _fsm = talker.Fsm == "Control" ? _body : at.GetComponents<PlayMakerFSM>().FirstOrDefault(f => f.FsmName == talker.Fsm);
         _npc = at.GetComponent<PlayMakerNPC>();
         _readied = false;
         return _fsm != null && _npc != null;
@@ -292,6 +315,11 @@ internal static class CopyTalk {
     /// <summary>Whether the copy's talk knows of a lost spar. Not inlined: a check's red skips it (it then reads false).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Remembers() => true;
+
+    /// <summary>As by a sound: she then bows and waits.</summary>
+    private static void WakeHer() {
+        if (_body!.ActiveStateName == "Sleeping") _body.SendEvent("WAKE");
+    }
 
     private static void HoldKnight() {
         if (_leaveAt != null || _body!.Fsm.GetState("Bowing Idle")?.Actions.OfType<FloatCompare>().FirstOrDefault() is not { } far) return;
@@ -313,7 +341,7 @@ internal static class CopyTalk {
         _told = "";
         _word = null;
         _offered = null;
-        _talking = _readied = _held = _broken = false;
+        _talking = _readied = _held = _broken = _through = false;
         _looks = 0;
         _next = 0f;
     }

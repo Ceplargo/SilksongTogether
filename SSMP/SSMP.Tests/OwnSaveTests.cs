@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using SSMP.Game.Client.Save;
 using Xunit;
 using Step = SSMP.Game.Client.Save.OwnSave.Step;
@@ -17,14 +18,77 @@ public class OwnSaveTests {
     [Fact]
     public void Nothing_is_saved_from_inside_a_session() => Assert.False(OwnSave.Needed(true, 1, true));
 
-    [Fact]
-    public void A_host_in_their_game_takes_no_join() => Assert.True(OwnSave.HostStays(true, true));
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]  // the ending's or the quit's way to the menu: the session is left already
+    [InlineData(true, 1)]
+    public void A_friends_game_saves_nothing_of_the_hosts(bool connected, int slot) =>
+        Assert.True(OwnSave.Skips(hosting: false, connected, slot));
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void A_players_own_game_saves(int slot) => Assert.False(OwnSave.Skips(hosting: false, connected: false, slot));
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    public void A_host_always_saves(bool connected, int slot) => Assert.False(OwnSave.Skips(hosting: true, connected, slot));
 
     [Fact]
-    public void A_player_who_does_not_host_may_join() => Assert.False(OwnSave.HostStays(false, true));
+    public void A_hosts_save_is_written_then_the_hosting_stops_then_the_join() {
+        var save = new OwnSave(100);
+        Assert.Equal(Step.Save, save.Next(100, false, true, false, hosting: true));
+        Assert.Equal(Step.Wait, save.Next(100.5, false, true, false, hosting: true));
+        save.Answered(true);
+        Assert.Equal(Step.StopHosting, save.Next(101, false, true, false, hosting: true));
+        Assert.Equal(Step.Join, save.Next(101, false, true, false, hosting: false));
+    }
 
     [Fact]
-    public void At_the_menu_nobody_is_held_back() => Assert.False(OwnSave.HostStays(true, false));
+    public void Another_save_still_being_written_keeps_the_hosting_on() {
+        var save = Saving(100);
+        save.Answered(true);
+        Assert.Equal(Step.Wait, save.Next(101, false, true, false, writing: true, hosting: true));
+        Assert.Equal(Step.StopHosting, save.Next(102, false, true, false, hosting: true));
+    }
+
+    [Fact]
+    public void A_host_whose_save_failed_hosts_on_and_does_not_join() {
+        var save = Saving(100);
+        save.Answered(false);
+        Assert.Equal(Step.Refuse, save.Next(100.5, false, true, false, hosting: true));
+        Assert.Equal(Step.Refuse, Saving(100).Next(100 + OwnSave.SaveSeconds, false, true, false, hosting: true));
+        Assert.Contains("You are still hosting", OwnSave.Refusal(hosting: true));
+        Assert.DoesNotContain("hosting", OwnSave.Refusal(hosting: false));
+    }
+
+    [Fact]
+    public void A_host_with_no_moment_to_save_hosts_on_and_does_not_join() {
+        var save = new OwnSave(100);
+        Assert.Equal(Step.Wait, save.Next(101, false, false, false, hosting: true));
+        Assert.Equal(Step.Refuse, save.Next(100 + OwnSave.MomentSeconds, false, false, false, hosting: true));
+    }
+
+    [Fact]
+    public void A_hosting_left_over_at_the_menu_ends_before_the_join() =>
+        Assert.Equal(Step.StopHosting, new OwnSave(100).Next(100, true, false, false, hosting: true));
+
+    [Fact]
+    public void Of_two_invites_the_later_one_is_joined_after_one_save() {
+        var joined = new List<string>();
+        var waiting = new WaitingJoin();
+        Assert.True(waiting.Ask(() => joined.Add("first")));
+        Assert.False(waiting.Ask(() => joined.Add("second")));
+        waiting.Take()!();
+        Assert.Equal(["second"], joined);
+        Assert.Null(waiting.Take());
+        Assert.True(waiting.Ask(() => joined.Add("third")));
+    }
 
     [Fact]
     public void Saves_at_once_when_the_game_allows_a_quit_and_joins_once_it_is_written() {

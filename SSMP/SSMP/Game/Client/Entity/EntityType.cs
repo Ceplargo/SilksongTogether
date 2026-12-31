@@ -287,5 +287,9 @@ internal enum EntityType {
     BayFlareDropper,
 
     // (0.7.3) the Song Pilgrim Maestro's three: their registry entry named this type, and without it was left out
-    SongAutomatonTiny
+    SongAutomatonTiny,
+
+    // (0.7.4) an enemy no registry entry names (RegistryPick.WhyNotUnlisted). An enum's place goes over the network, so a
+    // new type goes after it
+    Unlisted
 }

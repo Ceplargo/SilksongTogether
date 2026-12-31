@@ -208,7 +208,7 @@ internal static class ArenaWaves {
         if (sceneHost && !catalog) SendLeft(room, Time.unscaledTime >= _nextSend);
         if (sceneHost && Time.unscaledTime >= _nextSend) {
             _nextSend = Time.unscaledTime + 1f;
-            foreach (var battle in RoomScan.All<BattleScene>()) {
+            foreach (var battle in RoomScan.Shared<BattleScene>(inactive: true)) {
                 if (battle.isActiveAndEnabled && StartGate.BattleStarted(battle) && !StartGate.BattleCompleted(battle)) {
                     SendWave(battle, battle.currentWave);
                     SendPieces(room, battle);
@@ -223,7 +223,7 @@ internal static class ArenaWaves {
 
         if (ArenaWins.NotSceneHost?.Invoke() != true || Time.unscaledTime < _nextLook || !Follows()) return;
         _nextLook = Time.unscaledTime + 0.2f;
-        foreach (var battle in RoomScan.All<BattleScene>()) {
+        foreach (var battle in RoomScan.Shared<BattleScene>(inactive: true)) {
             var path = PathOf(battle.transform);
             if (!battle.isActiveAndEnabled || !HostWave.TryGetValue(path, out var hostWave)) continue;
             if (StartsRooms()) StartRoom(battle, hostWave);

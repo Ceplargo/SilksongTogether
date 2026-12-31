@@ -21,6 +21,10 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Builds network data from the FSM action.</summary>
     private static bool GetNetworkDataFromAction(EntityNetworkData data, SpawnObjectFromGlobalPool action) {
+        // (coop, 0.7.4) no prefab, so the game spawned nothing (Lost Lace's CS Summon): looking up what it spawned threw here
+        // and cut off the rest of the state, her 0.25 s wait before she vanishes
+        if (!action.gameObject.Value) return false;
+
         // We first check whether this action results in the spawning of an entity that is managed by the
         // system. Because if so, it would already be handled by an EntitySpawn packet instead, and this will only
         // duplicate the spawning and leave it uncontrolled. So we don't send the data at all
@@ -79,7 +83,7 @@ internal static partial class EntityFsmActions {
             data.Packet.ReadFloat()
         );
 
-        if (action.gameObject == null) {
+        if (action.gameObject?.Value == null) {
             return;
         }
 
@@ -95,6 +99,7 @@ internal static partial class EntityFsmActions {
         }
 
         var spawnedObject = action.gameObject.Value.Spawn(position, Quaternion.Euler(euler));
+        ThreadsThrow(action.Fsm.GameObject, spawnedObject);
         action.storeObject.Value = spawnedObject;
     }
 
@@ -143,6 +148,8 @@ internal static partial class EntityFsmActions {
 
         var numSpawns = (int) queue.Dequeue();
         data.Packet.Write((byte) numSpawns);
+        // (coop, 0.7.4) each one's number, so the other games' copies follow this game's (ThrownRule)
+        foreach (var number in SSMP.Game.Client.Entity.Component.ThrownComponent.NumbersFlung(action, numSpawns)) data.Packet.Write(number);
 
         for (var i = 0; i < numSpawns; i++) {
             if (action.originVariationX != null) {
@@ -188,6 +195,7 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Applies network data to the FSM action.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, FlingObjectsFromGlobalPool action) {
+        if (!action.gameObject.Value) return; // (coop, 0.7.4) no prefab here: nothing to spawn
         var position = new Vector3(
             data.Packet.ReadFloat(),
             data.Packet.ReadFloat(),
@@ -195,6 +203,8 @@ internal static partial class EntityFsmActions {
         );
 
         var numSpawns = data.Packet.ReadByte();
+        var numbers = new byte[numSpawns];
+        for (var i = 0; i < numSpawns; i++) numbers[i] = data.Packet.ReadByte();
         for (var i = 0; i < numSpawns; i++) {
             var go = action.gameObject.Value.Spawn(position, Quaternion.Euler(Vector3.zero));
             // (coop, 0.6) a followed fling's replayed object goes back to the pool: the scene host's copy shows here
@@ -207,6 +217,8 @@ internal static partial class EntityFsmActions {
             position.y += originVariationY;
 
             go.transform.position = position;
+
+            ThreadsThrow(action.Fsm?.GameObject, go);
 
             var speed = data.Packet.ReadFloat();
             var angle = data.Packet.ReadFloat();
@@ -225,6 +237,8 @@ internal static partial class EntityFsmActions {
             if (!action.FSM.IsNone) {
                 FSMUtility.LocateFSM(go, action.FSM.Value).SendEvent(action.FSMEvent.Value);
             }
+
+            SSMP.Game.Client.Entity.Component.ThrownComponent.FollowsFling(action.Fsm?.GameObject, numbers[i], go);
         }
     }
 
@@ -280,6 +294,7 @@ internal static partial class EntityFsmActions {
             var rad = angle * ((float) System.Math.PI / 180f);
             spawned.transform.position = position + new Vector3(Mathf.Cos(rad), Mathf.Sin(rad), 0f) *
                 action.SpawnRadius.Value;
+            SSMP.Game.Client.Entity.Component.ThrownComponent.Burst(action.Fsm?.GameObject, spawned); // (0.7.4) ThrownRule
         }
     }
 
@@ -377,6 +392,7 @@ internal static partial class EntityFsmActions {
 
     /// <summary>Applies network data to the FSM action.</summary>
     private static void ApplyNetworkDataFromAction(EntityNetworkData data, FlingObjectsFromGlobalPoolVel action) {
+        if (!action.gameObject.Value) return; // (coop, 0.7.4) no prefab here: nothing to spawn
         var position = new Vector3(
             data.Packet.ReadFloat(),
             data.Packet.ReadFloat(),
@@ -396,6 +412,8 @@ internal static partial class EntityFsmActions {
             position.y += originVariationY;
 
             go.transform.position = position;
+
+            ThreadsThrow(action.Fsm?.GameObject, go);
 
             var speedX = data.Packet.ReadFloat();
             var speedY = data.Packet.ReadFloat();
@@ -471,6 +489,7 @@ internal static partial class EntityFsmActions {
                     }
 
                     gameObject.transform.position = position;
+                    ThreadsThrow(action.Fsm.GameObject, gameObject);
 
                     var rigidBody = gameObject.GetComponent<Rigidbody2D>();
                     if (rigidBody == null) {
@@ -550,6 +569,7 @@ internal static partial class EntityFsmActions {
                     }
 
                     gameObject.transform.position = position;
+                    ThreadsThrow(action.Fsm.GameObject, gameObject);
 
                     var rigidBody = gameObject.GetComponent<Rigidbody2D>();
                     if (rigidBody == null) {
@@ -633,6 +653,7 @@ internal static partial class EntityFsmActions {
                 spawned.transform.position = position;
                 spawned.transform.eulerAngles = euler;
                 action.storeObject.Value = spawned;
+                ThreadsThrow(action.Fsm.GameObject, spawned);
             }
         }
     }
@@ -700,7 +721,7 @@ internal static partial class EntityFsmActions {
             if (action.gameObject.Value == null || CopyGone(action)) return false;
             var (position, euler) = PoolSpawnPlace(action.spawnPoint.Value, action.position, action.rotation, Vector3.up);
             (position.x, position.y) = OverTimeSpawns.Place(hosts, (position.x, position.y));
-            action.gameObject.Value.Spawn(position, Quaternion.Euler(euler));
+            ThreadsThrow(action.Fsm.GameObject, action.gameObject.Value.Spawn(position, Quaternion.Euler(euler)));
             return true;
         }
     }
@@ -758,11 +779,28 @@ internal static partial class EntityFsmActions {
                         spawned.transform.localScale = new Vector3(scale, scale, scale);
                     }
                 }
+
+                ThreadsThrow(action.Fsm.GameObject, spawned);
             }
         }
     }
 
     #endregion
+
+    /// <summary>
+    /// (0.7.4) What a Black Thread enemy throws here is as in the scene host's game: black, and a hit of 2 masks. The game's
+    /// own spawn actions do it as they run (BlackThreadState.HandleDamagerSpawn); a replay doesn't run them. The game undoes it
+    /// as the thing goes back to its pool or is switched off.
+    /// </summary>
+    internal static void ThreadsThrow(GameObject? thrower, GameObject? thrown) {
+        if (thrower != null && thrown != null && thrown.activeSelf && ThreadsThrows()) {
+            BlackThreadState.HandleDamagerSpawn(thrower, thrown);
+        }
+    }
+
+    /// <summary>(0.7.4) Whether they are (thread_throw's twin skips it, which gives false).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool ThreadsThrows() => true;
 
     /// <summary>
     /// Whether a pool spawn's prefab is an enemy (in SSMP's registry, with health): spawned in the other games it would

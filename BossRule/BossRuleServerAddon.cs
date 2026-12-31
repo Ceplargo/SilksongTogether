@@ -43,7 +43,7 @@ internal class BossRuleServerAddon : ServerAddon {
             }
         });
         receiver.RegisterPacketHandler<Downed>(BossPacketId.Downed, (id, packet) =>
-            Tell(packet.Scene, _fights.Downed(packet.Scene, id, packet.Waits, Players())));
+            Tell(packet.Scene, _fights.Downed(packet.Scene, id, packet.Waits, Players(), packet.ForGood)));
         receiver.RegisterPacketHandler<Revive>(BossPacketId.Revive, (id, packet) =>
             Tell(packet.Scene, _fights.Revive(packet.Scene, packet.Player, id, Players())));
         receiver.RegisterPacketHandler<Revive>(BossPacketId.GaveUp, (id, packet) =>
@@ -52,7 +52,8 @@ internal class BossRuleServerAddon : ServerAddon {
             (_, packet) => Tell(packet.Scene, _fights.BossDefeated(packet.Scene)));
         receiver.RegisterPacketHandler<ArenaFollow>(BossPacketId.ArenaFollow, (id, packet) => {
             // (0.3.21) a static a set state keeps goes to every player: one who comes in later reads it
-            var to = LocalTraps.ToEveryone(packet.State)
+            // (0.7.4) and the number of a room a player just loaded: one who goes in later has it as theirs loads
+            var to = LocalTraps.ToEveryone(packet.State) || DrawNumber.ToEveryone(packet.State)
                 ? serverApi.ServerManager.Players.Select(p => p.Id)
                 : InRoom(packet.Scene);
             var others = to.Where(p => p != id).ToArray();
@@ -81,6 +82,30 @@ internal class BossRuleServerAddon : ServerAddon {
             if (granted) Grant(id, ask.Name, ask.Leader);
         });
         receiver.RegisterPacketHandler<RewardRun>(BossPacketId.RewardGiven, (id, given) => _grants.Given(id, given.Name, given.Leader));
+        // (0.7.4) Steel Soul with friends. First of all that hear a player leave: they forget who lay down
+        serverApi.ServerManager.PlayerDisconnectEvent += player => {
+            if (_fights.Dying(player.Id)) serverApi.ServerManager.LeftWhileDying(player);
+            if (player.Dead) Buried(player);
+            else TellGhosts();
+        };
+        serverApi.ServerManager.ServerStoppingEvent += () => {
+            if (serverApi.ServerManager.Host is { } host && _fights.Dying(host.Id)) serverApi.ServerManager.LeftWhileDying(host);
+        };
+        serverApi.ServerManager.PlayerConnectEvent += player => TellGhosts(but: player.Id);  // that one asks
+        receiver.RegisterPacketHandler<GhostWord>(BossPacketId.Ghosts, (_, _) => TellGhosts());
+        receiver.RegisterPacketHandler<Revive>(BossPacketId.DeadForGood, (id, _) => {
+            if (serverApi.ServerManager.GetPlayer(id) is not { } player) return;
+            var known = player.Dead;
+            serverApi.ServerManager.DieForGood(player);
+            if (player.Dead && !known) Buried(player);
+            else TellGhosts(only: id);  // the save is no Steel Soul one, or the game asks twice
+        });
+        // Two players' cues in one update: each goes out by itself, to the dead alone
+        receiver.RegisterPacketHandler<MusicWord>(BossPacketId.Music, (id, word) => {
+            word.Player = id;
+            var dead = serverApi.ServerManager.Players.Where(p => p.Dead && p.Id != id).Select(p => p.Id).ToArray();
+            if (dead.Length > 0) _sender.SendSingleData(BossPacketId.Music, word, dead);
+        });
         // A mark goes to every other connected player, at most MarkBudget.Max of one player's a session
         var marks = new MarkBudget();
         receiver.RegisterPacketHandler<Mark>(BossPacketId.Mark, (id, packet) => {
@@ -98,9 +123,9 @@ internal class BossRuleServerAddon : ServerAddon {
         receiver.RegisterPacketHandler<DropTaken>(BossPacketId.DropTaken, (id, packet) => {
             if (_drops.Take(packet.Scene, packet.Id)) {
                 var others = serverApi.ServerManager.Players.Where(p => p.Id != id).Select(p => p.Id).ToArray();
-                if (others.Length > 0) _sender.SendSingleData(BossPacketId.DropTaken, packet, others);
+                if (others.Length > 0) _sender.SendCollectionData(BossPacketId.DropTaken, packet, others);
             } else {
-                _sender.SendSingleData(BossPacketId.DropTaken, new DropTaken { Scene = packet.Scene, Id = packet.Id, Lost = true }, id);
+                _sender.SendCollectionData(BossPacketId.DropTaken, new DropTaken { Scene = packet.Scene, Id = packet.Id, Lost = true }, id);
             }
         });
 
@@ -162,17 +187,19 @@ internal class BossRuleServerAddon : ServerAddon {
         };
         // (0.7.1 World, NOTES 2808) the rooms whose heart is being taken, to every game as they change and to one that
         // joins, which asks: told as it connects, its game has no addon ids yet and drops the word (p_ward_join)
-        serverApi.ServerManager.PlayerEnterSceneEvent += player => TellHearts(_hearts.Entered(player.Id, player.CurrentScene));
+        serverApi.ServerManager.PlayerEnterSceneEvent += player => {
+            if (!player.Dead) TellHearts(_hearts.Entered(player.Id, player.CurrentScene));
+        };
         serverApi.ServerManager.PlayerDisconnectEvent += player => TellHearts(_hearts.Gone(player.Id), player.Id);
         receiver.RegisterPacketHandler<RewardRun>(BossPacketId.HeartsOn, (id, _) =>
             _sender!.SendSingleData(BossPacketId.HeartsOn, new RewardRun { Name = _hearts.Word }, id));
         // (0.7.2) which room each player is in, for the marker toward a friend in another (FriendMarkers): to the others as
         // it changes, and all of them to one that joins, which asks
-        serverApi.ServerManager.PlayerEnterSceneEvent += player => TellRoom(player,
+        serverApi.ServerManager.PlayerEnterSceneEvent += player => TellRoom(player, player.Dead ? [] :
             serverApi.ServerManager.Players.Where(p => p.Id != player.Id).Select(p => p.Id).ToArray());
         receiver.RegisterPacketHandler<Revive>(BossPacketId.Rooms, (id, _) => {
             foreach (var p in serverApi.ServerManager.Players) {
-                if (p.Id != id && p.CurrentScene.Length > 0) TellRoom(p, id);
+                if (p.Id != id && !p.Dead && p.CurrentScene.Length > 0) TellRoom(p, id);
                 // (0.7.3) told as it connected, its game may have dropped the word
                 if (p.Id == id) TellNews(p);
             }
@@ -191,6 +218,29 @@ internal class BossRuleServerAddon : ServerAddon {
         };
 
         Logger.Info("BossRule server add-on registered");
+    }
+
+    /// <summary>
+    /// (0.7.4) A player is dead for good: their fights go on without them, whoever waited down with nobody left standing
+    /// dies too, and everyone is told.
+    /// </summary>
+    private void Buried(IServerPlayer player) {
+        Left(player.Id);
+        Tell("", _fights.Gone(player.Id, Players()));
+        _api!.ServerManager.BroadcastMessage($"{player.Username} is dead for good.");
+        TellGhosts();
+    }
+
+    private void TellGhosts(ushort? only = null, ushort? but = null) {
+        var server = _api!.ServerManager;
+        var players = server.Players.ToArray();
+        var (steel, over, living) = (server.SteelSoul, server.RunOver, server.Living.ToArray());
+        foreach (var to in players.Where(p => (only == null || p.Id == only) && p.Id != but)) {
+            _sender!.SendSingleData(BossPacketId.Ghosts, new GhostWord {
+                Steel = steel, Here = to.Dead, Over = over, Living = living, PlayedAlone = server.PlayedAlone,
+                Others = players.Where(p => p.Dead && p.Id != to.Id).Select(p => p.Id).ToArray()
+            }, to.Id);
+        }
     }
 
     private void OnFightStarted(ushort id, FightStarted packet) {
@@ -232,8 +282,9 @@ internal class BossRuleServerAddon : ServerAddon {
             Scene = scene, Kind = (byte) outcome.Kind, Players = outcome.Players.ToArray(), Self = to, Word = outcome.Word
         }, to);
 
+    /// <summary>The living players (0.7.4: one dead for good neither stands nor lies).</summary>
     private PlayerAt[] Players() =>
-        _api!.ServerManager.Players.Select(p => new PlayerAt(p.Id, p.CurrentScene)).ToArray();
+        _api!.ServerManager.Players.Where(p => !p.Dead).Select(p => new PlayerAt(p.Id, p.CurrentScene)).ToArray();
 
     private void TellHearts(bool changed, ushort? gone = null) {
         if (!changed) return;

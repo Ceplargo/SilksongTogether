@@ -74,12 +74,12 @@ internal static class DropShare {
     public static void SetItemPostfix(CollectableItemPickup __instance) {
         try {
             if (Spawned.ContainsKey(__instance)) {  // a pooled pickup out again: its id is told anew
-                Spawned[__instance] = null;
+                Spawned[__instance] = MorselShare.Next();
                 return;
             }
             if (!__instance.name.EndsWith("(Clone)")) return;  // placed in the room: SSMP keeps its save
             Spawned.Keys.Where(p => !p).ToList().ForEach(p => Spawned.Remove(p));
-            Spawned[__instance] = null;
+            Spawned[__instance] = MorselShare.Next();
             var pickup = __instance;
             pickup.OnPickup.AddListener(() => Took(pickup));
         } catch (Exception e) {
@@ -98,19 +98,22 @@ internal static class DropShare {
     private static bool Saved(CollectableItemPickup pickup) =>
         pickup.GetComponent<PersistentBoolItem>() is { } saved && !string.IsNullOrEmpty(saved.ItemData.ID);
 
-    /// <summary>The drop's id: its saved bool's (a death FSM's), or the droppedItemID DropItem gave it; else null.</summary>
-    private static string? IdOf(CollectableItemPickup pickup) =>
-        pickup.GetComponent<PersistentBoolItem>() is { } saved && !string.IsNullOrEmpty(saved.ItemData.ID)
-            ? saved.ItemData.ID
-            : Spawned.TryGetValue(pickup, out var id) ? id : null;
+    /// <summary>The drop's id: its saved bool's (a death FSM's), the droppedItemID DropItem gave it, or its body's
+    /// (BodyShare: the pins on a chunk of one); else null.</summary>
+    private static string? IdOf(CollectableItemPickup pickup) {
+        if (Saved(pickup)) return pickup.GetComponent<PersistentBoolItem>().ItemData.ID;
+        if (!Spawned.TryGetValue(pickup, out var id)) return null;
+        var chunk = pickup.transform.parent;
+        return (chunk && BodyShare.Shares() ? BodyShare.IdOf(chunk.gameObject) : null) ?? id;
+    }
 
     private static void Took(CollectableItemPickup pickup) {
         if (Shares() && IdOf(pickup) is { } id) {
-            Took(pickup.gameObject.scene.name, id, Traverse.Create(pickup).Field("item").GetValue<SavedItem>());
+            Took(BodyRule.Is(id) ? "" : pickup.gameObject.scene.name, id, Traverse.Create(pickup).Field("item").GetValue<SavedItem>());
         }
     }
 
-    private static void Took(string scene, string id, SavedItem? item) {
+    public static void Took(string scene, string id, SavedItem? item) {
         if (Send == null) return;
         Taken[scene + "/" + id] = item;
         Debug.Log($"[BossRule] Took the drop {id} in {scene}");
@@ -138,6 +141,17 @@ internal static class DropShare {
             } else {
                 Debug.LogWarning($"[BossRule] Another game took the drop {packet.Id} first; {item} is kept (not a count)");
             }
+            return;
+        }
+
+        if (BodyShare.Received(packet.Id)) {
+            foreach (var pickup in Spawned.Keys.Where(p => p && IdOf(p) == packet.Id).ToList()) {
+                Spawned.Remove(pickup);
+                pickup.OnPickup.Invoke();  // its chunk goes too, as after a take
+                pickup.gameObject.Recycle();
+                Debug.Log($"[BossRule] Another game took the item on a body ({packet.Id}): it goes here");
+            }
+
             return;
         }
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace BossRule;
 
@@ -15,7 +16,9 @@ internal static partial class QuestRewards {
     public const string Money = "CurrencyCollectable";
 
     /// <summary>The rosary sets quests pay, each player's own in SSMP (keep in step with DeliveryCarrier.RosarySets).</summary>
-    public static readonly HashSet<string> RosarySets = ["Rosary_Set_Medium", "Rosary_Set_Large"];
+    public static readonly HashSet<string> RosarySets = [
+        "Rosary_Set_Medium", "Rosary_Set_Large", "Rosary_Set_Huge_White", "Rosary_Set_Huge_Pearl",
+    ];
 
     /// <summary>How long the lock keeps a hand-in's quest for its player (SSMP's ActionClaims.KeepSeconds).</summary>
     public const double KeepSeconds = 60;
@@ -61,4 +64,17 @@ internal static partial class QuestRewards {
     /// <param name="saved">Whether the pickup saves its taken flag (a PersistentBoolItem).</param>
     public static bool PaysOthersPickup(string? itemName, bool saved) =>
         saved && itemName != null && RosarySets.Contains(itemName);
+
+    /// <summary>
+    /// (0.7.4) Whether an item a talk's own script hands this game's hero is paid to each other player too: a rosary set
+    /// given once in the shared save, so no one else can earn it (the Sprintmaster's first race, Bone_12's pin gallery,
+    /// Greyroot's). A quest's own reward is paid by its hand-in's note (<see cref="PaysOthers"/>), whichever action gives it: a
+    /// board by SavedItemGetV2, the tavern's bartender by SavedItemGet.
+    /// </summary>
+    /// <param name="action">The class name of the script's action that gives it.</param>
+    /// <param name="itemName">The item's asset name.</param>
+    /// <param name="questRewards">The rewards of the quests the same script deals with.</param>
+    public static bool PaysOthersScript(string action, string? itemName, IEnumerable<string?> questRewards) =>
+        action is "SavedItemGet" or "CollectableItemCollect" && itemName != null && RosarySets.Contains(itemName) &&
+        !questRewards.Contains(itemName);
 }

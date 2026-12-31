@@ -89,6 +89,24 @@ public class DeliveryCarrierTests {
         Assert.Equal(0, Amounts(DeliveryCarrier.JoinSnapshot(Snapshot(("Rosary_Set_Medium", 2)), null, own, Spec))["Rosary_Set_Medium"]);
     }
 
+    [Theory]
+    [InlineData("Rosary_Set_Huge_White")]  // Giant Gull Hunt's
+    [InlineData("Rosary_Set_Huge_Pearl")]  // Bay_Cave_05's pickup
+    public void A_big_rosary_set_an_old_save_shared_stays_the_hosts(string set) {
+        // (0.7.4) one set for both players until 0.7.3
+        var own = DeliveryCarrier.OwnNames([]);
+        var (shared, hostOwn) = DeliveryCarrier.Separate(Snapshot((set, 1), (Rag, 2)), own, Spec);
+        Assert.Equal(new Dictionary<string, int> { [Rag] = 2 }, Amounts(shared));
+        Assert.Equal(1, Amounts(DeliveryCarrier.JoinSnapshot(shared, hostOwn, own, Spec))[set]);
+        // the friend, whose own game showed it too, starts at 0, and using the host's leaves it there
+        Assert.Equal(0, Amounts(DeliveryCarrier.JoinSnapshot(shared, null, own, Spec))[set]);
+        var (used, usedOwn) = DeliveryCarrier.Split([new EntryChange(set, "Amount", -1)], own);
+        Assert.Empty(used);
+        hostOwn = ProjectionOps.MergeIntoSnapshot(hostOwn, ProjectionOps.Encode(false, usedOwn), Spec);
+        Assert.Equal(0, Amounts(hostOwn)[set]);
+        Assert.Equal(0, Amounts(DeliveryCarrier.JoinSnapshot(shared, null, own, Spec))[set]);
+    }
+
     [Fact]
     public void A_non_delivery_collectable_is_shared_as_before() {
         var (shared, own) = DeliveryCarrier.Split([new EntryChange(Rag, "Amount", 3)], Own);

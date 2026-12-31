@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using SSMP.Api.Client;
 using SSMP.Internals;
 using SSMP.Networking;
@@ -20,9 +21,16 @@ internal class ClientPlayerData : IClientPlayer {
     public GameObject? PlayerContainer { get; set; }
 
     /// <summary>
-    /// The player object of the player's last spawn in our scene; kept after they leave, for recycling.
+    /// The player object of the player's copy in our scene; none once the copy went back (<see cref="ForgetCopy"/>).
     /// </summary>
     public GameObject? PlayerObject { get; set; }
+
+    /// <summary>
+    /// (coop, 0.7.4) The copy went back to be used again, maybe by another player next: this player's data no longer names
+    /// it. Skipped, a player who comes back or quits takes that other player's copy off the enemies' targets.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public void ForgetCopy() => PlayerObject = null;
 
     /// <inheritdoc />
     GameObject? IClientPlayer.PlayerObject => IsInLocalScene ? PlayerObject : null;

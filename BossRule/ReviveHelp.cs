@@ -11,8 +11,12 @@ namespace BossRule;
 internal sealed class ReviveHelp(Action<string, ushort> send) {
     private const float AnswerS = 2f;  // no new hold while the server's answer to the last one is on its way
     private readonly HoldTimer _hold = new(ReviveRule.ReviveS);
+    private ushort _friend;
     private int _health;
     private float _askedUntil;
+
+    /// <summary>(0.7.4) The player this one is getting up now, null while no hold runs.</summary>
+    public ushort? Helped => _hold.Held > 0f ? _friend : null;
 
     /// <summary>One frame; friend: the downed player beside this hero, if any.</summary>
     public void Tick(IClientPlayer? friend, string scene) {
@@ -27,6 +31,8 @@ internal sealed class ReviveHelp(Action<string, ushort> send) {
             return;
         }
 
+        if (friend.Id != _friend) _hold.Step(false, 0f);  // another one now: the hold starts again
+        _friend = friend.Id;
         var pays = data.silk >= SilkSpool.BindCost;
         // Up beside them is the revive's: no bench or door under them takes it
         if (pays) InteractManager.SetEnabledDelay(0.1f);

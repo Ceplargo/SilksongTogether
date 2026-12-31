@@ -190,4 +190,24 @@ public class OwnScenesTests {
         Assert.True(OwnScenes.MarkSeen(host, Citadel));
         Assert.False(OwnScenes.MarkSeen(host, Citadel));
     }
+
+    [Theory]
+    [InlineData("laceMeetCitadel")]
+    [InlineData("encounteredLaceBlastedBridge")]
+    public void Laces_two_meetings_are_each_players_own_and_an_older_shared_save_counts_them_as_seen(string lace) {
+        // a save 0.7.3 hosted with a friend: both have their entries for its scenes, none for hers
+        var host = new List<string> { "seen:" + Gate, "seen:" + Citadel };
+        var friend = new List<string> { "unseen:" + Gate, "unseen:" + Citadel };
+        OwnScenes.AtHostStart(host, [friend], _ => true);
+        Assert.False(OwnScenes.Unseen(host, lace) || OwnScenes.Unseen(friend, lace));
+        Assert.False(OwnScenes.Unseen(OwnScenes.ForNewFriend(host), lace));
+        Assert.True(OwnScenes.Unseen(friend, Gate));
+
+        Assert.True(OwnScenes.IsScene(lace));
+        Assert.True(OwnScenes.Unseen(OwnScenes.ForNewFriend([]), lace));
+        var own = OwnScenes.ForNewFriend([]);
+        Assert.True(OwnScenes.MarkSeen(own, lace));
+        Assert.False(OwnScenes.Unseen(own, lace));
+        Assert.True(OwnScenes.Unseen(own, Citadel));
+    }
 }

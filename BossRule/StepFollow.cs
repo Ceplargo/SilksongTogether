@@ -40,6 +40,7 @@ internal static class StepFollow {
     private static readonly Dictionary<string, (float X, float At)> Early = new();  // told places that came first
     private static readonly HashSet<string> Logged = new();
     private static readonly Dictionary<Fsm, int> Kinds = new();
+    private static readonly Dictionary<Fsm, (string Event, string State)> Left = new();  // StepFollows.GivesLeft
 
     /// <summary>Every frame: this room's followed FSMs; the scene host's game tells each told step it comes into.</summary>
     public static void Tick() {
@@ -54,6 +55,7 @@ internal static class StepFollow {
             Logged.Clear();
             Kinds.Clear();
             Asked.Clear();
+            Left.Clear();
             return;
         }
 
@@ -70,12 +72,19 @@ internal static class StepFollow {
             var now = Time.unscaledTime;
             if (!Seen.TryGetValue(path, out var seen) || seen.State != state) {
                 Seen[path] = (state, now);
+                if (Left.TryGetValue(fsm.Fsm, out var old) && old.State != state) Left.Remove(fsm.Fsm);
                 if (host && Follows() && StepFollows.Tells(kind, state) && !StepFollows.OnEvent(kind)) {
                     Tell(scene, path, fsm, kind, state);
                 }
 
                 if (!host && StepFollows.Places(kind) && StepFollows.Tells(kind, state) && Early.Remove(path, out var told)
                     && StepFollows.StillKept(now - told.At)) Place(fsm, told.X);
+                continue;
+            }
+
+            if (host && Left.Remove(fsm.Fsm, out var left) && GivesLeft()) {
+                fsm.SendEvent(left.Event);
+                Debug.Log($"[BossRule] Step follow: {path} goes on by its own {left.Event} in this game ({scene})");
                 continue;
             }
 
@@ -209,6 +218,7 @@ internal static class StepFollow {
 
         if (!StepFollows.Blocks(kind, fsmEvent.Name, state) || !Follows()) return true;
         if (StepFollows.Wakes(kind, state, fsmEvent.Name)) AskWake(__instance);
+        else if (StepFollows.GivesLeft(__instance.GameObjectName, fsmEvent.Name)) Left[__instance] = (fsmEvent.Name, state);
         return false;
     }
 
@@ -251,6 +261,11 @@ internal static class StepFollow {
     /// false), so each game runs its platforms and chutes by itself.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Follows() => true;
+
+    /// <summary>Whether a chute left waiting goes on once this game takes its room over. Not inlined: chute_left's twin skips
+    /// it, and the chute stands for good.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool GivesLeft() => true;
 
     private static void Look() {
         foreach (var fsm in RoomScan.All<PlayMakerFSM>()) {

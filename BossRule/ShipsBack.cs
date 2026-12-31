@@ -13,7 +13,7 @@ namespace BossRule;
 /// when a fall puts its player back before the ship (HazardRespawnRestore), and each game did so for its own player: the
 /// fallen one stood on a ship that the others saw as a wreck. Now the fallen player's game names the ship, and a game in
 /// which it has crashed makes its own anew, once its hero is clear of the ship's space. One that still flies there stays.
-/// The pirates stay as they are (SSMP's CrewRebuild).
+/// A pirate still alive stays as it is; one killed comes back with the ship (SSMP's CrewRebuild, 0.7.4).
 /// </summary>
 internal static class ShipsBack {
     public const string Prefix = "Ship back: ";

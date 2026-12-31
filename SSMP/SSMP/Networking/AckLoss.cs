@@ -13,23 +13,25 @@ internal static class AckLoss {
     /// are not judged lost.</summary>
     public const int Later = 3;
 
+    private const int Length = 64;  // ConnectionManager.AckSize
+
     /// <summary>The switch the twin skips (a skipped bool method returns false): the timer alone judges.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Judges() => true;
 
     /// <summary>
     /// The place in an update's ack field from which a number not received counts as lost: at least
-    /// <see cref="Later"/> later ones came (the ack itself is one). The field's length: none does.
+    /// <see cref="Later"/> later ones came (the ack itself is one). The field's length, 64: none does.
     /// </summary>
-    /// <param name="ackField">Whether the number (ack - 1 - i) came, for each i.</param>
-    public static int From(bool[] ackField) {
-        if (!Judges()) return ackField.Length;
+    /// <param name="ackField">Bit i: whether the number (ack - 1 - i) came.</param>
+    public static int From(ulong ackField) {
+        if (!Judges()) return Length;
         var later = 1;
-        for (var i = 0; i < ackField.Length; i++) {
+        for (var i = 0; i < Length; i++) {
             if (later >= Later) return i;
-            if (ackField[i]) later++;
+            if ((ackField >> i & 1) != 0) later++;
         }
 
-        return ackField.Length;
+        return Length;
     }
 }

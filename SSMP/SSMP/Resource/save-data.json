@@ -3980,10 +3980,11 @@
       "Kind": "Shared"
     },
     "SteelQuestSpots": {
-      "Sync": false,
+      "Sync": true,
       "SyncType": "Player",
       "IgnoreSceneHost": true,
-      "VarType": "SteelSoulQuestSpot.Spot[]",
+      "VarType": "System.Byte[]",
+      "Additive": true,
       "Kind": "Shared"
     },
     "SteelSentinelMet": {

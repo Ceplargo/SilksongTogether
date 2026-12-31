@@ -10,6 +10,18 @@ internal static class Trip {
     [MethodImpl(MethodImplOptions.NoInlining)] // trips' twin switches it off with a patch (it then reads false)
     public static bool TakesAlong() => true;
 
+    /// <summary>
+    /// (0.7.4) A player who sits in the room's cannon is let go before the trip takes them. The cannon holds the body
+    /// kinematic until it fires, and the trip leaves the room first: they arrived without gravity. A bench's own get up
+    /// does this for who rests on it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // trips+cannon switches it off with a patch
+    public static void LetsGo() {
+        if (HeroController.SilentInstance is not { Body.isKinematic: true } hero || PlayerData.instance.atBench) return;
+        hero.Body.isKinematic = false;
+        Debug.Log("[BossRule] This player, held by something of the room, is let go for the trip");
+    }
+
     /// <summary>The scene its rider picked.</summary>
     public static string Place(PlayMakerFSM fsm) =>
         fsm.FsmVariables.FindFsmString("To Scene")?.Value ?? PlayerData.instance.BayBoatbugTargetScene;

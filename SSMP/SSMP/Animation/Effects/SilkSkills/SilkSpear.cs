@@ -100,7 +100,8 @@ internal class SilkSpear : BaseSilkSkill {
         yield return null;
 
         // Try to thunk as long as the spear is doing damage
-        while (collider.isActiveAndEnabled) {
+        // (coop, 0.7.4) or until the spear goes with its room: asked on then, it threw (NOTES 4268)
+        while (collider && collider.isActiveAndEnabled) {
             // Find a terrain collider within the bounds of the spear
             var y = spear.transform.position.y;
             // ReSharper disable once Unity.PreferNonAllocApi
@@ -112,6 +113,7 @@ internal class SilkSpear : BaseSilkSkill {
             // A terrain collider was found, do the thunk
             if (found) {
                 yield return null;
+                if (!damager) yield break;
 
                 // Don't stop short if < 6 units away
                 if (damager.transform.position.x.IsWithinTolerance(6, playerObject.transform.position.x)) {

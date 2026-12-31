@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using SSMP.Api.Client;
 using SSMP.Fsm;
 using SSMP.Game.Client.Skin;
@@ -44,7 +45,17 @@ internal class PlayerManager : IPlayerManager {
     /// <summary>
     /// The initial size of the pool of player container objects to be pre-instantiated.
     /// </summary>
-    private const ushort InitialPoolSize = 64;
+    /// <remarks>
+    /// (coop, 0.7.4) 8, not 64: a copy keeps about 4 MB of the memory the game has to clean up. One is out for each other
+    /// player in this room, more are made when none is left, and with 8 a copy rests for some room entries before its next use.
+    /// </remarks>
+    private const ushort InitialPoolSize = 8;
+
+    /// <summary>
+    /// The parts of a player object that hold what its moves show.
+    /// </summary>
+    private static readonly string[] EffectHolders =
+        ["Attacks", "Bind Effects", "Effects", "Charm Effects", "Special Attacks", "Tool Effects"];
 
     /// <summary>
     /// The current server settings.
@@ -242,12 +253,9 @@ internal class PlayerManager : IPlayerManager {
         flash.children = [];
 
         // Add some extra gameObjects related to animation effects
-        new GameObject("Attacks").transform.SetParent(playerPrefab.transform);
-        new GameObject("Bind Effects").transform.SetParent(playerPrefab.transform);
-        new GameObject("Effects").transform.SetParent(playerPrefab.transform);
-        new GameObject("Charm Effects").transform.SetParent(playerPrefab.transform);
-        new GameObject("Special Attacks").transform.SetParent(playerPrefab.transform);
-        new GameObject("Tool Effects").transform.SetParent(playerPrefab.transform);
+        foreach (var holder in EffectHolders) {
+            new GameObject(holder).transform.SetParent(playerPrefab.transform);
+        }
 
         CreateUsername(_playerContainerPrefab);
 
@@ -411,6 +419,7 @@ internal class PlayerManager : IPlayerManager {
 
         // Remove the player container from the player data
         playerData.PlayerContainer = null;
+        playerData.ForgetCopy();
 
         // Find the player container in the active containers if it exists
         if (!_activePlayers.TryGetValue(playerData.Id, out var container)) {
@@ -448,6 +457,13 @@ internal class PlayerManager : IPlayerManager {
     }
 
     /// <summary>
+    /// (coop, 0.7.4) Not inlined: copy_reuse's twin skips it (gives false): only a copy's attacks and effects go with it, and a
+    /// heal, a skill or a tool that a room change cut off shows again on the copy's next use.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TakesAllAway() => true;
+
+    /// <summary>
     /// Reset the given player container by removing all game objects not inherent to it.
     /// </summary>
     /// <param name="playerContainer">The game object representing the player container.</param>
@@ -459,7 +475,12 @@ internal class PlayerManager : IPlayerManager {
             }
 
             foreach (Transform grandChild in child) {
-                if (grandChild.name is "Attacks" or "Effects" or "Spells") {
+                if (!EffectHolders.Contains(grandChild.name)) {
+                    // made on the player itself and drawn: a tool's pose, a dying hero's particles. What makes one makes it anew
+                    if (TakesAllAway() && grandChild.GetComponentInChildren<Renderer>(true)) {
+                        Object.Destroy(grandChild.gameObject);
+                    }
+                } else if (grandChild.name is "Attacks" or "Effects" || TakesAllAway()) {
                     // Remove all grandchildren from the player prefab's children; there should be none
                     foreach (Transform greatGrandChild in grandChild) {
                         Logger.Debug(

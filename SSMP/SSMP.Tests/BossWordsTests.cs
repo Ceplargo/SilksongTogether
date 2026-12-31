@@ -9,6 +9,7 @@ public class BossWordsTests {
     [InlineData("GULL LEFT")]  // opens the tavern's door
     [InlineData("GULL SMASH START")]
     [InlineData("DREADCLAW WAKE")]
+    [InlineData("GARMOND ROAR")]  // Zaza hides on it, and mourns him only from there
     public void The_rooms_words_go_to_every_game(string word) => Assert.True(BossWords.Sends(word));
 
     [Theory]

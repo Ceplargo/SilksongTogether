@@ -49,6 +49,74 @@ public class ProjectionOpsTests {
     public void Diff_ignores_personal_members() =>
         Assert.Empty(ProjectionOps.Diff(P(("Straight Pin", "AmountLeft", 5)), P(("Straight Pin", "AmountLeft", 2)), Tools));
 
+    // (0.7.4) a hand-in takes a tool by hiding it (ToolItem.Lock): the other player kept the Silk Snare after Soul Snare
+    [Theory]
+    [InlineData(0, 1)] // handed over
+    [InlineData(1, 0)] // given back
+    public void A_tool_handed_over_or_given_back_is_so_for_the_other_player(int was, int now) {
+        var changes = ProjectionOps.Diff(
+            P(("Silk Snare", "IsUnlocked", 1), ("Silk Snare", "IsHidden", was)),
+            P(("Silk Snare", "IsUnlocked", 1), ("Silk Snare", "IsHidden", now)), Tools);
+        var other = P(("Silk Snare", "IsUnlocked", 1), ("Silk Snare", "IsHidden", was), ("Extractor", "IsHidden", 0));
+        ProjectionOps.Apply(other, changes, Tools, snapshot: false);
+        Assert.Equal(now, other["Silk Snare"]["IsHidden"]);
+        Assert.Equal(0, other["Extractor"]["IsHidden"]);
+    }
+
+    [Fact]
+    public void A_stored_save_from_before_hides_no_tool() {
+        var old = ProjectionOps.Encode(true, [C("Silk Snare", "IsUnlocked", 1), C("Straight Pin", "IsUnlocked", 1)]);
+        var update = ProjectionOps.Encode(false, [C("Silk Snare", "IsHidden", 1)]);
+        var joiner = new Projection();
+        ProjectionOps.Apply(joiner, ProjectionOps.Decode(ProjectionOps.MergeIntoSnapshot(old, update, Tools)).Changes, Tools, snapshot: true);
+        Assert.Equal(1, joiner["Silk Snare"].GetValueOrDefault("IsHidden"));
+        Assert.Equal(0, joiner["Straight Pin"].GetValueOrDefault("IsHidden"));
+    }
+
+    [Fact]
+    public void Tools_are_hidden_only_after_every_unlock() {
+        // the unlock of a better tool puts it where the old one is worn: with the old one hidden first, the slot stayed empty
+        var before = P(("Old", "IsUnlocked", 1), ("Same", "IsUnlocked", 1));
+        var after = P(("Old", "IsUnlocked", 1), ("Same", "IsUnlocked", 1));
+        after["Old"]["IsHidden"] = 1;
+        after["Taken"] = new Dictionary<string, int> { ["IsHidden"] = 1, ["IsUnlocked"] = 1 }; // an unlock makes its entry new
+        after["Upgrade"] = new Dictionary<string, int> { ["IsUnlocked"] = 1, ["IsHidden"] = 0 };
+        Assert.Equal(
+            [C("Taken", "IsUnlocked", 1), C("Upgrade", "IsUnlocked", 1), C("Old", "IsHidden", 1), C("Taken", "IsHidden", 1)],
+            ProjectionOps.Writes(before, after)
+        );
+    }
+
+    // (0.7.4) a refused kill goes back as its opposite: a kill sent after it, or another player's come meanwhile, stays
+    [Fact]
+    public void A_refused_kills_opposite_takes_back_that_kill_only() {
+        var journal = ComplexFieldSpecs.All["EnemyJournalKillData"];
+        var refused = ProjectionOps.Encode(false, [C("Pilgrim 01", "Kills", 1), C("Pilgrim 02", "Kills", 3)]);
+        var mine = P(("Pilgrim 01", "Kills", 6), ("Pilgrim 02", "Kills", 3), ("Mossgrub", "Kills", 1));
+        var (snapshot, changes) = ProjectionOps.Decode(ProjectionOps.Opposite(refused)!);
+        Assert.False(snapshot);
+        ProjectionOps.Apply(mine, changes, journal, snapshot);
+        Assert.Equal((5, 0, 1), (mine["Pilgrim 01"]["Kills"], mine["Pilgrim 02"]["Kills"], mine["Mossgrub"]["Kills"]));
+        Assert.Null(ProjectionOps.Opposite(ProjectionOps.Encode(true, [C("Pilgrim 01", "Kills", 6)]))); // new values have none
+    }
+
+    // (0.7.4) a refused take of an item that was used at once: the count is right in the end, and never under 0
+    [Theory]
+    [InlineData(new[] { 1, -1, 1, -1 })] // taken, used, the other player's take comes, this one's goes back
+    [InlineData(new[] { 1, 1, -1, -1 })]
+    public void A_refused_take_of_a_used_item_leaves_none(int[] steps) {
+        var mine = P(("Simple Key", "Amount", 0));
+        foreach (var step in steps) {
+            ProjectionOps.Apply(mine, [C("Simple Key", "Amount", step)], Collectables, snapshot: false);
+            Assert.True(mine["Simple Key"]["Amount"] >= 0);
+        }
+
+        Assert.Equal(0, mine["Simple Key"]["Amount"]);
+        var back = ProjectionOps.Decode(ProjectionOps.Opposite(ProjectionOps.Encode(false, [C("Simple Key", "Amount", 1)]))!);
+        ProjectionOps.Apply(mine, back.Changes, Collectables, back.Snapshot);
+        Assert.Equal(0, mine["Simple Key"]["Amount"]);
+    }
+
     [Fact]
     public void Add_diff_is_a_delta() =>
         Assert.Equal(

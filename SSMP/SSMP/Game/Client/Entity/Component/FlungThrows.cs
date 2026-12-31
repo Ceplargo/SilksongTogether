@@ -22,13 +22,12 @@ internal static class FlungThrows {
     /// <summary>The spawner FSM index a flung object is sent with (no FSM of the enemy spawned it).</summary>
     public const byte Marker = 254;
 
+    // (0.7.4) Only what ThrownRule can't see: a throw or a corpse that flings (its script is no enemy's), and what goes out one
+    // by one over time (VelTime, Time, OverTime). What an enemy's own FlingObjectsFromGlobalPool flings needs no line.
     private static readonly Dictionary<string, (string[] Throwers, string Flung)> Table = new() {
         ["Spinner Boss"] = (["Spinner_vertical_slash", "Spinner BellShot"], "Spinner AtkBell"),
         ["Last Judge"] = (["Last Judge"], "Last Judge Charge Bomb"),
         ["Rock Roller"] = (["Corpse Rock Roller"], "Rock Roller Bomb"),
-        // (0.6 enemies A, Task 4) its Throw state flings its globe (FlingObjectsFromGlobalPool): each game ran its own,
-        // so one that broke on that game's own player flew on in the other's for up to 1 s (NOTES 951)
-        ["Lightbearer"] = (["Lightbearer"], "Lightbearer Globe Projectile"),
         // (0.6 enemies B, NOTES 1244) the Bell Eater's Spit Floor and Spit Roof fling a shot every 0.1 to 0.2 s at a random
         // speed (FlingObjectsFromGlobalPoolVelTime, FlingObjectsFromGlobalPoolTime): the other games' replay flung its
         // own, so the friend's shots flew 6 to 9 units from the host's 1 s on, hurting (NOTES 1098)
@@ -60,10 +59,6 @@ internal static class FlungThrows {
         // (run 2026-12-05_071723-sweep-pair2), and under lag one came that the host's never had, a hurt box out of step
         // either way. His name starts his tornadoes' ("Tormented Trobbio Tornado(Clone)"), so their pops follow too
         ["Tormented Trobbio"] = (["Tormented Trobbio"], "Delayed Pop Explosion Trobbio"),
-        // (0.7.3) the Bay's large gull flings a glob as Lightbearer its globe (FlingObjectsFromGlobalPool)
-        ["Bay Gull Large"] = (["Bay Gull Large"], "Bay Gull Glob"),
-        // (0.7.3) the Huge Gull's Poo, Poo Side and Poo Shoot fling globs at random speeds (FlingObjectsFromGlobalPool)
-        ["Bay Gull Huge"] = (["Bay Gull Huge"], "Bay Gull Glob"),
         // (0.7.3) the Pirate Captain's last part: a row of flares falls from a side picked at random (Bay_Treasure_Island)
         ["Flare Dropper"] = (["Flare Dropper"], "Pirate_Flare")
     };

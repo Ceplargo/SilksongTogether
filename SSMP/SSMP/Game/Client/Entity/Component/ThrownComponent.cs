@@ -246,6 +246,18 @@ internal class ThrownComponent : EntityComponent {
         /// <summary>(coop) The move between the last two sends, against which a new one turns back (SentSpeed).</summary>
         public Vector2 Move;
 
+        /// <summary>(coop, 0.7.4) Whether it is out by ThrownRule (AllLieStill).</summary>
+        public bool ByRule;
+
+        /// <summary>(coop, 0.7.4) Whether its last update had its body free (ThrownRule.Lands).</summary>
+        public bool ToldFree;
+        public byte[] SentHurts = [];
+
+        /// <summary>(coop, 0.7.4) Its name, read once, and what Write fills for each update (Filled).</summary>
+        public readonly string Name;
+        public readonly bool[] PartsOn;
+        public readonly int[] Hurts, Breaks;
+
         /// <summary>(coop, 0.7.1 looks) Whether its body flew it at the last send (SentSpeed.BodyStops).</summary>
         public bool Flew;
 
@@ -275,8 +287,11 @@ internal class ThrownComponent : EntityComponent {
         public byte[]? SentParts;
         public bool SendsParts;
 
-        /// <summary>(coop, 0.7.3) A gull's glob's own bool: it holds this game's hero (GlobCatches), or null.</summary>
-        public readonly HutongGames.PlayMaker.FsmBool? Caught;
+        /// <summary>(coop, 0.7.3) Whether it, a glob, holds this game's hero (GlobCatches); null for another object.</summary>
+        public readonly System.Func<bool>? Caught;
+
+        /// <summary>(coop, 0.7.4) Its FSM a needle's knock is sent to (KnockedFsm), -1: none. Its Bounces count the knocks.</summary>
+        public int KnockFsm = -1;
 
         public Followed(GameObject gameObject) {
             GameObject = gameObject;
@@ -284,6 +299,8 @@ internal class ThrownComponent : EntityComponent {
             Parts = PartsOf(gameObject);
             Damagers = gameObject.GetComponentsInChildren<DamageHero>(true);
             EnemyDamagers = gameObject.GetComponentsInChildren<DamageEnemies>(true);
+            Name = gameObject.name;
+            (PartsOn, Hurts, Breaks) = (new bool[Parts.Length], new int[Damagers.Length], new int[EnemyDamagers.Length]);
             States = new byte[Fsms.Length];
             Position = gameObject.transform.position;
             Time = UnityEngine.Time.time;
@@ -303,11 +320,14 @@ internal class ThrownComponent : EntityComponent {
         }
     }
 
-    /// <summary>(coop, 0.7.3) A gull's glob's bool that is true while it holds this game's hero; null for another object.</summary>
-    private static HutongGames.PlayMaker.FsmBool? CaughtOf(GameObject gameObject, PlayMakerFSM[] fsms) =>
-        GlobCatches.Catches(gameObject.name)
-            ? System.Array.Find(fsms, f => f != null && f.FsmName == GlobCatches.Fsm)?.FsmVariables.FindFsmBool(GlobCatches.Caught)
-            : null;
+    /// <summary>(coop, 0.7.3) Whether a glob holds this game's hero (GlobCatches.Holds); null for another object.</summary>
+    private static System.Func<bool>? CaughtOf(GameObject gameObject, PlayMakerFSM[] fsms) {
+        if (!GlobCatches.Catches(gameObject.name)) return null;
+        var fsm = System.Array.Find(fsms, f => f != null && f.FsmName == GlobCatches.Fsm);
+        if (fsm == null) return null;
+        var caught = fsm.FsmVariables.FindFsmBool(GlobCatches.Caught);
+        return () => GlobCatches.Holds(caught?.Value, fsm.ActiveStateName);
+    }
 
     /// <summary>(coop, 0.7.3) A pirate cannon's ball's FSM and its floor hits left (CannonballBursts); none for another object.</summary>
     private static (PlayMakerFSM?, HutongGames.PlayMaker.FsmInt?) HitsLeft(GameObject gameObject, PlayMakerFSM[] fsms) {
@@ -321,6 +341,9 @@ internal class ThrownComponent : EntityComponent {
     /// </summary>
     private sealed class Copy {
         public readonly GameObject GameObject;
+
+        /// <summary>(coop, 0.7.4) Its name, read once: Unity builds a new string each time.</summary>
+        public readonly string Name;
         public bool Recovered;
         public readonly PlayMakerFSM[] Fsms;
         public readonly byte[] Given;
@@ -331,6 +354,9 @@ internal class ThrownComponent : EntityComponent {
         /// <summary>(coop, 0.6) Each FSM whose own break was sent to the scene host (OwnBreak): its state stays its own.
         /// </summary>
         public readonly bool[] Held;
+
+        /// <summary>(coop, 0.7.4) Whether it broke here on this game's own player (ThrownBreaks.GivesOn).</summary>
+        public bool Broke => System.Array.IndexOf(Held, true) >= 0;
         public readonly Object[] Parts;
 
         /// <summary>(coop) Its hero damagers, in the scene host's object's order (StageDamage).</summary>
@@ -424,11 +450,11 @@ internal class ThrownComponent : EntityComponent {
         private readonly HutongGames.PlayMaker.FsmFloat? _fuse;
         private readonly HutongGames.PlayMaker.FsmBool? _struck;
 
-        /// <summary>(coop, 0.7.3) A gull's glob's own bool: it holds this game's hero (GlobCatches), or null.</summary>
-        private readonly HutongGames.PlayMaker.FsmBool? _caught;
+        /// <summary>(coop, 0.7.3) Whether it, a glob, holds this game's hero (GlobCatches); null for another object.</summary>
+        private readonly System.Func<bool>? _caught;
 
         /// <summary>(coop, 0.7.3) Whether it holds this game's hero, and is followed no more (GlobCatches).</summary>
-        public bool HoldsHero => _caught != null && GlobCatches.IsOwn(_caught.Value);
+        public bool HoldsHero => _caught != null && GlobCatches.IsOwn(_caught());
 
         private float _enteredAt = float.NaN, _hitAt = float.NegativeInfinity;
 
@@ -481,10 +507,29 @@ internal class ThrownComponent : EntityComponent {
 
         /// <summary>(coop, 0.7.1 looks) The how-manyth copy made in this game (OwnOff.Drops, pop_ends+missing's twin).</summary>
         public readonly int Number = ++_made;
+
+        /// <summary>(coop, 0.7.4) Its FSM a needle's knock is sent to (-1: none), and this game's own knock the scene host's
+        /// word is awaited for: when (NaN: none), the state it was knocked in, and the knocks before it (ThrownRule).</summary>
+        public int KnockFsm = -1;
+        public float KnockedAt = float.NaN;
+        public byte KnockState, KnockSeen;
+
+        /// <summary>(coop, 0.7.4) When that wait ended (NaN: never), and how far ahead of the scene host's the copy was
+        /// (ThrownRule.LeadLeft).</summary>
+        public float FadesFrom = float.NaN;
+        public Vector2? Ahead;
+
+        /// <summary>(coop, 0.7.4) Whether its enemy flung it (IsOwnFling), read once.</summary>
+        public bool? Flung;
+
+        /// <summary>(coop, 0.7.4) The body a flung copy flies and lands with: SolidBody, or one whose box is a trigger
+        /// (a pin, a javelin), which its own script lands.</summary>
+        public Rigidbody2D? FlungBody;
         private static int _made;
 
         public Copy(GameObject gameObject) {
             GameObject = gameObject;
+            Name = gameObject.name;
             Made = UnityEngine.Time.time;
             Fsms = FsmsOf(gameObject);
             // (coop, 0.7 sounds B) its owner, where its own start may never store it (OwnerSlot: the Widow's bell's Self)
@@ -518,7 +563,8 @@ internal class ThrownComponent : EntityComponent {
                 SolidBody = body;
             }
             Own = System.Array.ConvertAll(Parts, p => {
-                var at = p is GameObject o && o != null ? o.transform : null;
+                var at = p is GameObject o && o != null ? o.transform :
+                    ThrownCopies.OwnBoxes(gameObject.name) && p is UnityEngine.Component c && c != null ? c.transform : null;
                 while (at != null && at != gameObject.transform && !ThrownCopies.OwnPart(gameObject.name, at.name)) at = at.parent;
                 return at != null && at != gameObject.transform;
             });
@@ -791,6 +837,9 @@ internal class ThrownComponent : EntityComponent {
     /// </summary>
     private static MonoMod.RuntimeDetour.Hook? _contactHook;
 
+    /// <summary>(coop, 0.7.4) Two hooks on DamageHero: this game's hero knocked it away (OwnKnock), or was hurt by it (OwnHurt).</summary>
+    private static MonoMod.RuntimeDetour.Hook? _knockHook, _hurtHook;
+
     /// <summary>(coop, 0.7 sounds B) The touch checks of Moorwing's sickle, for a copy's own touch (OwnSideTouch).
     /// </summary>
     private static MonoMod.RuntimeDetour.Hook? _sideHook, _sideEnterHook, _spikesHook, _pustuleHook;
@@ -889,6 +938,14 @@ internal class ThrownComponent : EntityComponent {
         if (_contactHook == null && typeof(HutongGames.PlayMaker.Fsm).GetMethod("OnTriggerEnter2D",
                 BindingFlags.Instance | BindingFlags.Public, null, [typeof(Collider2D)], null) is { } contact) {
             _contactHook = new MonoMod.RuntimeDetour.Hook(contact, OneContact);
+        }
+
+        if (_knockHook == null && typeof(DamageHero).GetMethod("NailClash", BindingFlags.Instance | BindingFlags.NonPublic) is { } clash) {
+            _knockHook = new MonoMod.RuntimeDetour.Hook(clash, OwnKnock);
+        }
+
+        if (_hurtHook == null && typeof(DamageHero).GetMethod("SendHeroDamagedEvent") is { } hurt) {
+            _hurtHook = new MonoMod.RuntimeDetour.Hook(hurt, OwnHurt);
         }
 
         if (_sideHook == null && typeof(CheckCollisionSide).GetMethod("CheckTouching",
@@ -1101,8 +1158,16 @@ internal class ThrownComponent : EntityComponent {
     /// <summary>(coop, 0.7 hits) Whether a copy of this name keeps no speed of its own (<see cref="PlacedOnlyNames"/>).
     /// Not inlined: copy_pace's twin skips it, which gives false.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static bool PlacedOnly(string name) => System.Array.Exists(PlacedOnlyNames, n =>
-        name == n || name.StartsWith(n + "(") || name.StartsWith(n + " (")); // its pool's (Clone), or (1)
+    private static bool PlacedOnly(string name) {
+        // each frame, for each copy: nothing is built here (565 bytes a call before 0.7.4, NOTES 4083)
+        foreach (var n in PlacedOnlyNames) {
+            if (name.StartsWith(n, System.StringComparison.Ordinal) &&
+                (name.Length == n.Length || name[n.Length] == '(' || // its pool's (Clone), or (1)
+                 name.Length > n.Length + 1 && name[n.Length] == ' ' && name[n.Length + 1] == '(')) return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// (coop) Whether the Ant Trapper's barb traps are followed (StageFollowed). Not inlined: trapper_barbs' twin skips
@@ -1210,15 +1275,27 @@ internal class ThrownComponent : EntityComponent {
     /// (coop) The parts of an object whose on/off follows the scene host's (PartBits): its children, then its colliders,
     /// then its renderers, its children's included; the same prefab has them in the same order. Last, its fireballs:
     /// on once one has started its warning or blown up (FireballFollow), then its bullets: on once one has burst
-    /// (BulletFollow). Trobbio's sparks last: on while they emit (StageSparks).
+    /// (BulletFollow). Trobbio's sparks last: on while they emit (StageSparks). (0.7.4) Without what only one game has
+    /// under it (PartBits.OwnLook).
     /// </summary>
-    private static Object[] PartsOf(GameObject gameObject) => [
-        .. System.Array.ConvertAll(gameObject.GetComponentsInChildren<Transform>(true)[1..], t => t.gameObject),
-        .. gameObject.GetComponentsInChildren<Collider2D>(true), .. gameObject.GetComponentsInChildren<Renderer>(true),
-        .. gameObject.GetComponentsInChildren<FireballProjectile>(true),
-        .. gameObject.GetComponentsInChildren<EnemyBullet>(true),
-        .. CarriesSparks(gameObject) ? gameObject.GetComponents<ParticleSystem>() : []
-    ];
+    private static Object[] PartsOf(GameObject gameObject) {
+        var root = gameObject.transform;
+        return [
+            .. System.Array.ConvertAll(Shared(gameObject.GetComponentsInChildren<Transform>(true)[1..]), t => t.gameObject),
+            .. Shared(gameObject.GetComponentsInChildren<Collider2D>(true)), .. Shared(gameObject.GetComponentsInChildren<Renderer>(true)),
+            .. gameObject.GetComponentsInChildren<FireballProjectile>(true),
+            .. gameObject.GetComponentsInChildren<EnemyBullet>(true),
+            .. CarriesSparks(gameObject) ? gameObject.GetComponents<ParticleSystem>() : []
+        ];
+
+        T[] Shared<T>(T[] parts) where T : UnityEngine.Component => System.Array.FindAll(parts, p => {
+            for (var at = p.transform; at != null && at != root; at = at.parent) {
+                if (PartBits.OwnLook(at.name)) return false;
+            }
+
+            return true;
+        });
+    }
 
     /// <summary>(coop, 0.7.1 looks) Whether an object is the sparks behind Trobbio's fireworks (StageSparks).</summary>
     private static bool CarriesSparks(GameObject gameObject) => StageSparks.Carries(gameObject.name,
@@ -1242,12 +1319,18 @@ internal class ThrownComponent : EntityComponent {
         }
 
         for (var i = 0; i < copy.Damagers.Length; i++) {
-            if (copy.Damagers[i] != null && StageDamage.Of(damages, i) is { } damage &&
-                copy.Damagers[i].damageDealt != damage) {
-                copy.Damagers[i].damageDealt = damage;
-            }
+            if (copy.Damagers[i] == null || StageDamage.Of(damages, i) is not { } sent) continue;
+            var (damage, on) = copy.KnockFsm >= 0 ? ThrownRule.Hurt((byte) sent) : (sent, copy.Damagers[i].enabled);
+            if (!ThrownBreaks.GivesOn(damage > 0, copy.Damagers[i].damageDealt > 0, true, copy.Broke)) damage = 0;
+            on = ThrownBreaks.GivesOn(on, copy.Damagers[i].enabled, true, copy.Broke);
+            if (copy.Damagers[i].damageDealt != damage) copy.Damagers[i].damageDealt = damage;
+            if (copy.Damagers[i].enabled != on) copy.Damagers[i].enabled = on;
         }
     }
+
+    /// <summary>(coop, 0.7.4) Whether the scene host's word has this part of a copy on (ThrownBreaks.GivesOn).</summary>
+    private static bool GivenOn(Copy copy, Object part, bool hostOn) =>
+        !copy.Broke ? hostOn : ThrownBreaks.GivesOn(hostOn, IsOn(part), IsHurtBox(part), true);
 
     /// <summary>
     /// Whether a part is on.
@@ -1271,11 +1354,13 @@ internal class ThrownComponent : EntityComponent {
     /// (coop, 0.7 sounds B) Other games, at each placement: a live bullet copy bursts once the scene host's has (its own
     /// Collision: its sound, its impact, its hurt box off, its body stopped), as the game's own water surface breaks one.
     /// </summary>
-    private static void FollowsBullet(EnemyBullet bullet, bool hostBurst) {
+    private static void FollowsBullet(Copy copy, EnemyBullet bullet, bool hostBurst) {
         // a coroutine starts only on a live object
         if (BulletActive == null || !bullet.isActiveAndEnabled || !BulletFollow.BurstsNow(hostBurst, BulletActive.GetValue(bullet) is true)) return;
         BulletActive.SetValue(bullet, false);
         bullet.Break();
+        // no landing of its own (Rests): that word has its place and turn. Held for the next, it burst up to 2.5 units aside
+        copy.Unheld = true;
     }
 
     /// <summary>(coop) Whether a fireball has started its warning or blown up.</summary>
@@ -1399,7 +1484,7 @@ internal class ThrownComponent : EntityComponent {
     /// a gull's glob's that has just bounced (GlobLandings).</summary>
     private static bool BallJustHit(HutongGames.PlayMaker.Fsm? fsm) =>
         fsm != null && CopyFsms.Count > 0 && CopyFsms.TryGetValue(fsm, out var copy) &&
-        (copy.JustHit(fsm) || !copy.Released && GlobLandings.SkipsTouch(copy.GameObject.name, fsm.Name, fsm.ActiveStateName,
+        (copy.JustHit(fsm) || !copy.Released && GlobLandings.SkipsTouch(copy.Name, fsm.Name, fsm.ActiveStateName,
             fsm.PreviousActiveState?.Name, fsm.ActiveState?.StateRealTime ?? 0f));
 
     /// <summary>(coop, 0.7 sounds B) The same for its CheckCollisionSideEnter (OwnSideTouch).</summary>
@@ -1537,7 +1622,8 @@ internal class ThrownComponent : EntityComponent {
             // (a guard, 53fa604: no run showed it alone; kept on the project's ruling, 2026-12-03)
             var was = copy.Last[i] != NoState ? copy.Last[i] : copy.Given[i];
             copy.Last[i] = now;
-            if (!ThrownBreaks.Sends(now != was && now != copy.Given[i] && was != NoState, touched, i < MaxFsms)) continue;
+            if (!ThrownBreaks.Sends(now != was && now != copy.Given[i] && was != NoState,
+                    touched || GlobCatches.Refused(copy.Name, copy.Fsms[i].ActiveStateName), i < MaxFsms)) continue;
             copy.Given[i] = now; // the scene host's same state, when its update brings it, is not entered again here
             copy.Held[i] = true;
             var data = new EntityNetworkData {
@@ -1548,7 +1634,7 @@ internal class ThrownComponent : EntityComponent {
             data.Packet.Write(was);
             data.Packet.Write(now);
             SendData(data);
-            Logger.Info($"(coop) Thrown {number} ({copy.GameObject.name}) went from state {was} to " +
+            Logger.Info($"(coop) Thrown {number} ({copy.Name}) went from state {was} to " +
                         $"{copy.Fsms[i].ActiveStateName} on this game's player; sent to the scene host");
         }
     }
@@ -1562,19 +1648,31 @@ internal class ThrownComponent : EntityComponent {
         var index = data.Packet.ReadByte();
         var from = data.Packet.ReadByte();
         var to = data.Packet.ReadByte();
+        if (index == ThrownRule.SpikeBroke) {
+            if (!alreadyInSceneUpdate) TakesSpikeBroke(number);
+            return;
+        }
+
         if (IsControlled || alreadyInSceneUpdate || !_followed.TryGetValue(number, out var followed)) return;
         if (index == GlobCatches.Took) {
             // (coop, 0.7.3) it holds another game's player: used up here too, unless it caught this game's as well
-            if (followed.Caught is not { Value: false } || followed.GameObject == null) return;
+            if (followed.Caught == null || followed.Caught() || followed.GameObject == null) return;
             Logger.Info($"(coop) Thrown {number} ({followed.GameObject.name}) caught another game's player: gone here");
             if (ThrownSends.SaysPruned()) _pruned[number] = ThrownSends.PrunedSends; // and in a third game
             ObjectPool.Recycle(followed.GameObject);
             return;
         }
 
+        if (index == ThrownRule.Knock) {
+            TakesKnock(number, followed, from, to, new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()),
+                new Vector2(data.Packet.ReadFloat(), data.Packet.ReadFloat()));
+            return;
+        }
+
         if (index >= followed.Fsms.Length || followed.Fsms[index] == null) return;
         var fsm = followed.Fsms[index];
-        if (!ThrownBreaks.Applies(StateIndex(fsm), from, to, fsm.FsmStates.Length)) {
+        if (!ThrownBreaks.Applies(StateIndex(fsm), from, to, fsm.FsmStates.Length) && !(to < fsm.FsmStates.Length &&
+                GlobCatches.TakesRefusal(followed.GameObject.name, fsm.ActiveStateName, fsm.FsmStates[to].Name))) {
             Logger.Info($"(coop) Thrown {number}: another game's break to state {to} not taken, here in {fsm.ActiveStateName}");
             return;
         }
@@ -1582,6 +1680,163 @@ internal class ThrownComponent : EntityComponent {
         fsm.SetState(fsm.FsmStates[to].Name);
         _changed = true;
         Logger.Info($"(coop) Thrown {number} ({followed.GameObject.name}) broke on another game's player: {fsm.ActiveStateName}");
+    }
+
+    /// <summary>(coop, 0.7.4) A thrown thing's FSM that answers a needle's knock, by its place; -1: none that is sent.</summary>
+    private static int KnockedFsm(PlayMakerFSM[] fsms) {
+        if (!ThrownRule.On()) return -1;
+        var index = System.Array.FindIndex(fsms, f => f != null &&
+            System.Array.Exists(f.FsmStates, s => System.Array.Exists(s.Transitions, t => t.EventName == ThrownRule.Knocked)));
+        return index < MaxFsms ? index : -1;
+    }
+
+    /// <summary>(coop, 0.7.4) This game's own hero knocks something away (a copied swing never does): a followed throw's
+    /// knock is counted (the scene host) or told to the scene host (ThrownRule).</summary>
+    private static System.Collections.IEnumerator OwnKnock(
+        System.Func<DamageHero, float, string, Vector3, System.Collections.IEnumerator> orig, DamageHero self, float direction,
+        string colliderTag, Vector3 clasherPos) => Knocks(self.transform, orig(self, direction, colliderTag, clasherPos));
+
+    /// <summary>The game's own steps: the first sends the event, and the thing has its new way when that returns.</summary>
+    private static System.Collections.IEnumerator Knocks(Transform struck, System.Collections.IEnumerator steps) {
+        var copy = CopyOf(struck);
+        var state = copy is { KnockFsm: >= 0 } ? StateIndex(copy.Fsms[copy.KnockFsm]) : NoState;
+        var more = steps.MoveNext();
+        if (ThrownRule.On()) {
+            foreach (var component in All) {
+                if (component.IsControlled ? copy != null && component.SendsKnock(copy, state) : component.CountsKnock(struck)) break;
+            }
+        }
+
+        for (; more; more = steps.MoveNext()) yield return steps.Current;
+    }
+
+    private bool CountsKnock(Transform struck) {
+        foreach (var followed in _followed.Values) {
+            if (followed.KnockFsm < 0 || followed.GameObject == null || !struck.IsChildOf(followed.GameObject.transform)) continue;
+            followed.Bounces++;
+            return _changed = true;
+        }
+
+        return false;
+    }
+
+    private bool SendsKnock(Copy copy, byte state) {
+        if (copy.KnockFsm < 0 || !copy.GameObject.TryGetComponent<Rigidbody2D>(out var body)) return false;
+        foreach (var (number, own) in _copies) {
+            if (own != copy) continue;
+            // a second knock before the first one's word: the first is taken to count
+            var seen = !float.IsNaN(copy.KnockedAt) ? (byte) (copy.KnockSeen + 1)
+                : _targets.TryGetValue(number, out var target) ? target.Bounces : (byte) 0;
+            (copy.KnockedAt, copy.KnockState, copy.KnockSeen) = (Time.unscaledTime, state, seen);
+            _carried.Remove(body); // it flies by itself till the word comes
+            Vector2 at = copy.GameObject.transform.position;
+            var data = new EntityNetworkData { Type = EntityComponentType.ThrownBreak };
+            data.Packet.Write(number);
+            data.Packet.Write(ThrownRule.Knock);
+            data.Packet.Write(state);
+            data.Packet.Write(seen);
+            data.Packet.Write(at.x);
+            data.Packet.Write(at.y);
+            data.Packet.Write(body.linearVelocity.x);
+            data.Packet.Write(body.linearVelocity.y);
+            SendData(data);
+            Logger.Info($"(coop) Thrown {number} ({copy.Name}) knocked away here: sent to the scene host");
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>(coop, 0.7.4) The scene host: another player's knock, on from where the striker's went off half a round trip
+    /// ago. The thing's own FSM takes the event (its hurt, its sounds), then goes the striker's way, not its own pick.</summary>
+    private void TakesKnock(byte number, Followed followed, byte state, byte seen, Vector2 at, Vector2 velocity) {
+        var fsm = followed.KnockFsm >= 0 ? followed.Fsms[followed.KnockFsm] : null;
+        if (fsm == null || !ThrownRule.TakesKnock(StateIndex(fsm), state, followed.Bounces, seen)) {
+            Logger.Info($"(coop) Thrown {number}: another player's knock not taken, here in {fsm?.ActiveStateName}, " +
+                        $"{followed.Bounces} knocks to its {seen}");
+            return;
+        }
+
+        followed.Bounces++;
+        fsm.SendEvent(ThrownRule.Knocked);
+        var age = _netClient.UpdateManager.AverageRtt / 2000f;
+        var place = Predicted(followed.GameObject, at, velocity, age);
+        if (Physics2D.Linecast(at, place, TerrainMask).collider != null) place = at;
+        var transform = followed.GameObject.transform;
+        transform.position = new Vector3(place.x, place.y, transform.position.z);
+        if (followed.GameObject.TryGetComponent<Rigidbody2D>(out var body)) {
+            body.position = place;
+            body.linearVelocity = PredictedSpeed(followed.GameObject, velocity, age);
+        }
+
+        _changed = true;
+        Logger.Info($"(coop) Thrown {number} ({followed.GameObject.name}) knocked away by another player");
+    }
+
+    /// <summary>(coop, 0.7.4) The striker's game: whether its knocked copy still waits for the scene host's word. After it,
+    /// the host's state is given afresh: a knock that was not taken left the copy in its own.</summary>
+    private bool AwaitsKnock(Copy copy, Target target) {
+        if (float.IsNaN(copy.KnockedAt)) return false;
+        if (ThrownRule.AwaitsWord(target.Bounces, copy.KnockSeen, target.States[copy.KnockFsm] == copy.KnockState,
+                Time.unscaledTime - copy.KnockedAt, _netClient.UpdateManager.AverageRtt / 1000f)) return true;
+        copy.KnockedAt = float.NaN;
+        (copy.FadesFrom, copy.Ahead) = (Time.time, null);
+        if (ThrownRule.GivesAgain(target.Bounces, copy.KnockSeen)) copy.Given[copy.KnockFsm] = NoState;
+        return false;
+    }
+
+    /// <summary>(coop, 0.7.4) A followed throw that hurt this game's own hero touched it (OwnBreak): one that breaks on it by
+    /// its DAMAGED HERO breaks in every game.</summary>
+    private static void OwnHurt(System.Action<DamageHero> orig, DamageHero self) {
+        if (ThrownRule.On() && CopyOf(self.transform) is { KnockFsm: >= 0 } copy) TouchedOwn[copy.GameObject] = Time.frameCount;
+        orig(self);
+        if (ThrownRule.On()) SaysSpikeBroke(self.transform);
+    }
+
+    /// <summary>(coop, 0.7.4) This enemy's last burst of spikes (SpawnRandomObjectsRadialV2), in the order every game makes
+    /// them, and its frame.</summary>
+    private readonly List<GameObject?> _burst = [];
+    private int _burstFrame = -1;
+
+    /// <summary>(coop, 0.7.4) A burst has made a spike, in the scene host's game or from its word (ThrownRule.Broke).</summary>
+    internal static void Burst(GameObject? thrower, GameObject spike) {
+        if (thrower == null || !ThrownRule.On()) return;
+        foreach (var component in All) {
+            var old = component._burst.IndexOf(spike); // the pool gives it out again
+            if (old >= 0) component._burst[old] = null;
+        }
+
+        if (All.Find(c => c.Owns(thrower)) is not { } own) return;
+        if (own._burstFrame != Time.frameCount) own._burst.Clear();
+        own._burstFrame = Time.frameCount;
+        own._burst.Add(spike);
+    }
+
+    /// <summary>(coop, 0.7.4) It hurt this game's hero: told if it broke on it.</summary>
+    private static void SaysSpikeBroke(Transform hurt) {
+        foreach (var component in All) {
+            var index = component._burst.FindIndex(s => s != null && hurt.IsChildOf(s.transform));
+            if (index < 0) continue;
+            var spike = component._burst[index]!;
+            if (!ThrownRule.Broke(spike.activeInHierarchy, spike.GetComponent<PlayMakerFSM>()?.ActiveStateName)) return;
+            var data = new EntityNetworkData { Type = EntityComponentType.ThrownBreak };
+            data.Packet.Write((byte) index);
+            data.Packet.Write(ThrownRule.SpikeBroke);
+            data.Packet.Write(NoState);
+            data.Packet.Write(NoState);
+            component.SendData(data);
+            Logger.Info($"(coop) Spike {index} of {spike.name} broke on this game's player: sent");
+            return;
+        }
+    }
+
+    /// <summary>(coop, 0.7.4) A spike broke on another game's player: the same one of the burst breaks here.</summary>
+    private void TakesSpikeBroke(byte index) {
+        if (index >= _burst.Count || _burst[index] is not { } spike || spike == null) return;
+        var fsm = spike.GetComponent<PlayMakerFSM>();
+        if (fsm == null || ThrownRule.Broke(spike.activeInHierarchy, fsm.ActiveStateName)) return;
+        fsm.SetState("Break");
+        Logger.Info($"(coop) Spike {index} of {spike.name} broke on another game's player: broken here");
     }
 
     /// <summary>(coop) The switch a twin skips: each fireball copy runs its own fuse again.</summary>
@@ -1827,7 +2082,7 @@ internal class ThrownComponent : EntityComponent {
         copy.Rung += (byte) due; // an update older than the last one has none due, and takes none back
         if (due == 0 || !BombBounces.Shares() || copy.GameObject == null || !copy.GameObject.activeInHierarchy) return;
         foreach (var fsm in copy.Fsms) {
-            if (fsm == null || !BombBounces.Lists(BombBounces.Rings, null, fsm.FsmName, copy.GameObject.name) ||
+            if (fsm == null || !BombBounces.Lists(BombBounces.Rings, null, fsm.FsmName, copy.Name) ||
                 System.Array.Find(fsm.FsmStates, s => s.Name == BombBounces.Rings)?.Actions is not { } actions ||
                 System.Array.Find(actions, a => a is AudioPlayerOneShotSingle) is not { } ring) continue;
             _ringing = true;
@@ -1887,8 +2142,8 @@ internal class ThrownComponent : EntityComponent {
         if (copy.OwnParts) return;
         // (Hits, NOTES 2386) OwnOff's holds for the copies shown to need them alone (the Skull Tyrant's boulder box
         // was held on in the air ahead of the host's word), thrown or stage (0.7 hits: the Dock Foremen's rocks)
-        var stage = OwnOff.Named(copy.GameObject.name);
-        var staysEnded = stage && OwnOff.StaysEnded(copy.GameObject.name);
+        var stage = OwnOff.Named(copy.Name);
+        var staysEnded = stage && OwnOff.StaysEnded(copy.Name);
         for (var i = 0; i < copy.Parts.Length && PartBits.Carried(i); i++) {
             if (copy.Parts[i] == null || copy.Own[i]) {
                 continue;
@@ -1896,13 +2151,13 @@ internal class ThrownComponent : EntityComponent {
 
             switch (copy.Parts[i]) {
                 case GameObject child:
-                    var hostOn = PartBits.IsOn(parts, i);
+                    var hostOn = GivenOn(copy, child, PartBits.IsOn(parts, i));
                     // (coop, 0.7 sounds B) a stage copy's part switched off by its own FSM before the host's word: not
                     // switched on again until that word is off too (OwnOff; the Fourth Chorus's rocks blew up twice)
                     if (stage && OwnOff.TurnedOff(copy.LeftOn[i], child.activeSelf, hostOn)) {
                         copy.OwnOffAt[i] = UnityEngine.Time.time;
                         // (Hits, NOTES 2386, print only) where OwnOff's hold starts
-                        Logger.Info($"(coop) OwnHold: {copy.GameObject.name}/{child.name} off by its own FSM, the host's word on, held at {UnityEngine.Time.time:F3}");
+                        Logger.Info($"(coop) OwnHold: {copy.Name}/{child.name} off by its own FSM, the host's word on, held at {UnityEngine.Time.time:F3}");
                     }
                     if (!hostOn) copy.OwnOffAt[i] = float.NegativeInfinity;
                     // (coop, 0.7.1 looks) its own blast, begun before the host's word, ended by itself before that word
@@ -1910,7 +2165,7 @@ internal class ThrownComponent : EntityComponent {
                     if (stage && OwnOff.EndedFirst(copy.LeftOn[i], child.activeSelf, hostOn, copy.OwnOnAt[i])) {
                         copy.OwnEndAt[i] = UnityEngine.Time.time;
                         // (print only) where EndedFirst's hold starts
-                        Logger.Info($"(coop) OwnHold: {copy.GameObject.name}/{child.name} ended by its own FSM before the host's word came on, held at {UnityEngine.Time.time:F3}");
+                        Logger.Info($"(coop) OwnHold: {copy.Name}/{child.name} ended by its own FSM before the host's word came on, held at {UnityEngine.Time.time:F3}");
                     }
                     if (!hostOn && UnityEngine.Time.time - copy.OwnEndAt[i] > OwnBounce.MaxHold) {
                         copy.OwnEndAt[i] = float.NegativeInfinity;
@@ -1930,7 +2185,7 @@ internal class ThrownComponent : EntityComponent {
                             }
                         }
                         // (Hits, NOTES 2386, print only) where OwnOn's hold starts
-                        Logger.Info($"(coop) OwnHold: {copy.GameObject.name}/{child.name} on by its own FSM, the host's word off, held at {UnityEngine.Time.time:F3}");
+                        Logger.Info($"(coop) OwnHold: {copy.Name}/{child.name} on by its own FSM, the host's word off, held at {UnityEngine.Time.time:F3}");
                     }
                     // (coop, 0.7.1 looks) the host's on no longer clears its own start (OwnOff.ForgetsStart)
                     if (OwnOff.ForgetsStart(hostOn, copy.OwnOnAt[i], UnityEngine.Time.time)) copy.OwnOnAt[i] = float.NegativeInfinity;
@@ -1940,7 +2195,7 @@ internal class ThrownComponent : EntityComponent {
                         var wasOn = child.activeSelf;
                         child.SetActive(hostOn);
                         // (0.7.1 looks, print only: the pop's one-frame blink) a named row's part set by the host's word
-                        if (stage) Logger.Info($"(coop) OwnFollow: {copy.GameObject.name}/{child.name} {(hostOn ? "on" : "off")} by the host's word, left on {copy.LeftOn[i]}, own on at {copy.OwnOnAt[i]:F3}, own end at {copy.OwnEndAt[i]:F3}, at {UnityEngine.Time.time:F3}");
+                        if (stage) Logger.Info($"(coop) OwnFollow: {copy.Name}/{child.name} {(hostOn ? "on" : "off")} by the host's word, left on {copy.LeftOn[i]}, own on at {copy.OwnOnAt[i]:F3}, own end at {copy.OwnEndAt[i]:F3}, at {UnityEngine.Time.time:F3}");
                         if (PartStart.Evaluates(wasOn, child.activeSelf)) {
                             // (coop, 0.3.21) its animations' first frame now, not its last pose (PartStart)
                             foreach (var animator in child.GetComponentsInChildren<Animator>()) {
@@ -1955,7 +2210,7 @@ internal class ThrownComponent : EntityComponent {
                     copy.LeftOn[i] = child.activeSelf;
                     break;
                 case Collider2D collider:
-                    collider.enabled = PartBits.IsOn(parts, i);
+                    collider.enabled = GivenOn(copy, collider, PartBits.IsOn(parts, i));
                     break;
                 case Renderer renderer:
                     renderer.enabled = PartBits.IsOn(parts, i);
@@ -1964,7 +2219,7 @@ internal class ThrownComponent : EntityComponent {
                     FollowsFireball(fireball, PartBits.IsOn(parts, i), copy);
                     break;
                 case EnemyBullet bullet:
-                    FollowsBullet(bullet, PartBits.IsOn(parts, i));
+                    FollowsBullet(copy, bullet, PartBits.IsOn(parts, i));
                     break;
                 case ParticleSystem sparks:
                     var emits = PartBits.IsOn(parts, i);
@@ -2034,8 +2289,10 @@ internal class ThrownComponent : EntityComponent {
         _followed[_lastNumber] = new Followed(spawned) {
             Spawner = (fsm, state, action),
             Piece = FollowedCorpses.IsPiece(spawned.name), // (coop, 0.7.3) one out as its enemy dies
+            ByRule = ThrownRule.FlungAfter(spawned.name),
             Bounces = (byte) (_thrownRing == (spawned, Time.frameCount) && BombBounces.CountsThrow() ? 1 : 0)
         };
+        _followed[_lastNumber].KnockFsm = KnockedFsm(_followed[_lastNumber].Fsms);
         PropHits.Listen(spawned, SendPropHit, _lastNumber); // (coop, 0.7 hits) its prop hits go as its thrower's
         _changed = true;
         return _lastNumber;
@@ -2072,6 +2329,7 @@ internal class ThrownComponent : EntityComponent {
         _ended.Clear();
         if (_copies.TryGetValue(number, out var before)) GiveBack(before);
         var followed = new Copy(copy);
+        followed.KnockFsm = KnockedFsm(followed.Fsms);
         Animate(followed);
         _copies[number] = followed;
         if (_targets.TryGetValue(number, out var target)) {
@@ -2130,7 +2388,7 @@ internal class ThrownComponent : EntityComponent {
                 _ended.Add(number);
             } else if (followed.Piece && Blown(followed)) {
                 _ended.Add(number);
-            } else if (GlobCatches.GoesElsewhere(followed.Caught?.Value == true)) {
+            } else if (GlobCatches.GoesElsewhere(followed.Caught?.Invoke() == true)) {
                 // (coop, 0.7.3) it holds this game's hero: used up, so the other games' copies go
                 _ended.Add(number);
                 if (ThrownSends.SaysPruned()) _pruned[number] = ThrownSends.PrunedSends;
@@ -2170,6 +2428,10 @@ internal class ThrownComponent : EntityComponent {
         }
 
         var now = Time.time;
+        // (coop, 0.7.4) this game's time stands, or goes on: said at once, no clock here runs meanwhile
+        var stands = ThrownRule.Stands(AnyByRule(), Time.timeScale);
+        if (ThrownRule.SaysStands(stands, _stands, Time.unscaledTime - _saidStands))
+            (_stands, _saidStands, _changed) = (stands, Time.unscaledTime, true);
 
         // What the other games have for each one now, by their prediction from the last update: one off by more than
         // MaxError, or whose FSM has entered another state, goes out at once
@@ -2192,13 +2454,14 @@ internal class ThrownComponent : EntityComponent {
         }
 
         // An update leaves out what has ended, so one goes out at once after a spawn or an end
-        if (!_changed && (_followed.Count + _stageFollowed.Count + _pruned.Count == 0 || now - _lastSend < SendInterval)) {
+        if (!_changed && (_followed.Count + _stageFollowed.Count + _pruned.Count == 0 ||
+                now - _lastSend < ThrownRule.SendEvery(AllByRule(), AllLieStill() ? _stillSends : 0, now - _cameIn, SendInterval))) {
             return;
         }
 
-        var data = new EntityNetworkData {
-            Type = EntityComponentType.Thrown
-        };
+        _stillSends = !_changed && AllLieStill() ? _stillSends + 1 : 0;
+        var data = Written;
+        data.Packet.Clear();
         data.Packet.Write(_order++);
         // (coop, 0.7 sounds B) this game's half round trip: the leg the update's age adds in the other games (GivenTimers)
         data.Packet.Write(GivenTimers.SentLeg(_netClient.UpdateManager.AverageRtt));
@@ -2229,7 +2492,10 @@ internal class ThrownComponent : EntityComponent {
             _stageSentOut[number] = _stageFollowed.ContainsKey(number);
         }
 
-        SendData(data);
+        // copied once at its size: a packet that grew as it was written left four times its bytes behind (NOTES 4083)
+        var sends = new EntityNetworkData { Type = EntityComponentType.Thrown };
+        sends.Packet.Write(data.Packet.ToArray());
+        SendData(sends);
         _lastSend = now;
         _changed = false;
     }
@@ -2298,18 +2564,25 @@ internal class ThrownComponent : EntityComponent {
     private static bool Drifted(Followed followed, float now) {
         var predicted = Predicted(followed.GameObject, followed.Position, followed.Velocity,
             Mathf.Min(now - followed.Time, MaxPrediction));
-        if (Vector2.Distance(predicted, followed.GameObject.transform.position) > MaxError) {
+        if (Vector2.Distance(predicted, followed.GameObject.transform.position) >
+            (followed.ByRule ? ThrownRule.MayBeOff(MaxError, followed.Velocity.magnitude, Time.fixedDeltaTime) : MaxError)) {
             return true;
         }
 
+        if (ThrownRule.Lands(followed.ByRule, followed.ToldFree, Falls(followed.GameObject, out _))) return true;
         followed.CountsHits();
         if (followed.Bounces != followed.SentBounces) return true; // (coop, 0.7.1 looks) BombBounces
 
         // (coop, 0.7.1 looks) a hurt box's object or collider switched since (PartSends); a renderer alone waits
-        if (followed.SendsParts && PartSends.AtOnce()) {
+        if ((followed.SendsParts || followed.ByRule) && PartSends.AtOnce()) {
             for (var i = 0; i < followed.Parts.Length; i++) {
                 if (followed.Parts[i] is UnityEngine.GameObject or Collider2D or ParticleSystem &&
-                    PartSends.Switched(followed.SentParts, i, IsOn(followed.Parts[i]))) return true;
+                    PartSends.Switched(followed.SentParts, i, IsOn(followed.Parts[i])) &&
+                    PartSends.GoesNow(followed.SendsParts, followed.ByRule, IsHurtBox(followed.Parts[i]))) return true;
+            }
+
+            for (var i = 0; followed.ByRule && i < followed.SentHurts.Length; i++) {
+                if (HurtOf(followed, followed.Damagers[i]) != followed.SentHurts[i]) return true;
             }
         }
 
@@ -2321,6 +2594,70 @@ internal class ThrownComponent : EntityComponent {
 
         return false;
     }
+
+    /// <summary>(coop, 0.7.4) How many updates in a row said that all lies still, and when a player last came into the
+    /// room (ThrownRule.SendEvery).</summary>
+    private int _stillSends;
+
+    /// <summary>(coop, 0.7.4) Whether the last update said they stand (ThrownRule.Stands).</summary>
+    private bool _stands;
+    private float _saidStands;
+
+    /// <summary>(coop, 0.7.4) What an update is written in before it is sent.</summary>
+    private static readonly EntityNetworkData Written = new();
+    private static float _cameIn;
+
+    /// <summary>(coop, 0.7.4) Another player and this one came together in a room (GamePatcher.ThrownTools).</summary>
+    public static void CameIn() => _cameIn = Time.time;
+
+    /// <summary>(coop, 0.7.4) Whether all this enemy has out is what ThrownRule follows.</summary>
+    private bool AllByRule() {
+        if (_followed.Count == 0 || _stageFollowed.Count + _pruned.Count > 0) return false;
+        foreach (var followed in _followed.Values) {
+            if (!followed.ByRule) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>(coop, 0.7.4) Whether this enemy has any such thing out. The freeze of a needle's clash was not told while
+    /// it had anything else out or an ended one still to name: the copy flew on 3 to 4 units (NOTES 4091).</summary>
+    private bool AnyByRule() {
+        foreach (var followed in _followed.Values) {
+            if (followed.ByRule) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>(coop, 0.7.4) Whether all of it (<see cref="AllByRule"/>) lies still (ThrownRule.SendEvery).
+    /// One whose hurt box or part has switched since is no longer still: that goes at the usual pace.</summary>
+    private bool AllLieStill() {
+        if (!AllByRule()) return false;
+        foreach (var followed in _followed.Values) {
+            if (!ThrownRule.Still(
+                    Vector2.Distance(followed.Position, followed.GameObject.transform.position), followed.Velocity.magnitude)) return false;
+            for (var i = 0; i < followed.SentHurts.Length; i++) {
+                if (HurtOf(followed, followed.Damagers[i]) != followed.SentHurts[i]) return false;
+            }
+
+            for (var i = 0; i < followed.Parts.Length; i++) {
+                if (PartSends.Switched(followed.SentParts, i, IsOn(followed.Parts[i]))) return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>(coop, 0.7.4) Whether a part is a hurt box or holds one (PartSends.GoesNow).</summary>
+    private static bool IsHurtBox(Object part) => part switch {
+        GameObject child => child.GetComponentInChildren<DamageHero>(true) != null,
+        Collider2D collider => collider.TryGetComponent<DamageHero>(out _),
+        _ => false
+    };
+
+    private static int HurtOf(Followed followed, DamageHero? damager) => damager == null ? 0
+        : followed.KnockFsm >= 0 ? ThrownRule.PackHurt(damager.damageDealt, damager.enabled) : damager.damageDealt;
 
     /// <summary>(0.7 sounds B) Whether one of a followed object's FSMs is in a state ThrownSends.AtOnce lists that the last
     /// send did not carry.</summary>
@@ -2336,6 +2673,13 @@ internal class ThrownComponent : EntityComponent {
         return false;
     }
 
+    /// <summary>(coop, 0.7.4) The same array filled again: an update of each thing goes out 15 times a second, and each new
+    /// array is garbage (NOTES 4083).</summary>
+    private static T[] Filled<T>(T[] values, Followed followed, System.Func<Followed, int, T> of) {
+        for (var i = 0; i < values.Length; i++) values[i] = of(followed, i);
+        return values;
+    }
+
     /// <summary>
     /// Write a followed object's number, place, velocity and FSMs to an update, and note them as sent.
     /// </summary>
@@ -2348,8 +2692,14 @@ internal class ThrownComponent : EntityComponent {
         var (speedX, speedY) = SentSpeed.Of(followed.Move.x, followed.Move.y, move.x, move.y, elapsed, followed.Carried);
         var flies = followed.GameObject.TryGetComponent<Rigidbody2D>(out var body) && body.linearVelocity != Vector2.zero;
         var velocity = flies ? body.linearVelocity
-            : SentSpeed.BodyStops(followed.GameObject.name, followed.Flew, flies) ? Vector2.zero : new Vector2(speedX, speedY);
+            : SentSpeed.BodyStops(followed.Flew, flies) ? Vector2.zero : new Vector2(speedX, speedY);
+        if (ThrownRule.Stands(followed.ByRule, Time.timeScale)) velocity = Vector2.zero;
+        if (flies && body!.interpolation == RigidbodyInterpolation2D.None) {
+            position += velocity * ThrownRule.PastStep(followed.ByRule, now, Time.fixedTime, Time.fixedDeltaTime);
+        }
+
         followed.Flew = flies;
+        followed.ToldFree = body != null && body.bodyType == RigidbodyType2D.Dynamic;
         followed.Move = move;
         followed.Position = position;
         followed.Velocity = velocity;
@@ -2381,7 +2731,7 @@ internal class ThrownComponent : EntityComponent {
             }
         }
 
-        var parts = PartBits.Pack(System.Array.ConvertAll(followed.Parts, IsOn));
+        var parts = PartBits.Pack(Filled(followed.PartsOn, followed, static (f, i) => IsOn(f.Parts[i])));
         followed.SentParts = parts;
         data.Packet.Write((byte) parts.Length);
         foreach (var part in parts) {
@@ -2389,14 +2739,16 @@ internal class ThrownComponent : EntityComponent {
         }
 
         // (coop) how much each of its damagers deals: an FSM can set it on a part it picked at random
-        var damages = StageDamage.Pack(System.Array.ConvertAll(followed.Damagers, d => d != null ? d.damageDealt : 0));
+        var damages = StageDamage.Pack(Filled(followed.Hurts, followed, static (f, i) => HurtOf(f, f.Damagers[i])));
+        followed.SentHurts = damages;
         data.Packet.Write((byte) damages.Length);
         foreach (var damage in damages) {
             data.Packet.Write(damage);
         }
 
         // (coop) and how much each of its enemy damagers deals: a falling boulder breaks the props it falls through
-        var breaks = StageBreaks.Pack(System.Array.ConvertAll(followed.EnemyDamagers, d => d != null ? d.damageDealt : 0));
+        var breaks = StageBreaks.Pack(Filled(followed.Breaks, followed,
+            static (f, i) => f.EnemyDamagers[i] != null ? f.EnemyDamagers[i].damageDealt : 0));
         data.Packet.Write((byte) breaks.Length);
         foreach (var amount in breaks) {
             data.Packet.Write(amount);
@@ -2463,12 +2815,12 @@ internal class ThrownComponent : EntityComponent {
                  copy.HitsLeft != null && fsm.ActiveStateName == CannonballBursts.Flight) &&
                 fsm.Fsm.ActiveState.Actions.OfType<Wait>().FirstOrDefault() is { } wait) {
                 var ran = WaitTimer(wait);
-                WaitTimer(wait) = OwnPauses.Timer(fsm.ActiveStateName, copy.GameObject.name, fsm.FsmName,
+                WaitTimer(wait) = OwnPauses.Timer(fsm.ActiveStateName, copy.Name, fsm.FsmName,
                     fsm.FsmStates[target.States[i]].Name, ran, wait.time.Value);
                 if (copy.HitsLeft != null && WaitTimer(wait) < ran) copy.SaysWaits(ref copy.HeldFlight, "flight's end");
             } else if (fsm.ActiveStateName is OwnPauses.FollowHero or OwnPauses.Init &&
                        fsm.Fsm.ActiveState.Actions.OfType<WaitRandom>().FirstOrDefault() is { } random) {
-                RandomTimer(random) = OwnPauses.Timer(fsm.ActiveStateName, copy.GameObject.name, fsm.FsmName,
+                RandomTimer(random) = OwnPauses.Timer(fsm.ActiveStateName, copy.Name, fsm.FsmName,
                     fsm.FsmStates[target.States[i]].Name, RandomTimer(random), RandomTime(random));
             }
         }
@@ -2477,6 +2829,28 @@ internal class ThrownComponent : EntityComponent {
     /// <summary>
     /// Other games, each frame after every update: each copy goes where the scene host's is now.
     /// </summary>
+    private void SaysTook(byte number) {
+        var took = new EntityNetworkData { Type = EntityComponentType.ThrownBreak };
+        took.Packet.Write(number);
+        took.Packet.Write(GlobCatches.Took);
+        took.Packet.Write(NoState);
+        took.Packet.Write(NoState);
+        SendData(took);
+    }
+
+    /// <summary>(coop, 0.7.4) When a glob of this enemy's last caught this game's hero (NaN: never).</summary>
+    private float _caughtAt = float.NaN;
+
+    /// <summary>(coop, 0.7.4) A glob that ended as another holds this game's hero, in the same frame perhaps (GlobCatches.UsedUp).</summary>
+    private bool HitsOwnHero(Copy copy) {
+        if (!GlobCatches.Catches(copy.Name)) return false;
+        foreach (var other in _copies.Values) {
+            if (other.GameObject != null && other.GameObject.activeInHierarchy && other.HoldsHero) _caughtAt = Time.time;
+        }
+
+        return GlobCatches.UsedUp(copy.Name, Time.time - _caughtAt);
+    }
+
     private void OnLateUpdate() {
         if (!IsControlled) {
             return;
@@ -2497,23 +2871,27 @@ internal class ThrownComponent : EntityComponent {
         _waiting.Clear();
         foreach (var (number, copy) in _copies) {
             if (copy.GameObject == null || !copy.GameObject.activeInHierarchy) {
-                if (copy.GameObject != null && !copy.GameObject.activeSelf) _endedItself.Add(number);
+                if (copy.GameObject != null && !copy.GameObject.activeSelf) {
+                    _endedItself.Add(number);
+                    if (ThrownRule.On() && HitsOwnHero(copy)) SaysTook(number);
+                }
+
                 _ended.Add(number);
                 continue;
             }
 
             // (coop, 0.7.3) it caught this game's hero: forgotten as it is, it ends by itself and lets the hero go
             if (copy.HoldsHero) {
-                Logger.Info($"(coop) {copy.GameObject.name} caught this game's hero: followed no more");
-                if (GlobCatches.GoesElsewhere(true)) {
-                    var took = new EntityNetworkData { Type = EntityComponentType.ThrownBreak };
-                    took.Packet.Write(number);
-                    took.Packet.Write(GlobCatches.Took);
-                    took.Packet.Write(NoState);
-                    took.Packet.Write(NoState);
-                    SendData(took);
-                }
+                Logger.Info($"(coop) {copy.Name} caught this game's hero: followed no more");
+                _caughtAt = Time.time;
+                if (GlobCatches.GoesElsewhere(true)) SaysTook(number);
+                _endedItself.Add(number);
+                _ended.Add(number);
+                continue;
+            }
 
+            // (coop, 0.7.4) landed: the rest is this game's own, for its own player (FollowedCorpses.GoesAlone)
+            if (System.Array.Exists(copy.Fsms, f => f != null && FollowedCorpses.GoesAlone(copy.GameObject.name, f.ActiveStateName))) {
                 _endedItself.Add(number);
                 _ended.Add(number);
                 continue;
@@ -2530,6 +2908,8 @@ internal class ThrownComponent : EntityComponent {
 
                 continue;
             }
+
+            if (AwaitsKnock(copy, target)) continue;
 
             // (coop, 0.7 sounds B) turned by its own FSM at a wall, on the ground or under it while the host's update in
             // hand is from before the host's own turn: its own motion until the host's shows it (OwnStates.Holds), not put
@@ -2568,14 +2948,28 @@ internal class ThrownComponent : EntityComponent {
                 held = true;
             }
 
+            // (coop, 0.7.4) a body the host's game has lying still lies still here too (FollowedCorpses.LiesStill)
+            if (FollowedCorpses.LiesStill(copy.GameObject.name, target.Velocity.x, target.Velocity.y)) {
+                age = 0f;
+                held = true;
+            }
+
             copy.Released = false;
             WaitsToBlow(copy, target);
             FollowsParts(copy, target.Parts);
             FollowsDamage(copy, target.Damages, target.EnemyDamages);
+            var flung = ThrownRule.On() && (copy.Flung ??= IsOwnFling(target));
+            if (flung && copy.FlungBody == null) copy.FlungBody = copy.GameObject.GetComponent<Rigidbody2D>();
             if (Rests(copy, target)) {
-                copy.SolidBody!.linearVelocity = Vector2.zero;
-                _waiting.Add(copy.SolidBody);
+                var landed = (copy.FlungBody ?? copy.SolidBody)!;
+                landed.linearVelocity = Vector2.zero;
+                _waiting.Add(landed);
                 continue;
+            }
+
+            if (flung && copy.FlungBody is { } solid &&
+                ThrownRule.LetsFly(solid.bodyType == RigidbodyType2D.Kinematic, copy.Flew, target.GravityScale)) {
+                solid.bodyType = RigidbodyType2D.Dynamic;
             }
 
             TakesGravity(copy.GameObject, target);
@@ -2584,22 +2978,42 @@ internal class ThrownComponent : EntityComponent {
             // (coop) a prediction into the ground stops at the scene host's own last place: checked from the copy's place
             // instead, a sickle past the corner of the Vampire Gnat's right wall was refused every frame and flew on by
             // itself, 4 to 7 units off (a gate round, and a probe)
-            if (CrossesGround(copy, target.Position, position) || RockBounces.CopyHoldsInLava(copy.LavaAt, target.Time)) {
-                position = target.Position;
+            // (coop, 0.7.4) a flung one stops at the ground it meets: it was there already, ahead of the host's word
+            var own = (Vector2) transform.position;
+            var ground = default(RaycastHit2D);
+            if (CrossesGround(copy, target.Position, position, flung) || RockBounces.CopyHoldsInLava(copy.LavaAt, target.Time)) {
+                if (flung) ground = Physics2D.Linecast(target.Position, position, TerrainMask);
+                // its middle on the wall's face, the next physics step took it through: 2 units past, once in 23 darts
+                position = ground.collider != null ? ground.point + ground.normal * HalfSize(copy) : target.Position;
+            }
+
+            if (!float.IsNaN(copy.FadesFrom)) {
+                copy.Ahead ??= own - position;
+                var ahead = position + copy.Ahead.Value * ThrownRule.LeadLeft(Time.time - copy.FadesFrom, target.Velocity.magnitude);
+                if (!CrossesGround(copy, position, ahead, flung)) position = ahead;
+            }
+
+            if (flung) {
+                var eased = position + (own - position) * ThrownRule.OffLeft(Vector2.Distance(own, position), Time.deltaTime,
+                    !PlacedOnly(copy.Name));
+                if (!CrossesGround(copy, position, eased, flung)) position = eased;
             }
 
             transform.position = new Vector3(position.x, position.y, transform.position.z);
             copy.PlacedX = position.x;
             FollowsTurn(transform, target.Angle);
-            if (FlungThrows.IsFlung(target.Spawner.Fsm) || BombBounces.TakesSize(copy.GameObject.name)) {
+            if (FlungThrows.IsFlung(target.Spawner.Fsm) || BombBounces.TakesSize(copy.Name)) {
                 transform.localScale = new Vector3(target.Scale.x, target.Scale.y, transform.localScale.z);
             }
             if (copy.GameObject.TryGetComponent<Rigidbody2D>(out var body)) {
                 // (coop, 0.7 hits) a listed copy keeps no speed: at 120 frames a second the physics step between two placements
                 // carried the Last Judge's Stomp Wave its speed times 0.02 s past its place, 2 units at 100 units/s, every
                 // other frame, where its box hit and was sampled (NOTES 1657's "apart up to 2.5")
-                body.linearVelocity = held || PlacedOnly(copy.GameObject.name) ? Vector2.zero
+                body.linearVelocity = held || PlacedOnly(copy.Name) ? Vector2.zero
                     : PredictedSpeed(copy.GameObject, target.Velocity, age);
+                // it waits there for the host's word: a dart stays in the ground, and slides down a wall
+                if (ground.collider != null) body.linearVelocity = Vector2.zero;
+
                 copy.SetX = body.linearVelocity.x;
                 copy.SetY = body.linearVelocity.y;
                 if (held) {
@@ -2729,7 +3143,7 @@ internal class ThrownComponent : EntityComponent {
     /// (ThrownPrediction.HoldEnds), then follows as before until it flies again.
     /// </summary>
     private static bool Rests(Copy copy, Target target) {
-        if (copy.SolidBody is not { } body || !HoldsLanded()) {
+        if ((copy.FlungBody ?? copy.SolidBody) is not { } body || !HoldsLanded()) {
             return false;
         }
 
@@ -2746,7 +3160,8 @@ internal class ThrownComponent : EntityComponent {
 
         if (copy.RestsAt is not { } at) {
             copy.RestsAt = copy.GameObject.transform.position;
-            copy.RestUpdate = target.Time;
+            copy.RestUpdate = ThrownRule.WaitsForWord(copy.FlungBody != null, target.Velocity.magnitude)
+                ? target.Time : float.NegativeInfinity;
             return true;
         }
 
@@ -2789,9 +3204,14 @@ internal class ThrownComponent : EntityComponent {
     /// trip).
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static bool CrossesGround(Copy copy, Vector2 from, Vector2 to) =>
+    private static bool CrossesGround(Copy copy, Vector2 from, Vector2 to, bool flung = false) =>
         copy.SolidBody != null && copy.SolidBody.bodyType == RigidbodyType2D.Dynamic &&
-        Physics2D.Linecast(from, to, TerrainMask).collider != null;
+        Physics2D.Linecast(from, to, TerrainMask) is { collider: not null } hit &&
+        (!flung || ThrownRule.Meets(true, hit.fraction));
+
+    /// <summary>(coop, 0.7.4) How far a flung copy's middle stays off the ground it meets.</summary>
+    private static float HalfSize(Copy copy) => copy.GameObject.TryGetComponent<Collider2D>(out var box)
+        ? Mathf.Max(0.1f, Mathf.Min(box.bounds.extents.x, box.bounds.extents.y)) : 0.1f;
 
     /// <summary>
     /// Other games, each frame after every update: the stage objects show as the scene host's do (a firework the
@@ -3045,7 +3465,7 @@ internal class ThrownComponent : EntityComponent {
         for (var i = 0; i < copy.Fsms.Length && i < target.FsmCount; i++) {
             var fsm = copy.Fsms[i];
             if (fsm == null || target.States[i] >= fsm.FsmStates.Length) continue;
-            if (OwnAhead.AtRest(copy.GameObject.name, fsm.FsmName, fsm.FsmStates[target.States[i]].Name)) return true;
+            if (OwnAhead.AtRest(copy.Name, fsm.FsmName, fsm.FsmStates[target.States[i]].Name)) return true;
         }
 
         return false;
@@ -3076,7 +3496,7 @@ internal class ThrownComponent : EntityComponent {
             if (fsm == null || target.States[i] >= fsm.FsmStates.Length) continue;
             var own = fsm.ActiveStateName;
             var host = fsm.FsmStates[target.States[i]].Name;
-            if (!OwnAhead.Listed(copy.GameObject.name, fsm.FsmName, own, host)) continue;
+            if (!OwnAhead.Listed(copy.Name, fsm.FsmName, own, host)) continue;
             if (float.IsNaN(copy.AheadAt)) {
                 copy.AheadAt = Time.unscaledTime;
                 copy.AheadCapped = false;
@@ -3085,7 +3505,7 @@ internal class ThrownComponent : EntityComponent {
             if (OwnAhead.Keeps(Time.unscaledTime - copy.AheadAt)) return true;
             if (!copy.AheadCapped) {
                 copy.AheadCapped = true;
-                Logger.Info($"(coop) {copy.GameObject.name}'s own {own} held {OwnAhead.MaxHoldS} s with the host's word still " +
+                Logger.Info($"(coop) {copy.Name}'s own {own} held {OwnAhead.MaxHoldS} s with the host's word still " +
                             $"{host}: followed again");
             }
 
@@ -3236,7 +3656,7 @@ internal class ThrownComponent : EntityComponent {
             return false;
         }
 
-        var name = copy.GameObject.name;
+        var name = copy.Name;
         var speed = body.linearVelocity;
         // its own wall turn: its x speed the other way from the one the follow gave it, or its x moved against that speed
         // (Wall L and Wall R set it on the wall line; a physics step's stop left its speed 0, so the speed alone missed it)
@@ -3291,10 +3711,10 @@ internal class ThrownComponent : EntityComponent {
 
         if (target.Velocity.y > 0f) copy.HostRose = true;
         else if (copy.HostRose && target.Velocity.y < 0f) copy.HostFell = true;
-        var landing = PlacedLandings.Lands(copy.GameObject.name, fsm.FsmName, fsm.ActiveStateName, hostState,
+        var landing = PlacedLandings.Lands(copy.Name, fsm.FsmName, fsm.ActiveStateName, hostState,
             body.linearVelocity.y, target.Velocity.y, Time.time - copy.BouncedAt, copy.HostFell);
         if (landing == null) return;
-        SSMP.Logging.Logger.Info($"A copy of {copy.GameObject.name} placed past the host's landing entered {landing} " +
+        SSMP.Logging.Logger.Info($"A copy of {copy.Name} placed past the host's landing entered {landing} " +
                                  $"(PlacedLandings: its speed {body.linearVelocity.y:F2}, the host's {target.Velocity.y:F2})");
         fsm.SetState(landing);
         copy.OwnState = landing;
@@ -3345,7 +3765,7 @@ internal class ThrownComponent : EntityComponent {
             var given = target.Floats[i];
             for (var j = 0; j < floats.Length && j < given.Length; j++) {
                 // (coop, 0.7 sounds B) a timer runs on from where the host's stands now (GivenTimers: an AtkBell's End Timer)
-                floats[j].Value = GivenTimers.Given(copy.GameObject.name, fsm.FsmName, floats[j].Name, given[j], age);
+                floats[j].Value = GivenTimers.Given(copy.Name, fsm.FsmName, floats[j].Name, given[j], age);
             }
 
             var state = target.States[i];
@@ -3356,68 +3776,69 @@ internal class ThrownComponent : EntityComponent {
             copy.Given[i] = state;
             if (fsm.Fsm.ActiveState != fsm.FsmStates[state]) {
                 // (coop, 0.7 sounds B) through the one-frame state that plays the moment (ThroughStates: a DropBell's impact)
-                var to = OwnPauses.Gives(fsm.FsmStates[state].Name, copy.GameObject.name, fsm.FsmName);
+                var to = OwnPauses.Gives(fsm.FsmStates[state].Name, copy.Name, fsm.FsmName);
                 // (coop, 0.7 sounds B) not its bounce again when it just bounced itself (OwnStates: an AtkBell's impact)
-                if (OwnStates.Skips(copy.GameObject.name, fsm.FsmName, to, Time.time - copy.BouncedAt)) continue;
+                if (OwnStates.Skips(copy.Name, fsm.FsmName, to, Time.time - copy.BouncedAt)) continue;
                 // (coop, 0.7.3) not the landing a gull's glob just made itself (GlobLandings)
-                if (GlobLandings.SkipsGiven(copy.GameObject.name, fsm.FsmName, fsm.ActiveStateName,
+                if (GlobLandings.SkipsGiven(copy.Name, fsm.FsmName, fsm.ActiveStateName,
                         fsm.Fsm.PreviousActiveState?.Name, fsm.Fsm.ActiveState?.StateRealTime ?? 0f, to)) continue;
                 // (coop, 0.7 sounds B) not a one-frame state its own FSM already went through (PassedStates: the Projectile's Launch)
-                if (PassedStates.Passed(copy.GameObject.name, fsm.FsmName, to, fsm.ActiveStateName)) continue;
+                if (PassedStates.Passed(copy.Name, fsm.FsmName, to, fsm.ActiveStateName)) continue;
                 var started = fsm.Fsm.Started;
                 var from = fsm.ActiveStateName;
-                var through = ThroughStates.Through(copy.GameObject.name, fsm.FsmName, from, to);
+                var through = ThroughStates.Through(copy.Name, fsm.FsmName, from, to);
                 // (coop, 0.7.1 sounds B) not where the update shows the host's never went through it (ThroughStates.Proof)
-                if (ThroughStates.Proof(copy.GameObject.name, through) is { } proof && HostPart(copy, target, proof) == false) through = null;
+                if (ThroughStates.Proof(copy.Name, through) is { } proof && HostPart(copy, target, proof) == false) through = null;
                 // (coop, 0.7.3) nor where the host's is not at the sea (ThroughStates.AtSeaOnly: a cannonball's splash)
-                if (ThroughStates.AtSeaOnly(copy.GameObject.name, through) && !AtSea(target.Position)) through = null;
+                if (ThroughStates.AtSeaOnly(copy.Name, through) && !AtSea(target.Position)) through = null;
                 // (coop, 0.7 sounds B) a state sent at once rings once: at the host's place, not again by its Start
                 // (GivenStates: the Widow's bell's End Pause); a bounce at the host's place, not again by its own
                 // landing check (GivenStates.PlacesBefore: the Bell Beast's AtkBell after a freeze)
-                if (GivenStates.PlacesFirst(copy.GameObject.name, fsm.FsmName, to) ||
-                    GivenStates.PlacesBefore(copy.GameObject.name, fsm.FsmName, through ?? to) ||
-                    GivenStates.PlacesLeaving(copy.GameObject.name, fsm.FsmName, from, through ?? to) ||
-                    GivenStates.PlacesDrop(copy.GameObject.name, fsm.FsmName, through ?? to)) {
+                if (GivenStates.PlacesFirst(copy.Name, fsm.FsmName, to) ||
+                    GivenStates.PlacesBefore(copy.Name, fsm.FsmName, through ?? to) ||
+                    GivenStates.PlacesLeaving(copy.Name, fsm.FsmName, from, through ?? to) ||
+                    GivenStates.PlacesDrop(copy.Name, fsm.FsmName, through ?? to)) {
                     var placed = copy.GameObject.transform;
                     placed.position = new Vector3(target.Position.x, target.Position.y, placed.position.z);
                     if (copy.GameObject.TryGetComponent<Rigidbody2D>(out var placedBody)) placedBody.position = target.Position;
                     // (coop, 0.7 hits) the follow's place, not a wall turn of the copy's own (WallTurns.NotesPlace)
-                    if (WallTurns.NotesPlace(WallTurns.Row(copy.GameObject.name, fsm.FsmName))) copy.PlacedX = target.Position.x;
+                    if (WallTurns.NotesPlace(WallTurns.Row(copy.Name, fsm.FsmName))) copy.PlacedX = target.Position.x;
                 }
 
                 // (coop, 0.7.1 sounds B) its own touch left out: stuck where the host's touched (ThunkFollow.Sticks)
-                if (ThunkFollow.Sticks(copy.GameObject.name, fsm.FsmName, to)) SticksAt(copy.GameObject, fsm, target);
+                // (coop, 0.7.4) or any that breaks when it finds no wall there (ThunkFollow.LooksForWall)
+                if (ThunkFollow.Sticks(copy.Name, fsm.FsmName, to) || LooksForWall(fsm, to)) SticksAt(copy.GameObject, fsm, target);
 
                 // (coop, 0.7 hits) its child back at its rest place before the drop's slide starts (GivenStates.DropChild:
                 // a boulder given Drop Antic from Break, past Dormant, slid from where its last drop left it)
-                if (GivenStates.DropChild(copy.GameObject.name, fsm.FsmName, through ?? to) is { } rest &&
+                if (GivenStates.DropChild(copy.Name, fsm.FsmName, through ?? to) is { } rest &&
                     copy.GameObject.transform.Find(rest.Child) is { } child) {
                     child.localPosition = new Vector3(rest.X, rest.Y, 0f);
                 }
 
                 // (coop, 0.7.3) the platform its skipped step would have picked (DropPlats)
                 if (fsm.FsmVariables.FindFsmBool(DropPlats.Next) is { } aNext &&
-                    DropPlats.Falling(copy.GameObject.name, fsm.FsmName, to, aNext.Value) is { } platform) {
+                    DropPlats.Falling(copy.Name, fsm.FsmName, to, aNext.Value) is { } platform) {
                     fsm.FsmVariables.FindFsmGameObject(DropPlats.Slot).Value = fsm.FsmVariables.FindFsmGameObject(platform).Value;
                 }
 
                 // (coop, 0.7 sounds B) its next update gives the host's state again (ThroughStates.Again: the AtkBell's
                 // Bounce after the First Bounce it went through)
-                if (through != null && ThroughStates.Again(copy.GameObject.name, fsm.FsmName, from, to)) {
+                if (through != null && ThroughStates.Again(copy.Name, fsm.FsmName, from, to)) {
                     copy.Given[i] = NoState;
                 }
 
                 // (coop, 0.7.1 hits) as its own step would where the state's first actions can turn it on (GivenStates)
-                if (GivenStates.EntersInside(copy.GameObject.name, fsm.FsmName, through ?? to)) {
+                if (GivenStates.EntersInside(copy.Name, fsm.FsmName, through ?? to)) {
                     EntersInside(fsm.Fsm, through ?? to);
                 } else {
                     fsm.SetState(through ?? to);
                 }
 
-                if (GivenStates.MarksStarted(copy.GameObject.name, fsm.FsmName, to, started)) fsm.Fsm.Started = true;
+                if (GivenStates.MarksStarted(copy.Name, fsm.FsmName, to, started)) fsm.Fsm.Started = true;
                 copy.Seen[i] = fsm.ActiveStateName; // the host's state, not its own turn (OwnTurn)
                 // (coop, 0.7 hits) but a wall turn it ran on into from there is its own (WallTurns.Ran)
-                if (WallTurns.Ran(WallTurns.Row(copy.GameObject.name, fsm.FsmName), fsm.Fsm.PreviousActiveState?.Name) is { } ran) {
+                if (WallTurns.Ran(WallTurns.Row(copy.Name, fsm.FsmName), fsm.Fsm.PreviousActiveState?.Name) is { } ran) {
                     copy.OwnState = ran;
                     copy.BouncedAt = Time.time;
                 }
@@ -3452,6 +3873,13 @@ internal class ThrownComponent : EntityComponent {
         if (fsm.FsmVariables.FindFsmVector3("Contact Normal") is { } facing) facing.Value = normal;
     }
 
+    /// <summary>(coop, 0.7.4) Whether this state stops the thing for good and sends it on when its ray finds no terrain.</summary>
+    private static bool LooksForWall(PlayMakerFSM fsm, string state) {
+        var actions = System.Array.Find(fsm.FsmStates, s => s.Name == state)?.Actions ?? [];
+        return ThunkFollow.LooksForWall(System.Array.Exists(actions, a => a is RayCast2dV2 { Enabled: true, noHitEvent: not null }),
+            System.Array.Exists(actions, a => a is SetIsKinematic2d { Enabled: true, isKinematic.Value: true }));
+    }
+
     /// <summary>(coop, 0.7.1 sounds B) How far from its middle a sickle's touched terrain is looked for (SticksAt).</summary>
     private const float StickReach = 3f;
 
@@ -3462,7 +3890,7 @@ internal class ThrownComponent : EntityComponent {
     private static void GiveWallTurn(Copy copy, Target target) {
         var i = copy.OwnFsm;
         if (i < 0 || i >= target.FsmCount || copy.Fsms[i] is not { } fsm) return;
-        var row = WallTurns.Row(copy.GameObject.name, fsm.FsmName);
+        var row = WallTurns.Row(copy.Name, fsm.FsmName);
         if (row < 0) return;
         var (leftName, rightName, groundName) = WallTurns.Lines(row);
         // the host's own lines, from its update (a copy's variables are its own between updates)
@@ -3486,7 +3914,7 @@ internal class ThrownComponent : EntityComponent {
                 target.Position.x, target.Position.y, left, right, ground, copy.OwnState, Time.time - copy.BouncedAt);
             if (rung != null) {
                 RingsOf(fsm, rung);
-                SSMP.Logging.Logger.Info($"A landed copy of {copy.GameObject.name} rang the host's {rung} (WallTurns.Rung)");
+                SSMP.Logging.Logger.Info($"A landed copy of {copy.Name} rang the host's {rung} (WallTurns.Rung)");
             }
 
             return;
@@ -3527,6 +3955,7 @@ internal class ThrownComponent : EntityComponent {
         if (target.Prefab == null) return;
         Follow(number, target.Prefab.Spawn(target.Position));
         if (!_copies.TryGetValue(number, out var copy)) return;
+        Action.EntityFsmActions.ThreadsThrow(GameObject.Client, copy.GameObject);
         copy.Recovered = true;
         copy.Rung = BombBounces.RungAtStart(cameIn, target.Bounces); // (coop, 0.7.1 looks)
         _lateCopies.Made(number, Time.unscaledTime); // the network's time: a hit freeze does not hold a resend
@@ -3613,6 +4042,57 @@ internal class ThrownComponent : EntityComponent {
         }
     }
 
+    /// <summary>(coop, 0.7.4) What the fling that runs now has flung so far (NumbersFlung).</summary>
+    private static readonly List<GameObject> FlungNow = [];
+    private static FlingObjectsFromGlobalPool? _flinging;
+    private static int _flungFrame;
+
+    /// <summary>(coop, 0.7.4) Called by the FlingObjectsFromGlobalPool hook with each object it flings.</summary>
+    internal static void NotesFlung(FlingObjectsFromGlobalPool action, GameObject flung) {
+        if (_flinging != action || _flungFrame != Time.frameCount) FlungNow.Clear();
+        (_flinging, _flungFrame) = (action, Time.frameCount);
+        FlungNow.Add(flung);
+    }
+
+    /// <summary>(coop, 0.7.4) The scene host: the number of each object an enemy's own fling has just flung, 0 for one that is
+    /// not followed (ThrownRule) or that FlungThrows' table follows. They go with the fling's own data, and the other
+    /// games' replay is their copy.</summary>
+    internal static byte[] NumbersFlung(FlingObjectsFromGlobalPool action, int count) {
+        var numbers = new byte[count];
+        if (_flinging != action || _flungFrame != Time.frameCount || FlungNow.Count != count) return numbers;
+        if (!ThrownRule.Numbers(LeaveWindow.Leaving)) return numbers;
+        var thrower = action.Fsm.GameObject;
+        var component = All.Find(c => !c.IsControlled && c.GameObject.Host == thrower);
+        if (component == null) return numbers;
+        var fsm = System.Array.FindIndex(thrower.GetComponents<PlayMakerFSM>(), f => f.Fsm == action.Fsm);
+        var state = System.Array.IndexOf(action.Fsm.States, action.State);
+        var index = System.Array.IndexOf(action.State.Actions, action);
+        if (fsm is < 0 or >= FlungThrows.Marker || state is < 0 or >= NoState || index is < 0 or >= NoState) return numbers;
+        for (var i = 0; i < count; i++) {
+            var flung = FlungNow[i];
+            if (component._flinger is { } listed && FlungThrows.ThrownBy(listed, thrower.name) &&
+                FlungThrows.IsFlungObject(listed, flung.name)) continue;
+            if (ThrownRule.Follows(flung.name, true, flung.TryGetComponent<Rigidbody2D>(out _),
+                    flung.GetComponentInChildren<DamageHero>(true) != null)) {
+                numbers[i] = component.Track(flung, (byte) fsm, (byte) state, (byte) index);
+                if (component._followed.TryGetValue(numbers[i], out var followed)) followed.ByRule = true;
+            }
+        }
+
+        return numbers;
+    }
+
+    /// <summary>(coop, 0.7.4) Other games: the replay of a numbered fling is the scene host's copy; put back when an update
+    /// came first and made one (ThrownCopies.SkipsReplay).</summary>
+    internal static void FollowsFling(GameObject? thrower, byte number, GameObject copy) {
+        if (number == 0 || All.Find(c => c.IsControlled && c.GameObject.Client == thrower) is not { } component) return;
+        if (ThrownCopies.SkipsReplay(component.CopiedFirst(number))) {
+            ObjectPool.Recycle(copy);
+        } else {
+            component.Follow(number, copy);
+        }
+    }
+
     /// <summary>(0.6 enemies B) Flung's matches, kept to spare a list per fling.</summary>
     private static readonly List<(bool Matches, bool Owns)> FlingMatches = [];
 
@@ -3646,8 +4126,10 @@ internal class ThrownComponent : EntityComponent {
         return table;
     }
 
-    /// <summary>(coop) The component that follows this enemy's item drops, or null.</summary>
+    /// <summary>(coop) The component that follows this enemy's item drops, or null; null too for one already destroyed (a
+    /// stunned corpse drops 1 s after the death; no enemy whose drops are followed leaves one, NOTES 4261).</summary>
     private static ThrownComponent? DropperOf(HealthManager enemy) {
+        if (enemy == null) return null;
         foreach (var component in Flinging) {
             if (component._flinger != null && FlungThrows.DropsFollowed(component._flinger) &&
                 (component.GameObject.Host == enemy.gameObject || component.GameObject.Client == enemy.gameObject)) {
@@ -3808,7 +4290,9 @@ internal class ThrownComponent : EntityComponent {
             FlungPrefabs[name] = prefab;
         }
 
-        Follow(number, prefab.Spawn(target.Position));
+        var flung = prefab.Spawn(target.Position);
+        Follow(number, flung);
+        Action.EntityFsmActions.ThreadsThrow(GameObject.Client, flung);
     }
 
     /// <summary>
@@ -3824,10 +4308,13 @@ internal class ThrownComponent : EntityComponent {
 
         var fsms = GameObject.Client.GetComponents<PlayMakerFSM>();
         if (fsm >= fsms.Length || state >= fsms[fsm].FsmStates.Length ||
-            action >= fsms[fsm].FsmStates[state].Actions.Length ||
-            fsms[fsm].FsmStates[state].Actions[action] is not SpawnObjectFromGlobalPool spawn) return null;
+            action >= fsms[fsm].FsmStates[state].Actions.Length) return null;
 
-        return spawn.gameObject?.Value;
+        return fsms[fsm].FsmStates[state].Actions[action] switch {
+            SpawnObjectFromGlobalPool spawn => spawn.gameObject?.Value,
+            FlingObjectsFromGlobalPool fling => fling.gameObject?.Value, // (coop, 0.7.4) ThrownRule
+            _ => null
+        };
     }
 
     /// <inheritdoc />
@@ -3839,6 +4326,7 @@ internal class ThrownComponent : EntityComponent {
         WakesResting();
         LetsPickupsFall();
         foreach (var copy in _copies.Values) GiveBack(copy);
+        TakesOverFlung();
         _copies.Clear();
         _pieces.Clear();
         _targets.Clear();
@@ -3850,6 +4338,41 @@ internal class ThrownComponent : EntityComponent {
         _stageEndedAt.Clear();
         _stageStartedAt.Clear();
         _heldDamage.Clear();
+    }
+
+    /// <summary>(coop, 0.7.4) As this game takes the room over, the flung things in the air are its own to run, by the same
+    /// numbers, so a third game's copies follow on (ThrownRule).</summary>
+    private void TakesOverFlung() {
+        if (!ThrownRule.On()) return;
+        foreach (var (number, copy) in _copies) {
+            // one that waited for a next word, the leaving game's last being older than its going, flies on as it did
+            if (copy.GameObject != null && copy.GameObject.TryGetComponent<Rigidbody2D>(out var body) && _waiting.Remove(body) &&
+                _targets.TryGetValue(number, out var last) && !Rests(copy, last)) {
+                body.linearVelocity = PredictedSpeed(copy.GameObject, last.Velocity, MaxPrediction);
+            }
+
+            if (copy.GameObject == null || !copy.GameObject.activeInHierarchy || copy.HoldsHero ||
+                !_targets.TryGetValue(number, out var target) || !IsOwnFling(target)) continue;
+            _followed[number] = new Followed(copy.GameObject) { Spawner = target.Spawner, Bounces = target.Bounces, KnockFsm = copy.KnockFsm };
+            _lastNumber = System.Math.Max(_lastNumber, number);
+            Logger.Info($"(coop) Thrown {number} ({copy.Name}) in the air at the take-over: run here now");
+        }
+
+        _changed = true;
+    }
+
+    /// <summary>(coop, 0.7.4) Whether an enemy's own FlingObjectsFromGlobalPool flung it (NumbersFlung), or a spawn that
+    /// counts as one (ThrownRule.FlungAfter).</summary>
+    private bool IsOwnFling(Target target) {
+        var (fsm, state, action) = target.Spawner;
+        if (GameObject.Host == null) return false;
+        var fsms = GameObject.Host.GetComponents<PlayMakerFSM>();
+        return fsm < fsms.Length && state < fsms[fsm].FsmStates.Length && action < fsms[fsm].FsmStates[state].Actions.Length &&
+               fsms[fsm].FsmStates[state].Actions[action] switch {
+                   FlingObjectsFromGlobalPool => true,
+                   SpawnObjectFromGlobalPool { gameObject.Value: { } spawned } => ThrownRule.FlungAfter(spawned.name),
+                   _ => false
+               };
     }
 
     /// <summary>
@@ -3892,7 +4415,7 @@ internal class ThrownComponent : EntityComponent {
             }
         }
 
-        Logger.Info($"(coop) Pickup {copy.GameObject.name} let go at the scene host's {target.Position}, velocity " +
+        Logger.Info($"(coop) Pickup {copy.Name} let go at the scene host's {target.Position}, velocity " +
                     $"{target.Velocity} (it was at {transform.position}); parts it had off: [{string.Join(", ", off)}]");
         transform.position = new Vector3(target.Position.x, target.Position.y, transform.position.z);
         if (copy.GameObject.TryGetComponent<Rigidbody2D>(out var body)) {
@@ -4363,6 +4886,7 @@ internal class ThrownComponent : EntityComponent {
                 // looked for again before the scene host's update is given, and a sent break Held (a guard, 9f95576: no run
                 // showed it alone; kept on the project's ruling, 2026-12-03)
                 if (copy.GameObject != null && copy.GameObject.activeInHierarchy) OwnBreak(number, copy);
+                if (AwaitsKnock(copy, target)) continue;
                 Give(copy, target, GivenTimers.Age(_netClient.UpdateManager.AverageRtt, leg));
                 RingsBounces(copy, target);
             } else if (_stageCopies.TryGetValue(number, out var stageCopy)) {
@@ -4465,8 +4989,45 @@ internal class ThrownComponent : EntityComponent {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static bool CountsByUpdate() => true;
 
+    /// <summary>(coop, 0.7.4) Whether a new enemy goes on with what this dead one threw (<see cref="TakesThrown"/>).</summary>
+    internal bool HandsThrown;
+
+    /// <summary>
+    /// (coop, 0.7.4) This enemy is new under a dead one's number (EntityManager.Renew): what that one threw and is still out
+    /// is sent and followed on, by the same numbers. Dropped with the dead one, its loose cannon flew on by itself in each
+    /// game and blew up 5.1 to 8.7 units apart (NOTES 4267).
+    /// </summary>
+    internal void TakesThrown(ThrownComponent dead) {
+        _lastNumber = dead._lastNumber; // before a throw of its own
+        foreach (var (number, piece) in dead._pieces) _pieces[number] = piece;
+        foreach (var (number, followed) in dead._followed) _followed[number] = followed;
+        foreach (var (number, copy) in dead._copies) _copies[number] = copy;
+        foreach (var (number, target) in dead._targets) {
+            if (number < FirstStageNumber) _targets[number] = target; // its stage objects went with it
+        }
+
+        _flungCopied.UnionWith(dead._flungCopied);
+        _endedItself.UnionWith(dead._endedItself);
+        _letGo.AddRange(dead._letGo);
+        _changed = true;
+        Logger.Info($"(coop) {GameObject.Host?.name} is new: goes on with {_followed.Count + _copies.Count} thrown by the dead one, {_pieces.Count} to come");
+    }
+
     /// <inheritdoc />
     public override void Destroy() {
+        if (!HandsThrown) LetsCopiesGo();
+        Flinging.Remove(this);
+        All.Remove(this);
+        if (All.Count == 0) TouchedOwn.Clear(); // its room unloads
+        MonoBehaviourUtil.Instance.OnLateUpdateEvent -= OnLateUpdate;
+        MonoBehaviourUtil.Instance.OnFixedUpdateEvent -= OnFixedUpdate;
+        foreach (var clamp in _clamps) {
+            if (clamp != null) clamp.OnConstrained?.RemoveListener(CopyClamped);
+        }
+    }
+
+    /// <summary>Other games: its copies are followed no more.</summary>
+    internal void LetsCopiesGo() {
         foreach (var copy in _copies.Values) GiveBack(copy); // its room unloads
         // (coop, 0.4 enemies) a pooled copy (DontDestroyOnLoad) outlives its room: followed no more, it would fly on by
         // itself through the next rooms, as the Widow's bell copy that rose on did
@@ -4481,14 +5042,6 @@ internal class ThrownComponent : EntityComponent {
         }
 
         _letGo.Clear();
-        Flinging.Remove(this);
-        All.Remove(this);
-        if (All.Count == 0) TouchedOwn.Clear(); // its room unloads
-        MonoBehaviourUtil.Instance.OnLateUpdateEvent -= OnLateUpdate;
-        MonoBehaviourUtil.Instance.OnFixedUpdateEvent -= OnFixedUpdate;
-        foreach (var clamp in _clamps) {
-            if (clamp != null) clamp.OnConstrained?.RemoveListener(CopyClamped);
-        }
     }
 
     /// <summary>(coop, 0.7 sounds A) The game's ConstrainPosition components on the copy (CopyClamped).</summary>

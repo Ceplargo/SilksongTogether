@@ -65,6 +65,12 @@ internal class ServerPlayerData : IServerPlayer {
     /// </summary>
     public MoveOrder Moves { get; } = new();
 
+    /// <inheritdoc />
+    public bool Dead { get; set; }
+
+    /// <inheritdoc />
+    public bool SaidGoodbye { get; set; }
+
     /// <summary>
     /// The name of the scene this player last hosted before dying or leaving.
     /// </summary>

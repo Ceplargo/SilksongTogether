@@ -38,6 +38,14 @@ internal static class WaitRule {
         !heldOn && on && !name.EndsWith("(Clone)", StringComparison.Ordinal);
 
     /// <summary>
+    /// (0.7.4, NOTES 4430) Whether the Pirate Captain's opening talk stays shut: his shrine's crest is had. He lies in the
+    /// room until the last player has closed its message, and a player back before them who stepped to his feet began his
+    /// fight again, over the other's message.
+    /// </summary>
+    public static bool StaysBeaten(string owner, string start, bool crest) =>
+        crest && start == "CATCH" && owner == "Final Intro NPC";
+
+    /// <summary>
     /// With the wait rule off, whether this game holds a start that went off with its own player outside the arena: the
     /// friend's, whose start range hears the scene host's player walk in; (0.7.3) the scene host's too while nobody is in
     /// it. The last fighter walked out, the game of the player at the door took the room over with a start still held, and

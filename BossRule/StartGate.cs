@@ -65,6 +65,8 @@ internal sealed class StartGate {
     private bool _loadTold; // (0.7.1 hits, K10) the room was told this fight waits for a game's load
     private bool _goTold; // (0.7.2) the log says once that this fight goes without a game's boss: Tick asks every frame
     private bool _followed;
+    private bool _off; // (0.7.4) the start held here is for a boss that is off in this game (KeepsOff)
+    private float? _offTold; // when the running game was last told of it
     private bool _followsOnceIn; // (0.7.2) the scene host's fight is on; this game's hero is still outside its box
 
     /// <summary>A follow message's state: this game's held start went, in a game that is not the scene host.</summary>
@@ -115,6 +117,7 @@ internal sealed class StartGate {
         _loadTold = false;
         _goTold = false;
         _followed = false;
+        _off = false;
         Loaded.Restart();
         Armed = this;
         Unarmed = null;
@@ -137,6 +140,7 @@ internal sealed class StartGate {
 
         _followsOnceIn = false;
         _followed = true;
+        ShutSpot(_entry);
         if (_battle != null) {
             _followedBattle = _battle;
             _followedScene = scene;
@@ -387,6 +391,7 @@ internal sealed class StartGate {
         _battle = null;
         _pendingEvent = null;
         _pendingBattle = false;
+        _off = false;
         _loadHeld = false;
         _followsOnceIn = false;
         Loaded.Restart();
@@ -403,6 +408,8 @@ internal sealed class StartGate {
             if (_entry == null) return; // it went
         }
 
+        // (0.7.4) the fight it asked for is on, or its player died (a room change disarms the gate, and the start with it)
+        if (_off && (_followed || HeroController.SilentInstance is not { cState.dead: false })) (_off, _pendingEvent) = (false, null);
         var result = Evaluate();
         // One line per held start, from the game that runs the boss (the other games hold their own arenas quietly)
         var holding = _pendingEvent != null || _pendingBattle;
@@ -413,7 +420,7 @@ internal sealed class StartGate {
             _sendStatus(_scene, message);
         }
 
-        if (!MayStart(result)) return;
+        if (!MayStart(result) || _off && !GoesOff()) return;
 
         if (_pendingEvent != null) {
             var held = _pendingEvent;
@@ -505,6 +512,10 @@ internal sealed class StartGate {
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool HoldsRefights() => true;
 
+    /// <summary>(0.7.4) Whether the beaten captain's opening talk stays shut (WaitRule.StaysBeaten).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // probe_captain+again switches it off with a patch (it then reads false)
+    public static bool ShutsBeaten() => true;
+
     /// <summary>
     /// The fight's start waits for every game in the arena to have the boss. Not inlined: boss_ready's twin skips it.
     /// </summary>
@@ -534,6 +545,7 @@ internal sealed class StartGate {
         Debug.Log($"[BossRule] The fight with {entry.Boss} ({entry.Flag}) starts");
         Disarm();
         _began = entry;
+        ShutSpot(entry);
         // The other games only let their own arena go; the boss and the server follow the scene host's game, which a
         // start that went here first is told of (Grand Mother Silk's challenge, pressed by the player whose game does
         // not run her)
@@ -610,7 +622,7 @@ internal sealed class StartGate {
                 ? fsm.FsmVariables.GetVariable(phase.Var)
                 : fsm.FsmStates.FirstOrDefault(state => state.Name == phase.State)?.Actions
                     .FirstOrDefault(action => action.GetType().Name == phase.Action) is { } found
-                    ? found.GetType().GetField(phase.Field ?? "")?.GetValue(found)
+                    ? NumberIn(found, phase)
                     : null;
             switch (number) {
                 case FsmInt whole:
@@ -621,6 +633,14 @@ internal sealed class StartGate {
                     break;
             }
         }
+    }
+
+    /// <summary>An action's number: its field, or (0.7.4) one of a method call's parameters, by the variable the call reads
+    /// it from each time (FsmVar.UpdateValue).</summary>
+    private static object? NumberIn(FsmStateAction action, BossPhase phase) {
+        var (name, at) = phase.Slot();
+        var value = action.GetType().GetField(name)?.GetValue(action);
+        return at is { } i ? (value as FsmVar[])?.ElementAtOrDefault(i)?.NamedVar : value;
     }
 
     /// <summary>
@@ -675,11 +695,69 @@ internal sealed class StartGate {
     }
 
     /// <summary>
+    /// (0.7.4) A start this game's player made for a boss that is off here is kept (OffStart), as any held start is; true
+    /// if so. One whose act took the hero (the catalog's release) gives it back here at once, whatever the other games
+    /// do: her roar holds and frees every hero alike once the fight is on.
+    /// </summary>
+    private bool KeepsOff(string fsmEvent) {
+        if (_fsm == null || _entry == null || !OffStart.Takes(_entry.Start, fsmEvent, _fsm.gameObject.activeInHierarchy)) return false;
+        if (!_off && !_followed) {
+            (_off, _offTold, _pendingEvent) = (true, null, fsmEvent);
+            Debug.Log($"[BossRule] Keeping {fsmEvent} for {_entry.Boss}, which another game runs");
+        }
+
+        if (_entry.Release) Release("its start goes to the game that runs the boss");
+        return true;
+    }
+
+    /// <summary>(0.7.4) A start kept for a boss that is off here, everyone in: the running game is told, whose own start
+    /// runs (FollowOtherStart), until the fight is on. True once this game runs the boss and it waits for that start: the
+    /// start goes to it as any held one (the player whose game ran the room left).</summary>
+    private bool GoesOff() {
+        if (_client.IsSceneHost) {
+            if (_fsm is not { gameObject.activeInHierarchy: true } || _entry!.WaitingIn(_fsm.ActiveStateName, _refights) == null) return false;
+            _off = false;
+            return true;
+        }
+
+        if (OffStart.TellsNow(Time.unscaledTime, _offTold)) {
+            _offTold = Time.unscaledTime;
+            Debug.Log($"[BossRule] Telling the game that runs {_entry!.Boss} of {_pendingEvent}");
+            TellSceneHost?.Invoke(_entry.Scene, _entry.Flag);
+        }
+
+        return false;
+    }
+
+    /// <summary>(0.7.4) The fight is on: the spot of its challenge takes no press here either (OffStart.ShutsSpot), by the
+    /// game's own switch; a challenge under way at it ends by itself.</summary>
+    private static void ShutSpot(BossEntry entry) {
+        if (!entry.Release || entry.Start.From is not { } spot || !OffStart.ShutsSpot()) return;
+        foreach (var press in SceneObjects.Named(spot).SelectMany(go => go.GetComponents<InteractableBase>())) {
+            press.Deactivate(false);
+            Debug.Log($"[BossRule] {spot} goes off: the fight with {entry.Boss} is on");
+        }
+    }
+
+    /// <summary>Prefix on <c>EventRegister.SendEvent(int, GameObject)</c>: a boss that is off hears nothing by name. The
+    /// one that takes the name is short enough to be inlined past a patch.</summary>
+    public static void RegisterPrefix(int eventNameHash) {
+        if (Armed is { _entry.Start: { From: not null, FirstEvent: { } start } } gate && start.GetHashCode() == eventNameHash) gate.KeepsOff(start);
+    }
+
+    /// <summary>
     /// Prefix on <c>Fsm.ProcessEvent(FsmEvent, FsmEventData)</c>: swallow a start event while players are missing.
     /// </summary>
     public static bool ProcessEventPrefix(Fsm __instance, FsmEvent fsmEvent) {
+        if (fsmEvent?.Name == "CATCH" && ShutsBeaten() &&
+            WaitRule.StaysBeaten(__instance.GameObjectName, fsmEvent.Name, PlayerData.instance.upgradedSeafarerCrest)) {
+            Debug.Log("[BossRule] The beaten captain's opening talk stays shut: his crest is had");
+            return false;
+        }
+
         var gate = Armed ?? (Unarmed == null ? null : ArmOnStart(__instance, fsmEvent, null));
         if (gate?._fsm == null || fsmEvent == null || __instance != gate._fsm.Fsm && __instance.Name != gate._fsm.FsmName) return true;
+        if (__instance == gate._fsm.Fsm && gate.KeepsOff(fsmEvent.Name)) return false;
         if (!gate._entry!.Holds(__instance.ActiveStateName, fsmEvent.Name, gate._refights)) return true;
         if (__instance != gate._fsm.Fsm) {
             if (__instance.Owner is not PlayMakerFSM live || live.gameObject.name != gate._fsm.gameObject.name ||

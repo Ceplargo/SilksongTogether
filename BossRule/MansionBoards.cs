@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using HutongGames.PlayMaker;
+using HutongGames.PlayMaker.Actions;
 using UnityEngine;
 
 namespace BossRule;
@@ -31,6 +32,18 @@ internal static class MansionBoards {
     /// <summary>The switch npc_places+boards turns off: the others see them at the room's next load, as before.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool Shares() => true;
+
+    /// <summary>The switch npc_places+twice turns off: a hand-in that paid nothing waits for good, as before.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool GoesOn() => true;
+
+    /// <summary>After RespondToCurrencyCounterEvents begins to wait for the counter (MansionBoardRule.NothingPaid).</summary>
+    public static void CounterPostfix(RespondToCurrencyCounterEvents __instance) {
+        var fsm = __instance.Fsm;
+        if (!MansionBoardRule.NothingPaid(fsm.GameObjectName, __instance.State.Name, fsm.GetFsmInt("Reward Count").Value) || !GoesOn()) return;
+        Debug.Log("[BossRule] The attendant had no catch left to pay for: the talk goes on");
+        fsm.Event(__instance.Response);
+    }
 
     public static void NewRoom() {
         Tried.Clear();

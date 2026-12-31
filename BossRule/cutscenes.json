@@ -161,6 +161,7 @@
     "probe": {
       "gate": "left1",
       "at": "Gate Open Trigger",
+      "drop": "disconnect",
       "length_s": 45
     },
     "follow": true,
@@ -211,7 +212,8 @@
     "note": "Her talk before her first fight takes control until its dialogue ends (End Dialogue 2).",
     "probe": {
       "flag": "defeatedLace1",
-      "length_s": 25
+      "length_s": 25,
+      "unhurt": true
     },
     "follow": false
   },
@@ -280,6 +282,7 @@
     "how": "fight",
     "note": "Her death: the hero dashes in (control taken), binds her (BIND, then SHIFT), gets the Needolin (Final Bind Burst), wakes in Memory_Needolin (memory_orb_inspect), and comes back through Belltown_Shrine's door_wakeOnGround, whose SPINNER SEQUENCE END opens her gates (Set Sequence Completed: BG OPEN).",
     "probe": {
+      "no_script": "her copy in the other game runs no script of its own; what the other game shows is widow_bind's check (NOTES 4266)",
       "flag": "spinnerDefeated",
       "kill": true,
       "presses": {
@@ -574,6 +577,7 @@
     ],
     "how": "bind",
     "probe": {
+      "beaten": "Battle Scene",
       "presses": {
         "Can Bind": "BIND",
         "Rebind Ready": "BIND"
@@ -954,6 +958,9 @@
       "Cinematic"
     ],
     "values": [],
+    "needs": {
+      "SeenBelltownCutscene": true
+    },
     "how": "event",
     "note": "A video in Hornet's Bellhart room. The collection desk's yes to building the Farsight unlocks it and sends CONSTRUCT FARSIGHT through EventRegister (CollectionViewerDesk.OnStartDialogue); the probe sends that event, as what the desk needs for it is not read yet.",
     "probe": {
@@ -1039,6 +1046,7 @@
     "note": "The lift's arrival at Lace's tower: a hero who enters by door_cutsceneEndLaceTower (Door Entry compares the entry gate) loses control (Lift Arrive?); the first time (encounteredLaceTower false) a video plays (Start Cinematic), then BATTLE START FIRST (Lift Already Here), and Hero Control sets encounteredLaceTower. Later arrivals walk out of the lift (Set Hero Pos, Hero Walk Out) to BATTLE START REFIGHT. After Lace (LACE DEFEATED) the lift takes INTERACT and rides out (Transition: BeginSceneTransition).",
     "probe": {
       "gate": "door_cutsceneEndLaceTower",
+      "unhurt": true,
       "length_s": 60
     },
     "follow": false
@@ -1069,6 +1077,7 @@
       },
       "length_s": 15.5,
       "unhurt": true,
+      "both_press": true,
       "together": [
         "Set Respawn"
       ]
@@ -1076,7 +1085,12 @@
     "follow": true,
     "boss_tells": [
       "Intro Land"
-    ]
+    ],
+    "taken_over": [
+      "Break Out",
+      "Shoot Down"
+    ],
+    "fight_starts": true
   },
   {
     "name": "double_jump",
@@ -1236,11 +1250,28 @@
       "Bind 1"
     ],
     "values": [],
-    "how": "fight",
-    "note": "(0.5.1 world B, Task 9) Grand Mother Silk's ending: at her final blow each game's Death Sequence waits at Bind Or Needolin for its own player (ListenForCast BIND: Bind 1, the binds to Ending A; ListenForDreamNail NEEDOLIN with soulSnareReady: Needolin Strum, the Soul Snare to Ending C and Act 3). A game whose player chose nothing waited there while the chooser's played its ending (probe_snare_fight, run 2026-12-01_134918-pair4). The first game to choose decides for every game in the room (one_choice): the others follow its states, their own presses held (her Needolin states cancel when that game's Needolin is not held), and a choice made in the same moment ends as the scene host's. Each game's own To End Cinematic plays its ending. Checked by its own plan1 check, not the cutscene probe.",
+    "how": "event",
+    "note": "(0.5.1 world B, Task 9) Grand Mother Silk's ending: at her final blow each game's Death Sequence waits at Bind Or Needolin for its own player (ListenForCast BIND: Bind 1, the binds to Ending A; ListenForDreamNail NEEDOLIN with soulSnareReady: Needolin Strum, the Soul Snare to Ending C and Act 3). A game whose player chose nothing waited there while the chooser's played its ending (probe_snare_fight, run 2026-12-01_134918-pair4). The first game to choose decides for every game in the room (one_choice): the others follow its states, their own presses held (her Needolin states cancel when that game's Needolin is not held), and a choice made in the same moment ends as the scene host's. Each game's own To End Cinematic plays its ending. Checked by its own plan1 check; the cutscene probe plays its row, the binds to Ending A and on to the main menu, only when named (--only silk_ending, 0.7.4).",
     "check": "snare_ending",
     "follow": true,
-    "one_choice": true
+    "one_choice": true,
+    "probe": {
+      "win": "UnlockSilkFinalCutscene",
+      "real": true,
+      "hp": 0,
+      "ready": "Bind Or Needolin",
+      "event": "BIND",
+      "direct": true,
+      "presses": {
+        "Bind Or Needolin": "BIND",
+        "Ready 2": "BIND",
+        "Ready 3": "BIND",
+        "Ready 4": "BIND"
+      },
+      "length_s": 60,
+      "ending": "Cinematic_Ending_A",
+      "unhurt": true
+    }
   },
   {
     "name": "flea_festival_intro",
@@ -1543,6 +1574,7 @@
       "defeatedBayTownAssault"
     ],
     "how": "interact",
+    "check": "probe_captain",
     "note": "(0.7.3) The Pirate Captain beaten at the town: the talk with him kneeling, then he rises, roars the hero back and leaps away. Its End ends the assault (PIRATES DEPART, DoEndBattle on the arena above him), saves, and switches him off.",
     "probe": {
       "path": "Battle Scene/Wave 4/Bay Pirate Boss/Bay Defeat NPC",
@@ -1567,6 +1599,7 @@
       "bayPirateBossFinalEncountered"
     ],
     "how": "walk",
+    "check": "probe_captain",
     "note": "(0.7.3) His last fight's talk. Both games' own begin as the held start goes (bosses.json), each at its own player's pace: the first to end its talk starts the fight, and the other's follows to it. Battle Start sends BATTLE START to him, off in a game that does not run him; his Final Roar gives the hero back in the game that does.",
     "probe": {
       "path": "Boss Scene Control/Boss Scene/Bay Pirate Boss/Final Intro NPC",
@@ -1588,6 +1621,7 @@
     ],
     "values": [],
     "how": "interact",
+    "check": "probe_captain",
     "note": "(0.7.3) The talk with him dying; it ends by switching on the shrine in him.",
     "probe": {
       "path": "Boss Scene Control/Boss Scene/Bay Pirate Boss/Final Defeat NPC",
@@ -1616,6 +1650,7 @@
       "upgradedSeafarerCrest"
     ],
     "how": "bind",
+    "check": "probe_captain",
     "note": "(0.7.3) The Seafarer's crest made stronger: the same Control as crest_reaper's. It shows the crest's message (UI Msg Crest Evolve, not one of the game's UIMsgProxy) and loads the room again by door_memoryEnd, where Return Scene/Crest Get Shrine Return gives the hero back in each game by itself. Reload Scene is not followed: each player closes the message on their own.",
     "probe": {
       "presses": {
@@ -1624,5 +1659,25 @@
       },
       "length_s": 120
     }
+  },
+  {
+    "name": "song_knight_wakes",
+    "kind": "story",
+    "scenes": [
+      "Cog_10"
+    ],
+    "object": "Song Knight Scene/Song Knight Sleeping",
+    "fsm": "Control",
+    "start": [
+      "Chose Yes"
+    ],
+    "keeps_hero": true,
+    "room_part": true,
+    "values": [
+      "wokeSongChevalier"
+    ],
+    "how": "interact",
+    "check": "heart_given",
+    "note": "(0.7.4) The broken Second Sentinel given the three Cog Heart Pieces: she wakes, bows, talks and leaves. Each game runs its own of her (SSMP's SleepingKnight), so unfollowed she sat on in the other player's room. Followed from the giver's yes with the other players' heroes left free (keeps_hero): the talk's box and title, the giver's hero's animations and the camera are left out there (room_part). The yes in both games at once: each plays its own. Checked by its own check, not the cutscene probe."
   }
 ]

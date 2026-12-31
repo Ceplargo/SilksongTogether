@@ -91,6 +91,12 @@ internal class NetClient : INetClient {
     private readonly object _connectionLock = new();
 
     /// <summary>
+    /// (coop, 0.7.4) Counts the connections made and ended. A step of one that was ended since (Back or Escape in the
+    /// Multiplayer menu) has another number, and touches nothing: not the next connection, not the game.
+    /// </summary>
+    private int _attempt;
+
+    /// <summary>
     /// Construct the net client with the given packet manager.
     /// </summary>
     /// <param name="packetManager">The packet manager instance.</param>
@@ -131,6 +137,7 @@ internal class NetClient : INetClient {
         HeldSaveData? held = null
     ) {
         var disconnectExisting = false;
+        var attempt = 0;
 
         // Prevent multiple simultaneous connection attempts
         lock (_connectionLock) {
@@ -144,6 +151,7 @@ internal class NetClient : INetClient {
                 case ClientConnectionStatus.NotConnected:
                 default:
                     ConnectionStatus = ClientConnectionStatus.Connecting;
+                    attempt = ++_attempt;
                     break;
             }
         }
@@ -159,24 +167,27 @@ internal class NetClient : INetClient {
                 }
 
                 ConnectionStatus = ClientConnectionStatus.Connecting;
+                attempt = ++_attempt;
             }
         }
 
         // Start a new thread for establishing the connection, otherwise Unity will hang
         new Thread(() => {
                 try {
-                    _transport = transport;
-                    _transport.DataReceivedEvent += OnReceiveData;
-                    _transport.Connect(address, port);
+                    // (coop, 0.7.4) this attempt's own until it is through: a Disconnect meanwhile leaves it to end here
+                    transport.DataReceivedEvent += OnReceiveData;
+                    transport.Connect(address, port);
 
                     lock (_connectionLock) {
-                        if (ConnectionStatus != ClientConnectionStatus.Connecting) {
+                        if (attempt != _attempt) {
                             // Connection attempt was aborted (disconnected or disposed)
-                            _transport.DataReceivedEvent -= OnReceiveData;
-                            _transport.Disconnect();
+                            Logger.Info("The connection given up came through, and is closed");
+                            transport.DataReceivedEvent -= OnReceiveData;
+                            transport.Disconnect();
                             return;
                         }
 
+                        _transport = transport;
                         UpdateManager.Transport = _transport;
                         UpdateManager.Reset();
                         UpdateManager.StartUpdates();
@@ -190,16 +201,16 @@ internal class NetClient : INetClient {
                     }
                 } catch (TlsTimeoutException) {
                     Logger.Info("DTLS connection timed out");
-                    HandleConnectFailed(new ConnectionFailedResult { Reason = ConnectionFailedReason.TimedOut });
+                    HandleConnectFailed(new ConnectionFailedResult { Reason = ConnectionFailedReason.TimedOut }, attempt);
                 } catch (SocketException e) {
                     Logger.Error($"Failed to connect due to SocketException:\n{e}");
-                    HandleConnectFailed(new ConnectionFailedResult { Reason = ConnectionFailedReason.SocketException });
+                    HandleConnectFailed(new ConnectionFailedResult { Reason = ConnectionFailedReason.SocketException }, attempt);
                 } catch (Exception e) when (e is IOException) {
                     Logger.Error($"Failed to connect due to IOException:\n{e}");
-                    HandleConnectFailed(new ConnectionFailedResult { Reason = ConnectionFailedReason.IOException });
+                    HandleConnectFailed(new ConnectionFailedResult { Reason = ConnectionFailedReason.IOException }, attempt);
                 } catch (Exception e) {
                     Logger.Error($"Unexpected error during connection:\n{e}");
-                    HandleConnectFailed(new ConnectionFailedResult { Reason = ConnectionFailedReason.IOException });
+                    HandleConnectFailed(new ConnectionFailedResult { Reason = ConnectionFailedReason.IOException }, attempt);
                 }
             }
         ) { IsBackground = true }.Start();
@@ -234,6 +245,7 @@ internal class NetClient : INetClient {
             }
 
             ConnectionStatus = ClientConnectionStatus.NotConnected;
+            _attempt++;
             transportToDisconnect = _transport;
             _transport = null;
             _pieces = new PieceAssembler();
@@ -325,6 +337,12 @@ internal class NetClient : INetClient {
         if (serverInfo.ConnectionResult == ServerConnectionResult.Accepted) {
             Logger.Debug("Connection to server accepted");
 
+            int attempt;
+            lock (_connectionLock) {
+                if (ConnectionStatus != ClientConnectionStatus.Connecting) return;
+                attempt = _attempt;
+            }
+
             // De-register the "connect failed" and register the actual timeout handler if we time out
             UpdateManager.TimeoutEvent -= OnConnectTimedOut;
             UpdateManager.TimeoutEvent += OnUpdateTimedOut;
@@ -332,6 +350,7 @@ internal class NetClient : INetClient {
             // (coop, 0.7.2) queued before packets are let in: theirs wait behind it for the handlers it registers
             // (EarlyMessages). This runs on the main thread, so the event itself comes a frame later, connected.
             ThreadUtil.RunActionOnMainThread(() => {
+                    if (attempt != _attempt) return; // (coop, 0.7.4) given up in that frame
                     try {
                         ConnectEvent?.Invoke(serverInfo);
                     } catch (Exception e) {
@@ -341,6 +360,7 @@ internal class NetClient : INetClient {
             );
 
             lock (_connectionLock) {
+                if (attempt != _attempt) return;
                 ConnectionStatus = ClientConnectionStatus.Connected;
             }
 
@@ -391,9 +411,10 @@ internal class NetClient : INetClient {
     /// Handles a failed connection with the given result.
     /// </summary>
     /// <param name="result">The connection failed result containing failure details.</param>
-    private void HandleConnectFailed(ConnectionFailedResult result) {
+    /// <param name="attempt">(coop, 0.7.4) The attempt that failed, if it may have been given up since.</param>
+    private void HandleConnectFailed(ConnectionFailedResult result, int? attempt = null) {
         lock (_connectionLock) {
-            if (ConnectionStatus != ClientConnectionStatus.Connecting) {
+            if (ConnectionStatus != ClientConnectionStatus.Connecting || attempt is { } failed && failed != _attempt) {
                 return;
             }
         }

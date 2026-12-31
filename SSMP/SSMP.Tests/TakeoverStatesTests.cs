@@ -56,9 +56,12 @@ public class TakeoverStatesTests {
 
     // (0.5) Cog_08's Song Automaton Fly Spike: Control's Init waits a frame, then Deparent sets its Patrol and Start Point
     // free; taken over without it, it stood still or flew at its own child
-    [Fact]
-    public void A_fly_spikes_control_deparent_runs_with_the_init_states() =>
-        Assert.True(TakeoverStates.InitsLikeDeparents("deparent", "Control", "Song Automaton Fly Spike"));
+    // and (0.7.4) Cog_05's background ones, which flew out of the room the same way (NOTES 4155)
+    [Theory]
+    [InlineData("Song Automaton Fly Spike")]
+    [InlineData("Song Automaton Fly Spike BG")]
+    public void A_fly_spikes_control_deparent_runs_with_the_init_states(string entity) =>
+        Assert.True(TakeoverStates.InitsLikeDeparents("deparent", "Control", entity));
 
     // (0.7.3) Bay_Treasure_Island's Cannons, called again and again by their captain: Summon Init gives them the corpse
     // each death leaves, a frame after the room is there; the friend, 1.6 s later in, never got it (NOTES 3686)
@@ -74,11 +77,10 @@ public class TakeoverStatesTests {
     public void No_other_pirate_and_no_other_state_of_a_called_one_does(string state, bool called) =>
         Assert.False(TakeoverStates.ReadiesCalled(state, called));
 
-    // the other Deparents stay as they were: the Handmaiden's Silk Suck, the Fly Spike BG, Cradle_03's hands; and the Fly
+    // the other Deparents stay as they were: the Handmaiden's Silk Suck, Cradle_03's hands; and the Fly
     // Spike's other states run as the host's game sends them
     [Theory]
     [InlineData("deparent", "Silk Suck", "Song Handmaiden")]
-    [InlineData("deparent", "Control", "Song Automaton Fly Spike BG")]
     [InlineData("deparent", "Hand Control", "Hand L")]
     [InlineData("pick destination", "Control", "Song Automaton Fly Spike")]
     [InlineData("start", "Control", "Song Automaton Fly Spike")]
@@ -88,14 +90,16 @@ public class TakeoverStatesTests {
     // (0.5) Cog_08's Fly Spike (6), taken over in To Patrol V with no Destination (a GameObject variable the takeover
     // does not carry): set as its Pick Destination would, from Returning
     [Theory]
-    [InlineData(true, "Start Point")]
-    [InlineData(false, "Patrol Point")]
-    public void A_fly_spikes_destination_comes_from_returning(bool returning, string from) =>
-        Assert.Equal(from, TakeoverStates.DestinationFrom("Control", "Song Automaton Fly Spike", returning));
+    [InlineData("Song Automaton Fly Spike", true, "Start Point")]
+    [InlineData("Song Automaton Fly Spike", false, "Patrol Point")]
+    [InlineData("Song Automaton Fly Spike BG", true, "Start Point")]
+    [InlineData("Song Automaton Fly Spike BG", false, "Patrol Point")]
+    public void A_fly_spikes_destination_comes_from_returning(string entity, bool returning, string from) =>
+        Assert.Equal(from, TakeoverStates.DestinationFrom("Control", entity, returning));
 
     // no other enemy's or FSM's
     [Theory]
-    [InlineData("Control", "Song Automaton Fly Spike BG")]
+    [InlineData("Control", "Song Automaton Fly")]
     [InlineData("Silk Suck", "Song Automaton Fly Spike")]
     [InlineData("Control", "Swamp Mosquito Skinny")]
     public void No_other_destination_is_set(string fsm, string entity) =>
@@ -227,6 +231,19 @@ public class TakeoverStatesTests {
     public void A_jailer_taken_over_mid_catch_lands_its_stomp(string state) =>
         Assert.Equal("Stomp Land", TakeoverStates.AfterCatch(state, _ => true));
 
+    // (0.7.4) the Widow's To Memory Scene loads the memory of the player who bound her: woken in the game that takes her
+    // room over, she took a dead friend in, for good (widow_memory; NOTES 322, 4266). At any state before it she goes on,
+    // for a player whose friend dropped out in the bind
+    [Fact]
+    public void The_widows_end_goes_with_its_runner() {
+        Assert.True(TakeoverStates.WentWithItsRunner(EntityType.Widow, "To Memory Scene"));
+        foreach (var state in new[] { "Can Bind", "Bind", "Rebind Ready", "Fade", "Get Needolin", "Idle", "", null }) {
+            Assert.False(TakeoverStates.WentWithItsRunner(EntityType.Widow, state));
+        }
+
+        Assert.False(TakeoverStates.WentWithItsRunner(EntityType.Pinstress, "To Memory Scene"));
+    }
+
     // its own moves go on as they were, and another enemy's Pause or Wipe is not a catch
     [Fact]
     public void Only_a_catch_is_let_go() {
@@ -282,6 +299,19 @@ public class TakeoverStatesTests {
     [InlineData("", true, null)]
     public void An_empty_target_is_filled_as_its_own_fsm_picks_it(string sources, bool custom, string? expected) =>
         Assert.Equal(expected, TakeoverStates.TargetFrom(sources.Split(','), custom));
+
+    // Garmond's Target: the hero in his spar (Library_09), but not where he fights for the players (Hero Battle off), nor
+    // on his walk back to his place once he has given the spar up
+    [Theory]
+    [InlineData("Control", "Garmond Fighter", true, "Chase Target", true)]
+    [InlineData("Control", "Garmond Fighter", true, "Stomp", true)]
+    [InlineData("Control", "Garmond Fighter", false, "Chase Target", false)]
+    [InlineData("Control", "Garmond Fighter", true, "Cit WalkTo", false)]
+    [InlineData("Dialogue", "Garmond Fighter", true, "Chase Target", false)]
+    [InlineData("Control", "Garmond Black Threaded Fighter", true, "Chase Target", false)]
+    public void Garmond_taken_over_in_his_spar_fights_the_hero(
+        string fsm, string entity, bool heroBattle, string state, bool expected
+    ) => Assert.Equal(expected, TakeoverStates.SparsHero(fsm, entity, heroBattle, state));
 
     // A copy no scene host ever spoke for: its original's own state, off (a later wave) or on (Moorwing's scene)
     [Theory]
@@ -396,14 +426,49 @@ public class TakeoverStatesTests {
 
     // (0.7.1 hits) a Slab Jailer's copy catching this game's own hero: the scene host's clips and steps for it are left out
     [Theory]
-    [InlineData(true, "Catch Start", true, true)]
-    [InlineData(true, "Start Caged Sequence", true, true)]
-    [InlineData(true, "Pause", false, false)]  // another enemy's Pause: no cage in its FSM
-    [InlineData(false, "Catch Start", true, false)]  // every other copy's FSM is off, whatever state it stands in
-    [InlineData(true, "Stomp", true, false)]
-    [InlineData(true, null, true, false)]
-    public void A_copy_runs_its_own_catch_only_switched_on_in_one(bool enabled, string? state, bool cages, bool expected) =>
-        Assert.Equal(expected, TakeoverStates.RunsOwnCatch(enabled, state, cages));
+    [InlineData("Catch Start", true, true)]
+    [InlineData("Start Caged Sequence", true, true)]
+    [InlineData("Pause", false, false)]  // another enemy's Pause: no cage in its FSM
+    [InlineData("Stomp", true, false)]
+    [InlineData(null, true, false)]
+    [InlineData("Chomp", true, false)]  // a Gloomfly's
+    public void A_copy_runs_its_own_catch_only_in_one(string? state, bool cages, bool expected) =>
+        Assert.Equal(expected, TakeoverStates.RunsOwnCatch(state, name => cages && name == "Start Caged Sequence"));
+
+    // (0.7.4) a Gloomfly's copy holding this game's own hero, and a fly taken over as the player it held left
+    [Theory]
+    [InlineData("Grab Start", true)]
+    [InlineData("Capture", true)]
+    [InlineData("Capture Rise", true)]
+    [InlineData("Do Struggle", true)]
+    [InlineData("Chomp", true)]
+    [InlineData("Chomp End", true)]
+    [InlineData("Attack", false)]
+    [InlineData("Die", false)]  // its death is the room's
+    [InlineData("End", false)]
+    public void A_gloomfly_holds_this_games_hero_by_itself_and_flies_on_when_taken_over(string state, bool holds) {
+        Assert.Equal(holds, TakeoverStates.RunsOwnCatch(state, name => name is "Capture Rise" or "Do Struggle"));
+        Assert.Equal(holds ? "Follow" : null, TakeoverStates.AfterCatch(state, name => name is "Capture Rise" or "Do Struggle"));
+        Assert.False(TakeoverStates.RunsOwnCatch(state, _ => false));  // another enemy's state of that name
+    }
+
+    // (0.7.4) Aqueduct_07's Swamp Barnacle, taken over as the player it held left: it pulled up and ate the next one
+    [Theory]
+    [InlineData("Capture Hero", true)]
+    [InlineData("Suck Up", true)]
+    [InlineData("Struggle", true)]
+    [InlineData("Escape", true)]  // it lets the hero go once more
+    [InlineData("Grab", true)]
+    [InlineData("Chew Damage", true)]
+    [InlineData("Kill Hornet", true)]
+    [InlineData("Throw Hero", true)]
+    [InlineData("Suck Up Object", false)]  // a bomb, no player
+    [InlineData("Ungrab", false)]  // its death is the room's
+    [InlineData("Idle", false)]
+    public void A_barnacle_taken_over_with_a_player_in_its_hold_draws_its_tendril_back(string state, bool holds) {
+        Assert.Equal(holds ? "Reset Tendril" : null, TakeoverStates.AfterCatch(state, name => name is "Suck Up" or "Reset Tendril"));
+        Assert.Null(TakeoverStates.AfterCatch(state, name => name == "Reset Tendril"));  // another enemy's
+    }
 
     // (0.7.1 looks) Bone_East_25's Bone Hunter Throw: its own Init had set its Guard Range free, the takeover's replay
     // found none under it, and dug in it waited for that range for good

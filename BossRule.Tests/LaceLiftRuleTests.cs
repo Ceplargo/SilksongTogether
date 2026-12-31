@@ -48,6 +48,19 @@ public class LaceLiftRuleTests {
     public void A_lift_another_game_unlocked_opens_here_from_its_locked_idle(bool unlocked, string state, bool opens) =>
         Assert.Equal(opens, LaceLiftRule.OpensHere(unlocked, state));
 
+    // the fight shuts four gates and the floor; only the talk that begins the quest opened them, in its own player's game
+    // (probe_dancers_doors: the other player stayed shut in, and their own talk opened nothing)
+    [Theory]
+    [InlineData(true, "Lock Inspect Idle", "Closed", true)]
+    [InlineData(false, "Lock Inspect Idle", "Closed", false)] // nobody has talked: they stay shut, as in the game alone
+    [InlineData(true, "Lock Inspect Idle", "Open", false)] // its own player's talk opened them
+    [InlineData(true, "Lock Inspect Idle", "Opened", false)]
+    [InlineData(true, "Conductor Talk", "Closed", false)] // its own player still talks there
+    [InlineData(true, "Gates Open", "Closed", false)] // they open here themselves
+    [InlineData(true, "Gates Close", "Closed", false)] // the fight is on
+    public void Gates_another_players_talk_opened_open_here_from_the_waiting_lectern(bool begun, string state, string floor, bool opens) =>
+        Assert.Equal(opens, LaceLiftRule.GatesOpenHere(begun, state, floor));
+
     [Fact]
     public void A_player_rides_along_only_from_the_waiting_lift_on_its_feet_and_in_control() {
         Assert.True(LaceLiftRule.Rides("Idle Unlocked", atLift: true, onGround: true, takesInput: true));

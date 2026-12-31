@@ -180,9 +180,9 @@ internal class Tacks : BaseAttackTool {
             return;
         }
 
-        // Destroy them all
+        // Destroy them all; those of a room this game has left are gone already
         foreach (var group in tackGroups) {
-            DestroyTackGroup(group);
+            if (group) DestroyTackGroup(group);
         }
     }
 

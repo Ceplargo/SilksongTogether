@@ -29,7 +29,10 @@ internal enum BossPacketId {
     HeartsOn,
     Revive,
     GaveUp,
-    Rooms
+    Rooms,
+    DeadForGood,
+    Ghosts,
+    Music
 }
 
 internal abstract class BossPacket : IPacketData {
@@ -53,7 +56,8 @@ internal abstract class BossPacket : IPacketData {
         BossPacketId.CutsceneState => new PacketDataCollection<CutsceneState>(),
         BossPacketId.BossReady => new BossReady(),
         BossPacketId.Dialogue => new PacketDataCollection<DialogueMessage>(),
-        BossPacketId.DropTaken => new DropTaken(),
+        // (0.7.4) a collection: two morsels taken in one update both arrive; as single data the second replaced the first
+        BossPacketId.DropTaken => new PacketDataCollection<DropTaken>(),
         BossPacketId.TollCoins => new TollCoins(),
         // (0.3.22) a collection: her greeting enters several states in one frame (Do Camlock?, Shout Burst, Hero Anim)
         BossPacketId.Greeting => new PacketDataCollection<GreetingState>(),
@@ -61,7 +65,9 @@ internal abstract class BossPacket : IPacketData {
         BossPacketId.Echo => new PacketDataCollection<EchoState>(),
         BossPacketId.RewardAsk or BossPacketId.RewardGrant or BossPacketId.RewardGiven or BossPacketId.RepairHearts
             or BossPacketId.HeartsOn => new RewardRun(),
-        BossPacketId.Revive or BossPacketId.GaveUp => new Revive(),
+        BossPacketId.Revive or BossPacketId.GaveUp or BossPacketId.DeadForGood => new Revive(),
+        BossPacketId.Ghosts => new GhostWord(),
+        BossPacketId.Music => new MusicWord(),
         BossPacketId.Rooms => new PacketDataCollection<Revive>(),  // a player and the room they are in
         // (0.7.2) a collection: two players' downs, or a down and a revive, in one update both arrive
         _ => new PacketDataCollection<Outcome>()
@@ -159,15 +165,18 @@ internal class BossReady : BossPacket {
 internal class Downed : BossPacket {
     public string Scene = "";
     public bool Waits;
+    public bool ForGood;  // (0.7.4) a death there is one for good (Spectate.SteelDeath)
 
     public override void WriteData(IPacket packet) {
         packet.Write(Scene);
         packet.Write(Waits);
+        packet.Write(ForGood);
     }
 
     public override void ReadData(IPacket packet) {
         Scene = packet.ReadString();
         Waits = packet.ReadBool();
+        ForGood = packet.ReadBool();
     }
 }
 
@@ -186,6 +195,67 @@ internal class Revive : BossPacket {
 
     public override void ReadData(IPacket packet) {
         Scene = packet.ReadString();
+        Player = packet.ReadUShort();
+    }
+}
+
+/// <summary>
+/// (0.7.4, Steel Soul with friends) The server's word to each player: who is dead for good, and whether the run is over. A
+/// game asks for it with an empty one. Each word holds everything, so a later one may replace an earlier.
+/// </summary>
+internal class GhostWord : BossPacket {
+    public bool Steel;
+    public bool Here;                    // the player it is sent to is dead for good
+    public bool Over;
+    public bool PlayedAlone;             // nobody else has ever played in the save
+    public ushort[] Others = [];         // the other players in the game who are
+    public string[] Living = [];         // by name, in the game or not
+
+    public override void WriteData(IPacket packet) {
+        packet.Write(Steel);
+        packet.Write(Here);
+        packet.Write(Over);
+        packet.Write(PlayedAlone);
+        WriteIds(packet, Others);
+        packet.Write((byte) Living.Length);
+        foreach (var name in Living) packet.Write(name);
+    }
+
+    public override void ReadData(IPacket packet) {
+        Steel = packet.ReadBool();
+        Here = packet.ReadBool();
+        Over = packet.ReadBool();
+        PlayedAlone = packet.ReadBool();
+        Others = ReadIds(packet);
+        Living = new string[packet.ReadByte()];
+        for (var i = 0; i < Living.Length; i++) Living[i] = packet.ReadString();
+    }
+}
+
+/// <summary>
+/// (0.7.4, Steel Soul with friends) What a story scene did to a living player's game that a ghost's, which plays none, must
+/// be told: the music it plays now, by its cue's name ("" for none), whether the dark round the hero was opened, and whether
+/// the masks show. Told while anyone is dead for good. The server passes it to every other player with the sender's id.
+/// </summary>
+internal class MusicWord : BossPacket {
+    public string Cue = "";
+    public bool Wide, Masks;
+    public ushort Word;     // counts the sender's words: one sent again can come after a newer one
+    public ushort Player;
+
+    public override void WriteData(IPacket packet) {
+        packet.Write(Cue);
+        packet.Write(Wide);
+        packet.Write(Masks);
+        packet.Write(Word);
+        packet.Write(Player);
+    }
+
+    public override void ReadData(IPacket packet) {
+        Cue = packet.ReadString();
+        Wide = packet.ReadBool();
+        Masks = packet.ReadBool();
+        Word = packet.ReadUShort();
         Player = packet.ReadUShort();
     }
 }

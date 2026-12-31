@@ -173,7 +173,10 @@ internal partial class GamePatcher {
         // (coop) An NPC's range sees the local hero only, as in the game alone: a friend walking up to Shakra started
         // her first meeting in every game and held each game's hero (0.3.21, 2026-11-07)
         if (NpcRangeSeesLocalHeroOnly(self)) {
-            return self.isHeroInRange;
+            // (0.7.4) but a hit on the sleeping Pinstress counts from any player beside her; she is an enemy too, whose
+            // range would else also pick her a target
+            return self.isHeroInRange || HitRanges.IsSleepers(self.name) && HitRanges.CopiesCount() &&
+                GetNearestPlayerInsideAlertRange(self) != null;
         }
 
         var owner = GetEnemyTargetOwner(self.gameObject);

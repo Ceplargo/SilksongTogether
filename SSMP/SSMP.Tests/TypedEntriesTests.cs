@@ -84,6 +84,18 @@ public class TypedEntriesTests {
     }
 
     [Fact]
+    public void A_member_with_no_field_is_worked_out() {
+        var list = List(5);
+        var spec = new ComplexFieldSpec("Items", new Dictionary<string, MergeRule> { ["Amount"] = MergeRule.Add, ["Double"] = MergeRule.Or });
+        var typed = TypedEntries.For(typeof(ItemList), spec, new Dictionary<string, System.Delegate> {
+            ["Double"] = (System.Func<ItemData, int>) (data => data.Amount * 2)
+        })!;
+        var last = typed.Read(list, spec);
+        Assert.Equal((3, 6), (last["Item 3"]["Amount"], last["Item 3"]["Double"]));
+        Assert.True(typed.Unchanged(list, last, spec));
+    }
+
+    [Fact]
     public void Data_that_is_a_class_keeps_the_reflection_read() {
         Assert.Null(TypedEntries.For(typeof(ClassList), Spec));
         Assert.Null(TypedEntries.For(typeof(string), Spec));

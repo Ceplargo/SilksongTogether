@@ -89,7 +89,7 @@ internal static class TollFollow {
             if (scene != _scene) Retracts.Clear();
             _scene = scene;
             _nextLook = Time.unscaledTime + LookEvery;
-            _machines = RoomScan.All<PlayMakerFSM>()
+            _machines = RoomScan.Shared<PlayMakerFSM>()
                 .Where(f => f.FsmName == FsmName && f.name.StartsWith("bell_toll_machine")).ToArray();
         }
 

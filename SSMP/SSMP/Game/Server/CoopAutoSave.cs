@@ -20,9 +20,24 @@ internal static class CoopAutoSave {
     /// <param name="friends">How many other players are in.</param>
     /// <param name="friendLeft">Whether a friend left since the last save.</param>
     /// <param name="inControl">Whether the host's hero is in the game and under the player's control: not dead,
-    /// watching a fight, in a cutscene, between rooms or paused.</param>
+    /// watching a fight, in a cutscene or between rooms; or at rest (<see cref="AtRest"/>).</param>
     public static bool Due(double now, double lastSave, int friends, bool friendLeft, bool inControl) =>
         inControl && (friendLeft || friends > 0 && now - lastSave >= IntervalSeconds);
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether the host's game may save while its player rests at a bench or has the pause menu open: both
+    /// keep the hero out of control for as long as the player likes, and a crash then cost everyone all of it. A pause
+    /// alone does not do when something else has the hero (a talk, a lever, a fight watched). Not with the inventory
+    /// open: the game writes its save in the background from the live values, and a locket spent meanwhile could be
+    /// saved without its slot.
+    /// </summary>
+    /// <param name="allowed">Whether the game would save at a quit now (OwnSave.Allowed).</param>
+    /// <param name="atBench">PlayerData.atBench.</param>
+    /// <param name="paused">Whether the pause menu is open.</param>
+    /// <param name="relinquished">HeroController.controlReqlinquished.</param>
+    /// <param name="inventoryOpen">PlayerData.isInventoryOpen.</param>
+    public static bool AtRest(bool allowed, bool atBench, bool paused, bool relinquished, bool inventoryOpen) =>
+        allowed && !inventoryOpen && (atBench || paused && !relinquished);
 
     /// <summary>
     /// (coop, 0.7) Whether the host's Quit to Menu writes the friends' save data before its server stops. SSMP stops

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -181,7 +180,13 @@ internal class NetServer : INetServer {
                 var transportClient = receivedData.TransportClient;
 
                 // Try to find existing client by transport client reference
-                var client = _clientsById.Values.FirstOrDefault(c => c.TransportClient == transportClient);
+                // (coop) a plain loop: Values copies the list, and this runs for every packet
+                NetServerClient? client = null;
+                foreach (var pair in _clientsById) {
+                    if (pair.Value.TransportClient != transportClient) continue;
+                    client = pair.Value;
+                    break;
+                }
 
                 if (client == null) {
                     // Extract throttle key for throttling

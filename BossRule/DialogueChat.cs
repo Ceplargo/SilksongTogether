@@ -42,6 +42,9 @@ internal static class DialogueChat {
                 // (0.4 World B) another player's rosary set from a saved world pickup pays this player one too
                 QuestRewards.Taken(taken);
                 break;
+            case EarnedNote earned:
+                Achievements.Take(earned);
+                break;
             case DialoguePage { Page: DialogueShare.EndPage } end:
                 DialogueOverlay.End(end.Talker, end.Talk);
                 break;

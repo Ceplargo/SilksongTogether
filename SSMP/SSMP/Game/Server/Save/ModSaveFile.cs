@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json;
 using SSMP.Game.Client.Save;
 using SSMP.Util;
@@ -54,13 +55,34 @@ internal class ModSaveFile {
     public List<string>? Uncarried { get; set; }
 
     /// <summary>
+    /// (coop, 0.7.4) The auth keys of the players dead for good in a Steel Soul save. Null in earlier mod saves.
+    /// </summary>
+    [JsonProperty("dead")]
+    public List<string>? Dead { get; set; }
+
+    /// <summary>
+    /// (coop, 0.7.4) The last name each player played under, by auth key. Null in earlier mod saves.
+    /// </summary>
+    [JsonProperty("names")]
+    public Dictionary<string, string>? Names { get; set; }
+
+    /// <summary>
+    /// (coop, 0.7.4) What the game drew at random for this save alone (<see cref="ModSaveLifecycle.Draws"/>), to tell another
+    /// save in the same slot. Null in earlier mod saves.
+    /// </summary>
+    [JsonProperty("draws")]
+    public string? Draws { get; set; }
+
+    /// <summary>
     /// Convert this class to an encoded ServerSaveData.
     /// </summary>
     /// <returns>The converted ServerSaveData instance.</returns>
     public virtual ServerSaveData ToServerSaveData() {
         // Create new instance of server save data, which we return at the end
         var serverSaveData = new ServerSaveData {
-            GlobalSaveData = EncodeUtil.ConvertToServerSaveData(GlobalSaveData)
+            GlobalSaveData = EncodeUtil.ConvertToServerSaveData(GlobalSaveData),
+            Dead = [..Dead ?? []],
+            Names = new Dictionary<string, string>(Names ?? new())
         };
 
         foreach (var authKey in PlayerSaveData.Keys) {
@@ -78,7 +100,9 @@ internal class ModSaveFile {
     public static ModSaveFile FromServerSaveData(ServerSaveData serverSaveData) {
         // Create new instance of this class, which we return at the end
         var modSaveFile = new ModSaveFile {
-            GlobalSaveData = EncodeUtil.ConvertFromServerSaveData(serverSaveData.GlobalSaveData)
+            GlobalSaveData = EncodeUtil.ConvertFromServerSaveData(serverSaveData.GlobalSaveData),
+            Dead = serverSaveData.Dead.ToList(),
+            Names = new Dictionary<string, string>(serverSaveData.Names)
         };
 
         var playerSaveData = serverSaveData.PlayersForDisk();

@@ -18,6 +18,10 @@ internal static class HitRanges {
     public static bool IsOneWayWalls(string rangeName, string? ownerFsm) =>
         rangeName == "Hero Range" && ownerFsm == "break_floor";
 
+    /// <summary>(0.7.4) Whether an alert range asks whether someone is near to hit the Pinstress asleep in the snow; of the
+    /// room dumps' 616 rooms only hers has one of this name.</summary>
+    public static bool IsSleepers(string rangeName) => rangeName == "CanHit Range";
+
     /// <summary>Whether this FSM's trigger count is a breakable wall's hit range.</summary>
     public static bool IsWalls(string fsmName) => fsmName == "breakable_wall_v2";
 

@@ -67,7 +67,7 @@ internal static class ComplexFieldReader {
         }
 
         if (!TypedReads.TryGetValue(fieldName, out var typed) || typed != null && typed.ContainerType != container.GetType()) {
-            TypedReads[fieldName] = typed = TypedEntries.For(container.GetType(), spec);
+            TypedReads[fieldName] = typed = TypedEntries.For(container.GetType(), spec, OpenSlots.Computed);
         }
 
         return typed;
@@ -84,11 +84,13 @@ internal static class ComplexFieldReader {
     /// The container object in the current PlayerData, or null.
     /// </summary>
     public static object? Container(string fieldName) =>
-        FieldOf(typeof(PlayerData), fieldName)?.GetValue(PlayerData.instance);
+        fieldName == SteelSpots.FieldName && !SteelSpots.Shares() ? null
+        : FieldOf(typeof(PlayerData), fieldName)?.GetValue(PlayerData.instance);
 
     /// <summary>A member of an entry's data as an int (bools as 0 or 1, other types 0), or null without that member.</summary>
     private static int? MemberValue(object data, string member) =>
-        FieldOf(data.GetType(), member) is { } field
+        data is ToolCrestsData.Data crest && member == OpenSlots.Member ? OpenSlots.Of(crest)
+        : FieldOf(data.GetType(), member) is { } field
             ? field.GetValue(data) switch {
                 bool flag => flag ? 1 : 0,
                 int number => number,
@@ -112,8 +114,8 @@ internal static class ComplexFieldReader {
     }
 
     /// <summary>
-    /// The container's entries as (name, boxed data). The journal is a dictionary, the others are
-    /// SerializableNamedLists with Enumerate().
+    /// The container's entries as (name, boxed data). The journal is a dictionary, Steel Sentinel's rooms are an array,
+    /// the others are SerializableNamedLists with Enumerate().
     /// </summary>
     private static IEnumerable<(string Entry, object Data)> Entries(object? container) {
         switch (container) {
@@ -122,6 +124,12 @@ internal static class ComplexFieldReader {
             case EnemyJournalKillData journal:
                 foreach (var pair in journal.Dictionary) {
                     yield return (pair.Key, pair.Value);
+                }
+
+                yield break;
+            case SteelSoulQuestSpot.Spot[] rooms:
+                foreach (var room in rooms) {
+                    if (room is { SceneName.Length: > 0 }) yield return (room.SceneName, room);
                 }
 
                 yield break;

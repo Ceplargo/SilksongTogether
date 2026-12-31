@@ -11,10 +11,10 @@ namespace SSMP.Tests;
 public class AckLossTests {
     // the numbers judged lost by an ack picture: the newest number that came, and every other one that did
     private static List<int> Lost(int ack, params int[] came) {
-        var field = new bool[64];
-        foreach (var n in came) field[ack - 1 - n] = true;
+        ulong field = 0;
+        foreach (var n in came) field |= 1UL << (ack - 1 - n);
         return Enumerable.Range(AckLoss.From(field), System.Math.Max(0, 64 - AckLoss.From(field)))
-            .Where(i => !field[i]).Select(i => ack - 1 - i).Where(n => n >= 90).OrderBy(n => n).ToList();
+            .Where(i => (field >> i & 1) == 0).Select(i => ack - 1 - i).Where(n => n >= 90).OrderBy(n => n).ToList();
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public class AckLossTests {
 
     [Fact]
     public void Nothing_is_lost_before_anything_came() =>
-        Assert.Equal(64, AckLoss.From(new bool[64]));
+        Assert.Equal(64, AckLoss.From(0));
 
     // A link as the suites' lag 50: an update each 17 ms both ways, 25 ms each way. One update is lost; the sender's
     // wait until it knows, by the acks or else by the timer (200 ms, RttTracker's floor, read as each update is sent).
@@ -45,8 +45,8 @@ public class AckLossTests {
             // the other side's update that reaches the sender now left 25 ms ago, with what had reached it by then
             var newest = (now - way - way) / every;
             if (newest <= lost) continue;
-            var field = new bool[64];
-            for (var i = 0; i < 64; i++) field[i] = newest - 1 - i >= 0 && newest - 1 - i != lost;
+            ulong field = 0;
+            for (var i = 0; i < 64; i++) if (newest - 1 - i >= 0 && newest - 1 - i != lost) field |= 1UL << i;
             if (newest - 1 - lost >= AckLoss.From(field)) known = now;
         }
 

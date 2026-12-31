@@ -70,9 +70,15 @@ public class LiftPictureTests {
     }
 
     [Theory]
-    [InlineData(false, 8f, true)]
-    [InlineData(false, 0.1f, false)] // where this game's own lift is: one lift, its own
-    [InlineData(true, 8f, false)] // this player is on their own lift: never two
-    public void Which_lift_is_drawn(bool ownInUse, float apart, bool picture) =>
-        Assert.Equal(picture, LiftPicture.Shows(ownInUse, apart));
+    [InlineData(false, 8f, true, true)]
+    [InlineData(false, 0.1f, false, false)] // where this game's own lift is: one lift, its own
+    [InlineData(true, 8f, true, false)] // (0.7.4) this player uses their own: both are drawn
+    [InlineData(true, 0.1f, false, false)] // side by side on it: one lift
+    public void Which_lift_is_drawn(bool ownInUse, float apart, bool picture, bool hidesOwn) {
+        Assert.Equal(picture, LiftPicture.Shows(ownInUse, apart, true));
+        Assert.Equal(hidesOwn, LiftPicture.HidesOwn(ownInUse, picture));
+    }
+
+    [Fact]
+    public void Switched_off_a_lift_in_use_is_the_only_one() => Assert.False(LiftPicture.Shows(true, 8f, false));
 }

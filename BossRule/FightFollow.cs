@@ -72,7 +72,7 @@ internal static class FightFollow {
             if (_fight == null) {
                 if (Time.unscaledTime < _nextLook) return;
                 _nextLook = Time.unscaledTime + 1f;
-                _fight = RoomScan.All<PlayMakerFSM>()
+                _fight = RoomScan.Shared<PlayMakerFSM>()
                     .FirstOrDefault(f => f.name is GreetingRule.Npc or FightRule.SparNpc && f.FsmName == FightRule.Fsm);
                 if (_fight == null) return;
                 _spar = _fight.name == FightRule.SparNpc;

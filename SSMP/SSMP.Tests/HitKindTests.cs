@@ -11,6 +11,27 @@ public class HitKindTests {
         Assert.Equal((5, 2, 3), HitKind.Unpack(kind));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(7)]
+    public void A_tools_flags_go_along_and_leave_the_rest_of_the_kind(int tool) {
+        var kind = HitKind.Pack(5, 2, 3, tool);
+        Assert.Equal(tool, HitKind.Tool(kind));
+        Assert.Equal((5, 2, 3), HitKind.Unpack(kind));
+        Assert.True(HitKind.IsHit(kind));
+        Assert.False(HitKind.IsTick(kind));
+        Assert.Equal(tool, HitKind.Tool(HitKind.ForDrop(kind, notedFrame: 100, frame: 101)));
+    }
+
+    [Fact]
+    public void A_nail_a_tick_and_a_bare_drop_carry_no_tool() {
+        Assert.Equal(0, HitKind.Tool(HitKind.Pack(255, 255, 255)));
+        Assert.Equal(0, HitKind.Tool(HitKind.Tick));
+        Assert.Equal(0, HitKind.Tool(HitKind.None));
+    }
+
     [Fact]
     public void A_nail_hit_with_no_element_is_still_a_hit() => Assert.True(HitKind.IsHit(HitKind.Pack(0, 0, 0)));
 

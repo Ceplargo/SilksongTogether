@@ -58,17 +58,29 @@ public class SaveSyncRulesTests {
     // Not the pickup this player is taking (NOTES 2344): from 0.75 s into its routine the item can't be got again, and
     // putting it away there would end the routine before the hero got control back; nor one this player took here
     [Theory]
-    [InlineData("", false, true, false, false, true)]
-    [InlineData(null, false, true, false, false, true)]
-    [InlineData("", false, true, true, false, false)]
-    [InlineData("", false, false, false, false, false)]
-    [InlineData("", true, true, false, false, false)]
-    [InlineData("broodMotherEyeCollected", false, true, false, false, false)]
-    [InlineData("", false, true, false, true, false)]
-    public void A_pickup_whose_item_cant_be_got_again_goes_away(string? playerDataBool, bool persistent, bool item,
-        bool canGetMore, bool taking, bool goes) {
-        Assert.Equal(goes, SaveSyncRules.PutsAwayByItem(playerDataBool, persistent, item, canGetMore, taking));
+    // (NOTES 4074) nor one whose own saved item is shared; the Lodestone's and the Grey Memento's aren't (persistent, not
+    // listed): it lay there still for the other player once one had it
+    [InlineData("", false, false, true, false, false, true)]
+    [InlineData(null, false, false, true, false, false, true)]
+    [InlineData("", false, false, true, true, false, false)]
+    [InlineData("", false, false, false, false, false, false)]
+    [InlineData("", true, true, true, false, false, false)]
+    [InlineData("", true, false, true, false, false, true)]
+    [InlineData("", true, false, true, true, false, false)]
+    [InlineData("", true, false, true, false, true, false)]
+    [InlineData("broodMotherEyeCollected", false, false, true, false, false, false)]
+    [InlineData("", false, false, true, false, true, false)]
+    public void A_pickup_whose_item_cant_be_got_again_goes_away(string? playerDataBool, bool persistent, bool listed,
+        bool item, bool canGetMore, bool taking, bool goes) {
+        Assert.Equal(goes, SaveSyncRules.PutsAwayByItem(playerDataBool, persistent, listed, item, canGetMore, taking));
     }
+
+    // (NOTES 4074) an item a player can hold several of can still be got: one taken, the other of its kind in the room stays
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void One_of_two_of_a_kind_taken_leaves_the_other(bool persistent) =>
+        Assert.False(SaveSyncRules.PutsAwayByItem("", persistent, listed: false, item: true, canGetMore: true, taking: false));
 
     [Fact]
     public void No_kind_falls_back_to_legacy() => Assert.True(SaveSyncRules.IsShared(null, true, false));

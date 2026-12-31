@@ -1,4 +1,5 @@
 using SSMP.Game.Client.Entity;
+using SSMP.Networking.Packet;
 using Xunit;
 
 namespace SSMP.Tests;
@@ -28,6 +29,47 @@ public class PlacedTargetsTests {
     [Fact]
     public void The_Dock_Guard_Slashers_projectile_goes_to_the_hosts_place() => // it lies in the room, not in his hand
         Assert.False(PlacedTargets.OnOwnTarget(hangsOnTarget: false));
+
+    private static Packet Place(float x) {
+        var packet = new Packet();
+        packet.Write(x);
+        return packet;
+    }
+
+    // (0.7.4) the Coral Hunter tries up to 100 spots a frame with its Aiming Cursor
+    [Fact]
+    public void An_object_placed_again_in_one_frame_goes_once_at_its_last_place() {
+        var cursor = new object();
+        var once = new PlacedOnce();
+        var sent = Place(1f);
+        Assert.False(once.GoesOver(cursor, 7, true, sent));
+        Assert.True(once.GoesOver(cursor, 7, true, Place(2f)));
+        Assert.True(once.GoesOver(cursor, 7, true, Place(3f)));
+        Assert.Equal(Place(3f).ToArray(), sent.ToArray());
+    }
+
+    [Fact]
+    public void Another_object_or_frame_or_a_word_between_goes_by_itself() {
+        var (cursor, other) = (new object(), new object());
+        var once = new PlacedOnce();
+        var sent = Place(1f);
+        once.GoesOver(cursor, 7, true, sent);
+        Assert.False(once.GoesOver(other, 7, true, Place(2f)));
+        Assert.False(once.GoesOver(cursor, 7, true, sent));
+        Assert.False(once.GoesOver(cursor, 8, true, sent));
+        Assert.False(once.GoesOver(null, 8, true, Place(4f))); // another action, sent after the place: it may need it there
+        Assert.False(once.GoesOver(cursor, 8, true, Place(5f)));
+        Assert.Equal(Place(1f).ToArray(), sent.ToArray());
+    }
+
+    [Fact]
+    public void One_that_went_out_at_once_is_not_changed_after() {
+        var cursor = new object();
+        var once = new PlacedOnce();
+        once.GoesOver(cursor, 7, false, Place(1f));
+        Assert.False(once.GoesOver(cursor, 7, true, Place(2f)));
+        Assert.False(once.GoesOver(cursor, 7, false, Place(3f)));
+    }
 
     // (0.7.2) the Ant Trapper's leaps: SetPosition (0, -8) in Self, under Boss Scene
     [Theory]

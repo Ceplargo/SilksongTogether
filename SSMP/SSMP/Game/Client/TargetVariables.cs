@@ -53,6 +53,44 @@ internal static class TargetVariables {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static bool AimsBats() => true;
 
+    /// <summary>
+    /// (0.7.4) An enemy that goes for one player for each attack. Its turns went for the nearest player while the steps
+    /// of the same attack that measure or aim read the running game's own hero. Pick: the state it picks an attack in,
+    /// told by its action PickedBy; Reads: the actions that go for the picked player too; Thrown: an object of its room
+    /// that stands at that player. The state is each enemy's own (229 mix the two, NOTES 4245), so each gets its row.
+    /// </summary>
+    internal sealed class Attacks(string room, string enemy, string pick, string pickedBy, string[] reads, string thrown) {
+        public readonly string Room = room, PickedBy = pickedBy;
+        public readonly string[] Reads = reads;
+
+        public bool IsEnemy(string name) => name == enemy || name == enemy + "(Clone)";
+        public bool IsThrown(string name) => name == thrown;
+
+        /// <summary>Whether that step picks the player the next attack goes for.</summary>
+        public bool Picks(string action, string? state, string owner) =>
+            action == PickedBy && state == pick && IsEnemy(owner) && OnePlayerAnAttack();
+
+        /// <summary>Whether that step reads the picked player, beside the retargeted actions.</summary>
+        public bool Aims(string action, string? fsm, string owner) =>
+            fsm == "Control" && Array.IndexOf(Reads, action) >= 0 && (IsEnemy(owner) || IsThrown(owner)) && OnePlayerAnAttack();
+    }
+
+    public static readonly Attacks[] AttackRows = [
+        new("Memory_Coral_Tower", "Coral King", "Phase Check", "CompareHP", ["GetXDistance", "GetPosition"], "Uppercut Spear")
+    ];
+
+    /// <summary>That room's row, or null: every other room is as before.</summary>
+    public static Attacks? AttacksIn(string? room) => Array.Find(AttackRows, r => r.Room == room);
+
+    /// <summary>Whether the player is picked anew: at the pick; as another game runs the enemy now, or another of its
+    /// objects does; and as the picked one left, died or lies down.</summary>
+    public static bool PicksAnew(bool atPick, bool sameEnemy, bool sameRunner, bool there) =>
+        atPick || !sameEnemy || !sameRunner || !there;
+
+    /// <summary>Not inlined: one_target's twin skips it, which gives false (each step reads who it read before).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static bool OnePlayerAnAttack() => true;
+
     private static int _room;
     private static readonly HashSet<(int, object, object)> Told = new();
 

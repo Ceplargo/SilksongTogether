@@ -19,7 +19,7 @@ internal class ServerSaveData {
     /// <summary>
     /// Name of the variable in PlayerData that denotes a Steel Soul save file.
     /// </summary>
-    private const string SteelSoulVarName = "permadeathMode";
+    public const string SteelSoulVarName = "permadeathMode";
 
     /// <summary>
     /// The index that corresponds with the Steel Soul variable.
@@ -66,6 +66,12 @@ internal class ServerSaveData {
     /// </summary>
     public string? HostAuthKey { get; set; }
 
+    /// <summary>(0.7.4) The auth keys of the players dead for good in this Steel Soul save (<see cref="SteelRun"/>).</summary>
+    public HashSet<string> Dead { get; set; } = [];
+
+    /// <summary>(0.7.4) The last name each player played under, by auth key.</summary>
+    public Dictionary<string, string> Names { get; set; } = new();
+
     /// <summary>(0.7.1 hits) The friends' loadouts that wait for the host's game before they go to disk.</summary>
     public LoadoutHolds Loadouts { get; } = new();
 
@@ -74,6 +80,14 @@ internal class ServerSaveData {
         SaveDataMapping.Instance.PlayerDataIndices.TryGetValue(Loadout.FieldName, out var index)
             ? Loadouts.ForDisk(PlayerSaveData, index)
             : PlayerSaveData;
+
+    /// <summary>(0.7.4) The stored friends' loadouts (Loadout), encoded.</summary>
+    public List<byte[]> PlayerLoadouts(string? hostAuthKey) =>
+        SaveDataMapping.Instance.PlayerDataIndices.TryGetValue(Loadout.FieldName, out var index)
+            ? OpenSlots.Readable(OwnScenes.OfFriends(PlayerSaveData, hostAuthKey).Where(store => store.ContainsKey(index)),
+                    store => EncodeUtil.DecodeSaveDataValue(Loadout.FieldName, store[index]), OpenSlots.Unread)
+                .OfType<byte[]>().Where(kept => kept.Length > 0).ToList()
+            : [];
 
     /// <summary>
     /// Static constructor for initializing the indices for the Steel Soul variable.
@@ -180,6 +194,12 @@ internal class ServerSaveData {
         store.TryGetValue(index, out var value) &&
         EncodeUtil.DecodeSaveDataValue(Collectables, value) is byte[] { Length: > 0 } snapshot
             ? snapshot
+            : null;
+
+    /// <summary>(0.7.4) The stored quests' snapshot, or null when none is stored.</summary>
+    public byte[]? StoredQuests() =>
+        SaveDataMapping.Instance.PlayerDataIndices.TryGetValue("QuestCompletionData", out var index)
+            ? Stored(GlobalSaveData, index)
             : null;
 
     /// <summary>A Collectables snapshot encoded as a save value.</summary>

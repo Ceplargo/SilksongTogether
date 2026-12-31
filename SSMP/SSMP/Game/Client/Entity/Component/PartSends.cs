@@ -18,6 +18,12 @@ internal static class PartSends {
     /// <summary>Whether this object's switched boxes go out at once.</summary>
     public static bool Lists(string name) => Array.Exists(Names, n => name.Length == n.Length + 1 && name.StartsWith(n, StringComparison.Ordinal));
 
+    /// <summary>(0.7.4) Whether a part that switched goes out at once: of an object listed, or a hurt box of a thing an enemy
+    /// flung (ThrownRule). A coal spear that bursts on a player told so a frame before its blast's box came on, for 0.06 s,
+    /// and the next word came a tenth of a second later: the blast never hurt in the other game (17 of 18, NOTES 4089).
+    /// </summary>
+    public static bool GoesNow(bool listed, bool byRule, bool hurtBox) => listed || byRule && hurtBox;
+
     /// <summary>Whether a part is another way than the last update said. sent: that update's bits (null: none went yet,
     /// and the object's first goes at once anyway).</summary>
     public static bool Switched(byte[]? sent, int index, bool on) =>

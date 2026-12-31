@@ -10,6 +10,7 @@ public class CopyTalkRuleTests {
     [InlineData("Song_24", "Song Knight Resting NPC")]
     [InlineData("Song_07", "Song Knight Resting NPC")]
     [InlineData("Hang_02", "Song Knight Resting NPC")]
+    [InlineData("Hang_17b", "Song Knight")]
     [InlineData("Bone_04", null)]
     [InlineData(null, null)]
     public void His_rooms(string room, string body) => Assert.Equal(body, In(room)?.Body);
@@ -29,6 +30,14 @@ public class CopyTalkRuleTests {
     [InlineData("Sing", "Bowing Idle")]
     [InlineData("Leave Antic", "")]
     public void The_knight_takes_one_asleep_or_bowing(string body, string waits) => Assert.Equal(waits, Waits(Knight, body));
+
+    [Theory]
+    [InlineData("Sleeping", "Sleeping")]
+    [InlineData("Bowing", "Bowing")]  // woken, and her player left the talk
+    [InlineData("Hornet Call", "")]
+    [InlineData("Enc Dormant", "")]  // met before: she wakes as a player comes near
+    [InlineData("Idle", "")]  // her fight
+    public void The_sentinel_takes_one_asleep_or_bowing(string body, string waits) => Assert.Equal(waits, Waits(Sentinel, body));
 
     [Theory]
     [InlineData("Chase Target", true, true)]

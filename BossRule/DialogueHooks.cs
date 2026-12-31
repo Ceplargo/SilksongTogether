@@ -1,8 +1,10 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
+using QuestPlaymakerActions;
 using TeamCherry.Localization;
 using UnityEngine;
 
@@ -55,6 +57,10 @@ internal static class DialogueHooks {
             postfix: new HarmonyMethod(me, nameof(DescriptionPostfix)));
         harmony.Patch(AccessTools.Method(typeof(CollectableItemPickup), "DoPickupAction"),
             postfix: new HarmonyMethod(me, nameof(PickupPostfix)));
+        harmony.Patch(AccessTools.Method(typeof(SavedItemGet), nameof(FsmStateAction.OnEnter)),
+            postfix: new HarmonyMethod(me, nameof(SavedItemPostfix)));
+        harmony.Patch(AccessTools.Method(typeof(CollectableItemCollect), "DoAction"),
+            postfix: new HarmonyMethod(me, nameof(CollectablePostfix)));
         harmony.Patch(AccessTools.Method(typeof(AudioPlayerOneShotSingle), "DoPlayRandomClip"),
             postfix: new HarmonyMethod(me, nameof(OneShotPostfix)));
         harmony.Patch(AccessTools.Method(typeof(PlayAudioEvent), "SpawnAudioEvent"),
@@ -131,9 +137,29 @@ internal static class DialogueHooks {
     private static void PickupPostfix(CollectableItemPickup __instance, bool __result) {
         if (!__result || Send == null || __instance.Item is not { } item ||
             !QuestRewards.PaysOthersPickup(item.name, PickupSaved(__instance) != null)) return;
+        Taken(item.name, "a saved pickup");
+    }
+
+    /// <summary>
+    /// (0.7.4) A talk's script gave this game's hero a rosary set (the Sprintmaster's first race): the other games pay
+    /// their players one too, as for a pickup.
+    /// </summary>
+    private static void SavedItemPostfix(SavedItemGet __instance) => Given(__instance, __instance.Item.Value);
+
+    private static void CollectablePostfix(CollectableItemCollect __instance, CollectableItem item) => Given(__instance, item);
+
+    private static void Given(FsmStateAction action, UnityEngine.Object? item) {
+        if (Send == null || item == null) return;
+        var rewards = action.Fsm.States.SelectMany(s => s.Actions).OfType<QuestFsmAction>()
+            .Select(a => (a.Quest?.Value as FullQuestBase)?.RewardItem?.name);
+        if (!QuestRewards.PaysOthersScript(action.GetType().Name, item.name, rewards)) return;
+        Taken(item.name, action.Owner != null ? action.Owner.name : "a script");
+    }
+
+    private static void Taken(string item, string from) {
         var scene = GameManager.SilentInstance != null ? GameManager.SilentInstance.sceneName : "";
-        Debug.Log($"[BossRule] Taken sent: {item.name} from a saved pickup in {scene}");
-        Share(DialogueShare.Encode(new TakenNote(Username?.Invoke() ?? "", item.name, scene)));
+        Debug.Log($"[BossRule] Taken sent: {item} from {from} in {scene}");
+        Share(DialogueShare.Encode(new TakenNote(Username?.Invoke() ?? "", item, scene)));
     }
 
     /// <summary>SSMP's DeliveryCarrier.Carrier(questName): who carries a delivery, or null (not a delivery, or no one).</summary>

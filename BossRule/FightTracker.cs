@@ -207,6 +207,7 @@ internal sealed class OwnFight {
 /// </summary>
 internal sealed class FightRooms {
     private readonly Dictionary<string, FightTracker> _fights = new();
+    private readonly HashSet<ushort> _forGood = new();  // whose death here is one for good, till they are gone
     private readonly Dictionary<ushort, string> _down = new();  // outside a listed fight: the room they lie in
 
     /// <summary>
@@ -229,9 +230,11 @@ internal sealed class FightRooms {
     }
 
     /// <summary>(0.7.2) A player went down; waits: their game holds the death while a friend may come.</summary>
-    public FightOutcome? Downed(string scene, ushort id, bool waits, IReadOnlyList<PlayerAt> players) {
+    /// <param name="forGood">(0.7.4) A death there is one for good: a Steel Soul save, and no memory.</param>
+    public FightOutcome? Downed(string scene, ushort id, bool waits, IReadOnlyList<PlayerAt> players, bool forGood = false) {
         lock (_fights) {
             if (IsDown(id)) return null;
+            if (forGood) _forGood.Add(id);
             if (Fight(scene)?.Downed(id) is { } outcome) return WithLying(scene, outcome);
             if (!waits || !Standing(players, id).Any(p => p.Scene == scene)) return Dies(id, players);
             _down[id] = scene;
@@ -242,7 +245,7 @@ internal sealed class FightRooms {
     /// <summary>(0.7.2) A friend held Up long enough beside a downed player: who gets up, and who pays.</summary>
     public FightOutcome? Revive(string scene, ushort target, ushort by, IReadOnlyList<PlayerAt> players) {
         lock (_fights) {
-            if (!Standing(players, target).Any(p => p.Id == by && p.Scene == scene)) return null;
+            if (_forGood.Contains(target) || !Standing(players, target).Any(p => p.Id == by && p.Scene == scene)) return null;
             if (_down.TryGetValue(target, out var lies) && lies == scene) _down.Remove(target);
             else if (Fight(scene)?.Revived(target) != true) return null;
             return new FightOutcome(OutcomeKind.Revived, new[] { target, by });
@@ -258,6 +261,7 @@ internal sealed class FightRooms {
     public FightOutcome? Gone(ushort id, IReadOnlyList<PlayerAt> players) {
         lock (_fights) {
             _down.Remove(id);
+            _forGood.Remove(id);
             return _down.Count == 0 || Standing(players, id).Any() ? null : AllDie();
         }
     }
@@ -275,6 +279,7 @@ internal sealed class FightRooms {
         lock (_fights) {
             _fights.Clear();
             _down.Clear();
+            _forGood.Clear();
         }
     }
 
@@ -318,6 +323,11 @@ internal sealed class FightRooms {
     /// <summary>(0.7.2) Whether that player is down, in a listed fight or outside one.</summary>
     public bool IsDown(ushort id) {
         lock (_fights) return _down.ContainsKey(id) || _fights.Values.Any(f => f.Active && f.Watches(id));
+    }
+
+    /// <summary>(0.7.4) Whether that player, quitting now, is dead for good: they died where a death is one.</summary>
+    public bool Dying(ushort id) {
+        lock (_fights) return _forGood.Contains(id);
     }
 
     private IEnumerable<PlayerAt> Standing(IReadOnlyList<PlayerAt> players, ushort but) =>

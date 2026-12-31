@@ -27,7 +27,7 @@ internal static partial class DeliveryCarrier {
     /// paid its own (BossRule's QuestRewards); shared, each payment would add a set for everyone. An old save's count
     /// stays the host's, a friend's starts at 0 (the project's ruling (d), 2026-11-11).
     /// </summary>
-    public static readonly string[] RosarySets = ["Rosary_Set_Medium", "Rosary_Set_Large"];
+    public static readonly string[] RosarySets = ["Rosary_Set_Medium", "Rosary_Set_Large", "Rosary_Set_Huge_White", "Rosary_Set_Huge_Pearl"];
 
     /// <summary>A player's own entries of the Collectables: the delivery items it carries, and the rosary sets.</summary>
     public static HashSet<string> OwnNames(IEnumerable<string> carried) => [.. carried, .. RosarySets];

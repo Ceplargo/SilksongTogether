@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using HutongGames.PlayMaker.Actions;
 using MonoMod.RuntimeDetour;
@@ -12,7 +13,7 @@ namespace SSMP.Game.Client.Save;
 /// <summary>
 /// (coop) The one-of-a-kind action this player's game is doing, by its marker (decision "The lock"): a mask shard's
 /// pickup (pb:scene:object), a wish handed in or its items deposited (quest:name), or a one-of-a-kind shop item bought
-/// (shop:item). Each save
+/// (shop:item). (0.7.4) A counted item's pickup opens none: its item goes out alone (Alone). Each save
 /// update of the action's own changes (ActionClaims.Owns) the game sends while it is open carries the marker, so the
 /// server keeps the action for the first player whose changes for it arrive and puts a second player's game back. It
 /// stays open while the hero is held (the shard's animation, the board's prompts, the shop's menu, however long a player
@@ -42,8 +43,21 @@ internal static class ClaimHooks {
     private static Hook? _consumeHook;
     private static Hook? _purchaseHook;
     private static Hook? _pickupHook;
+    private static Hook? _takeHook;
 
     private static (string Marker, string? Own, string Room, float Opened, float BusyUntil)? _open;
+
+    private static Action<string, string?>? _send;
+
+    /// <summary>
+    /// (0.7.4) Make one change in an item container that goes out at once and alone, with its own marker: what was still
+    /// unsent goes before it, so a refusal takes back this change only. The open action, if any, stays open.
+    /// </summary>
+    public static void Alone(string container, string marker, Action change) {
+        _send?.Invoke(container, null);
+        change();
+        _send?.Invoke(container, marker);
+    }
 
     /// <summary>The marker of the action open now, or null.</summary>
     public static string? Current => _open?.Marker;
@@ -72,10 +86,12 @@ internal static class ClaimHooks {
     private static string Room() => UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
 
     /// <summary>
-    /// Hook the three actions' starts. A hook that fails (a game update renamed the method) is logged, and that action
+    /// Hook the actions' starts. A hook that fails (a game update renamed the method) is logged, and that action
     /// counts again for each player who does it at the same moment, as before.
     /// </summary>
-    public static void Register() {
+    /// <param name="send">Sends what changed in an item container since the last look, with this marker or none.</param>
+    public static void Register(Action<string, string?> send) {
+        _send = send;
         try {
             _endQuestHook ??= new Hook(
                 typeof(FullQuestBase).GetMethod(nameof(FullQuestBase.TryEndQuest))!, TryEndQuest
@@ -86,6 +102,10 @@ internal static class ClaimHooks {
             _purchaseHook ??= new Hook(typeof(ShopItem).GetMethod(nameof(ShopItem.SetPurchased))!, SetPurchased);
             _pickupHook ??= new Hook(
                 typeof(SendEventToRegister).GetMethod(nameof(SendEventToRegister.OnEnter))!, SendEventToRegisterOnEnter
+            );
+            _takeHook ??= new Hook(
+                typeof(CollectableItemPickup).GetMethod("DoPickupAction", BindingFlags.NonPublic | BindingFlags.Instance)!,
+                DoPickupAction
             );
         } catch (Exception e) {
             Logger.Error($"Could not hook the one-of-a-kind actions, each player's counts as before:\n{e}");
@@ -98,7 +118,9 @@ internal static class ClaimHooks {
         _consumeHook?.Dispose();
         _purchaseHook?.Dispose();
         _pickupHook?.Dispose();
-        _endQuestHook = _consumeHook = _purchaseHook = _pickupHook = null;
+        _takeHook?.Dispose();
+        _endQuestHook = _consumeHook = _purchaseHook = _pickupHook = _takeHook = null;
+        _send = null;
         _open = null;
     }
 
@@ -209,5 +231,36 @@ internal static class ClaimHooks {
         }
 
         orig(self);
+    }
+
+    /// <summary>
+    /// (0.7.4, NOTES 4133) A memento taken: a boss leaves one, out in each game, and two players taking it within the
+    /// second it takes to pick up had two. And (NOTES 4215) any placed pickup of a counted item every player shares. The count
+    /// goes out alone, so the player who came second keeps what else they pick up. Another spawned one is BossRule's
+    /// (DropShare), which gives a second take back itself.
+    /// </summary>
+    private static bool DoPickupAction(Func<CollectableItemPickup, bool, bool> orig, CollectableItemPickup self, bool breakIfAtMax) {
+        if (TakesOnce() && self.Item is CollectableItem item && TakeOf(self, item) is { } marker) {
+            var taken = false;
+            Alone(ServerSaveData.Collectables, marker, () => taken = orig(self, breakIfAtMax));
+            return taken;
+        }
+
+        return orig(self, breakIfAtMax);
+    }
+
+    /// <summary>(0.7.4) Whether a pickup's item counts once. Not inlined: a check's twin skips it.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static bool TakesOnce() => true;
+
+    /// <summary>The marker of this pickup's take (a memento's by its item: a save has one), or null: another spawned one, an item of each player's own, or no sure name.</summary>
+    private static string? TakeOf(CollectableItemPickup pickup, CollectableItem item) {
+        if (item is CollectableItemMemento) return $"take:{item.name}";
+        if (pickup.name.EndsWith("(Clone)") || DeliveryCarrier.OwnEntries().Contains(item.name)) return null;
+        var saved = pickup.persistent;
+        var id = saved ? saved.ItemData.ID : null;
+        var named = id == null ? 0 : UnityEngine.Object.FindObjectsByType<PersistentBoolItem>(
+            FindObjectsInactive.Include, FindObjectsSortMode.None).Count(p => p.ItemData.ID == id && p.gameObject.scene == pickup.gameObject.scene);
+        return ActionClaims.Take(pickup.gameObject.scene.name, pickup.playerDataBool, id, saved && saved.GetIsSemiPersistent(), named);
     }
 }

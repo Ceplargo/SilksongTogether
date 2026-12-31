@@ -93,4 +93,37 @@ public class MissedHitsTests {
         MissedHits.Clear();
         Assert.Empty(MissedHits.For(7).Due(13.0));
     }
+
+    [Theory]
+    [InlineData(5, false, false, true)]
+    [InlineData(5, true, false, true)]
+    [InlineData(0, true, false, true)] // Grand Mother Silk at 0: the next hit starts her phase
+    [InlineData(-35, true, false, true)]
+    [InlineData(0, false, false, false)] // one that dies at 0: its death is on its way
+    [InlineData(0, true, true, false)]
+    public void A_landed_hit_plays_at_0_only_on_an_enemy_left_standing_there(int hp, bool special, bool dead, bool plays) =>
+        Assert.Equal(plays, MissedHits.Plays(hp, special, dead));
+
+    [Theory]
+    [InlineData(150, 149, 150)] // the replay's own 1 is put back
+    [InlineData(1, 1, 1)]
+    [InlineData(0, 1, 0)] // at 0 the game leaves it at 1: it must not come back
+    [InlineData(-35, 1, -35)]
+    [InlineData(20, 20, 20)] // a hit that took nothing
+    [InlineData(0, 287, 288)] // P2's health for two players, added on that hit
+    [InlineData(-5, 282, 283)]
+    [InlineData(3, 290, 291)]
+    public void Health_its_script_added_on_the_hit_stays(int before, int after, int left) =>
+        Assert.Equal(left, MissedHits.Left(before, after));
+
+    [Theory]
+    [InlineData(5, 0, false, true)] // the hit that empties it
+    [InlineData(5, -3, false, true)]
+    [InlineData(5, 1, true, false)]
+    [InlineData(0, -5, true, true)] // Lost Lace, emptied in her cross slash: her script waits for its death again
+    [InlineData(-5, -10, false, false)] // its death was heard: once only
+    [InlineData(-5, -5, true, false)] // no hit
+    [InlineData(-5, 20, true, false)]
+    public void A_death_is_asked_for_once_or_again_where_its_script_still_waits(int before, int after, bool waits, bool dies) =>
+        Assert.Equal(dies, MissedHits.Dies(before, after, waits));
 }

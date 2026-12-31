@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Org.BouncyCastle.Tls;
@@ -13,9 +13,15 @@ namespace SSMP.Networking.Transport.UDP;
 internal abstract class UdpDatagramTransport : DatagramTransport {
 
     /// <summary>
-    /// Token source for cancelling the blocking call on the received data collection.
+    /// (coop) Whether this transport is closed, which ends a waiting read. Written under the queue's lock.
     /// </summary>
-    private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private volatile bool _closed;
+
+    /// <summary>
+    /// (coop) Whether this transport is gone: only then does it refuse packets, which has the server take their sender for a
+    /// new connection. One only closed takes them still, and nobody reads them.
+    /// </summary>
+    private volatile bool _disposed;
     
     /// <summary>
     /// Cached fully qualified type name used in diagnostics so logging does not repeatedly resolve it via reflection.
@@ -25,8 +31,10 @@ internal abstract class UdpDatagramTransport : DatagramTransport {
     /// <summary>
     /// A thread-safe queue of complete UDP datagrams handed off from the socket receive loop to DTLS.
     /// Each entry represents exactly one received datagram and must never be treated as a stream fragment.
+    /// (coop) A plain queue behind its own lock: a BlockingCollection makes about 600 bytes of new objects for every wait
+    /// with a token, twice a packet's round trip in a hosting game (NOTES 4003).
     /// </summary>
-    private BlockingCollection<ReceivedData> ReceivedDataCollection { get; } = new();
+    private readonly Queue<ReceivedData> _received = new();
 
     /// <summary>
     /// (coop) Whether a read after the close throws. A handshake reads until it has its answer, and one whose transport
@@ -65,39 +73,45 @@ internal abstract class UdpDatagramTransport : DatagramTransport {
     /// was canceled/disposed.
     /// </returns>
     public int Receive(byte[] buf, int off, int len, int waitMillis) {
-        if (_cancellationTokenSource.IsCancellationRequested) {
+        if (_closed) {
             if (ThrowsOnceClosed) throw new TlsFatalAlert(AlertDescription.internal_error);
             return -1;
         }
 
-        try {
-            if (!ReceivedDataCollection.TryTake(out var data, waitMillis, _cancellationTokenSource.Token))
-                return -1;
+        if (Take(waitMillis) is not { } data) return -1;
 
-            if (data.Length > len) {
-                Logger.Error(
-                    $"DTLS receive buffer smaller than queued datagram in {GetType().FullName}. " +
-                    $"Truncating datagram to preserve UDP semantics. packetLength={data.Length}, " +
-                    $"availableLength={len}, bufferLength={buf.Length}, offset={off}, " +
-                    $"receiveLimit={GetReceiveLimit()}, sendLimit={GetSendLimit()}, " +
-                    $"threadId={Environment.CurrentManagedThreadId}"
-                );
-            }
-
-            // Clamp to available buffer space and drop any excess. Re-queuing the remainder would turn a datagram
-            // transport into a fake byte stream and corrupt the next DTLS read.
-            var bytesToCopy = System.Math.Min(data.Length, len);
-            Array.Copy(data.Buffer, 0, buf, off, bytesToCopy);
-            return bytesToCopy;
-        } catch (OperationCanceledException) {
-            return -1;
-        } catch (ArgumentNullException) {
-            // Mono bug: BlockingCollection can throw ArgumentNullException instead of ObjectDisposedException
-            // when disposed during TryTake
-            return -1;
-        } catch (ObjectDisposedException) {
-            return -1;
+        if (data.Length > len) {
+            Logger.Error(
+                $"DTLS receive buffer smaller than queued datagram in {GetType().FullName}. " +
+                $"Truncating datagram to preserve UDP semantics. packetLength={data.Length}, " +
+                $"availableLength={len}, bufferLength={buf.Length}, offset={off}, " +
+                $"receiveLimit={GetReceiveLimit()}, sendLimit={GetSendLimit()}, " +
+                $"threadId={Environment.CurrentManagedThreadId}"
+            );
         }
+
+        // Clamp to available buffer space and drop any excess. Re-queuing the remainder would turn a datagram
+        // transport into a fake byte stream and corrupt the next DTLS read.
+        var bytesToCopy = System.Math.Min(data.Length, len);
+        Array.Copy(data.Buffer, 0, buf, off, bytesToCopy);
+        return bytesToCopy;
+    }
+
+    /// <summary>
+    /// (coop) The next datagram, waited for that long (below 0: without an end), or null: none came, or it was closed.
+    /// </summary>
+    private ReceivedData? Take(int waitMillis) {
+        var start = Environment.TickCount;
+        lock (_received) {
+            while (!_closed) {
+                if (_received.Count > 0) return _received.Dequeue();
+                var left = waitMillis < 0 ? Timeout.Infinite : waitMillis - (Environment.TickCount - start);
+                if (left <= 0 && waitMillis >= 0) return null;
+                Monitor.Wait(_received, left);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -134,14 +148,13 @@ internal abstract class UdpDatagramTransport : DatagramTransport {
             return false;
         }
 
-        try {
-            ReceivedDataCollection.Add(new ReceivedData { Buffer = buffer, Length = length }, cancellationToken);
-            return true;
-        } catch (OperationCanceledException) {
-            return false;
-        } catch (InvalidOperationException) {
-            return false;
+        if (_disposed || cancellationToken.IsCancellationRequested) return false;
+        lock (_received) {
+            _received.Enqueue(new ReceivedData { Buffer = buffer, Length = length });
+            Monitor.Pulse(_received);
         }
+
+        return true;
     }
 
     /// <summary>
@@ -168,15 +181,18 @@ internal abstract class UdpDatagramTransport : DatagramTransport {
     /// Cleanup login for when this transport channel should be closed.
     /// </summary>
     public void Close() {
-        _cancellationTokenSource.Cancel();
+        lock (_received) {
+            _closed = true;
+            Monitor.PulseAll(_received);
+        }
     }
     
     /// <summary>
-    /// Dispose of the underlying unmanaged resources.
+    /// (coop) Nothing to free any more; one never closed is closed, so that no read waits on.
     /// </summary>
     public void Dispose() {
-        _cancellationTokenSource.Dispose();
-        ReceivedDataCollection.Dispose();
+        _disposed = true;
+        Close();
     }
     
     /// <summary>

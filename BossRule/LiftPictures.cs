@@ -10,7 +10,8 @@ namespace BossRule;
 /// (0.7.1 looks, S44) The game side of <see cref="LiftPicture"/>: while this game's hero is on a lift, the room is told
 /// where it is; for another player on one this game draws a picture of its own lift there, made of its sprites and
 /// chains alone, so with nothing solid and nothing that hurts. Its own lift is not drawn while the picture is on
-/// camera, and the picture is not while this player is on their own lift or in its way: two lifts are never seen.
+/// camera, unless this player is on it or in its way: then both are (0.7.4), each under who uses it. A player dead for
+/// good uses none: their hidden hero only stands where the player they watch does.
 /// </summary>
 internal static class LiftPictures {
     public const string Prefix = "Lift:";
@@ -68,8 +69,8 @@ internal static class LiftPictures {
 
             var from = lift.Own.position;
             var to = hero.transform.position - from;
-            Tell(lift, room!, from.y, LiftPicture.On(to.x, to.y));
-            Draw(lift, LiftPicture.InUse(to.x, to.y, Time.unscaledTime - lift.MovedAt < LookEvery));
+            Tell(lift, room!, from.y, !Ghosts.Here && LiftPicture.On(to.x, to.y));
+            Draw(lift, !Ghosts.Here && LiftPicture.InUse(to.x, to.y, Time.unscaledTime - lift.MovedAt < LookEvery));
         }
         _dtBefore = Time.unscaledDeltaTime;
     }
@@ -113,9 +114,9 @@ internal static class LiftPictures {
         if (lift.Picture == null) Make(lift);
         var at = lift.Own!.position;
         lift.Picture!.transform.position = new Vector3(at.x, y, at.z);
-        var shows = LiftPicture.Shows(inUse, Mathf.Abs(y - at.y));
+        var shows = LiftPicture.Shows(inUse, Mathf.Abs(y - at.y), ShowsBoth());
         lift.Picture.SetActive(shows);
-        HideOwn(lift, shows && HidesOwn() && lift.Sprites.Any(s => s.isVisible));
+        HideOwn(lift, LiftPicture.HidesOwn(inUse, shows) && HidesOwn() && lift.Sprites.Any(s => s.isVisible));
     }
 
     /// <summary>The own lift drawn or not; its colliders and its control are left as they are.</summary>
@@ -131,6 +132,10 @@ internal static class LiftPictures {
     /// <summary>Not inlined: lift_picture+two switches it off with a patch.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool HidesOwn() => true;
+
+    /// <summary>(0.7.4) Not inlined: lift_picture+both switches it off with a patch.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool ShowsBoth() => true;
 
     /// <summary>A copy of the lift's drawn sprites and chain meshes, part by part: nothing else of it comes along.</summary>
     private static void Make(Lift lift) {

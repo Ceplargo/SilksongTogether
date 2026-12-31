@@ -18,9 +18,24 @@ internal static class ThrownCopies {
                                                   FollowedCorpses.IsPiece(name);
 
     /// <summary>(0.7.3) Whether that part of a thrown copy, and what is under it, is its own animation's: a Blue Whale's
-    /// boulder's splash, set off once as it lands. Its rock's picture and hurt box stay the host's word's.</summary>
+    /// boulder's splash, set off once as it lands. Its rock's picture and hurt box stay the host's word's. (0.7.4) And a
+    /// coal spear's blast, whose hurt box is on for 0.06 s: a word a moment old, or a lost one, kept it off (NOTES 4089).
+    /// And all that a First Sinner's bomb blast holds; when it goes off, after a random wait, stays the host's word's (NOTES 4147).
+    /// An Abyss Bullet's burst alike (NOTES 4151).</summary>
     internal static bool OwnPart(string name, string part) =>
-        part == "Splash Effects" && name.StartsWith("Bone_Boulder BlueWhale(", System.StringComparison.Ordinal);
+        part == "Splash Effects" && name.StartsWith("Bone_Boulder BlueWhale(", System.StringComparison.Ordinal) ||
+        part == "Lava_Rock_Explode0001" && name.StartsWith("Dock Coal Spear", System.StringComparison.Ordinal) ||
+        part != "Blast" && IsBombBlast(name) ||
+        part is "hero_damager" or "haze2" or "blast" or "ring" or "particles" && IsAbyssBullet(name);
+
+    /// <summary>(0.7.4) Whether the colliders and renderers on such a part are its own animation's too: a First Sinner's
+    /// blast's and an Abyss Bullet's burst's, so they hurt as this game's own picture shows them (NOTES 4147, 4151). The
+    /// others' stay the host's word's.</summary>
+    internal static bool OwnBoxes(string name) => IsBombBlast(name) || IsAbyssBullet(name);
+
+    private static bool IsBombBlast(string name) => name.StartsWith("First Weaver Bomb Blast", System.StringComparison.Ordinal);
+
+    private static bool IsAbyssBullet(string name) => name.StartsWith("Abyss Bullet", System.StringComparison.Ordinal);
 
     /// <summary>(0.7.1 looks) Not inlined: a twin skips it, which gives false (the parts follow the word, as before).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

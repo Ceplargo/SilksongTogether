@@ -9,6 +9,40 @@ public class ThrownCopiesTests {
     public void Karmelitas_spear_rows_parts_are_its_own_animations(string name, bool own) =>
         Assert.Equal(own, ThrownCopies.OwnParts(name));
 
+    // 0.7.4: the follow and the blast's animation set what is under it back in turn, in every frame (2026-12-29_145212-sweep:
+    // 246 tries of its sound for the host's 12). All of it its own, each game's random wait showed (_155755: 0.55 s early)
+    [Theory]
+    [InlineData("First Weaver Bomb Blast(Clone)", "Audio Explosion", true)]
+    [InlineData("First Weaver Bomb Blast(Clone)", "damager", true)]
+    [InlineData("First Weaver Bomb Blast(Clone)", "Blast", false)] // when it goes off: the host's
+    [InlineData("First Weaver Blast (3)(Clone)", "damager", false)] // as before
+    public void What_a_First_Sinners_blast_holds_is_its_own_animations(string name, string part, bool own) =>
+        Assert.Equal(own, ThrownCopies.OwnPart(name, part));
+
+    [Theory] // its box came with the host's word, 0.18 s after its own picture where a hit froze the host's game alone
+    [InlineData("First Weaver Bomb Blast(Clone)", true)] // (2026-12-29_160715-sweep-pair3)
+    [InlineData("Dock Coal Spear(Clone)", false)] // as before
+    [InlineData("Bone_Boulder BlueWhale(Clone)", false)]
+    [InlineData("Abyss Bullet(Clone)", true)] // 2026-12-29's nine runs of Lost Lace: open up to 0.08 s late, or never
+    public void A_First_Sinners_blast_hurts_as_its_own_picture_shows_it(string name, bool own) =>
+        Assert.Equal(own, ThrownCopies.OwnBoxes(name));
+
+    [Theory] // the host's word goes out as it bursts, before its animation has the box on, and held the friend's off
+    [InlineData("Abyss Bullet(Clone)", "hero_damager", true)]
+    [InlineData("Abyss Bullet(Clone)", "ring", true)]
+    [InlineData("Abyss Bullet(Clone)", "Impact Effects", false)] // when it bursts: the host's
+    [InlineData("Abyss Bullet(Clone)", "Idle Sprite", false)] // its flight too
+    [InlineData("Swamp Bounce Pod Explosion(Clone)", "hero_damager", false)] // as before
+    public void What_an_Abyss_Bullets_burst_holds_is_its_own_animations(string name, string part, bool own) =>
+        Assert.Equal(own, ThrownCopies.OwnPart(name, part));
+
+    [Theory] // the friend's copy of its blast was held off by the host's older word (2026-12-29_010904, _014842-pair2)
+    [InlineData("Dock Coal Spear(Clone)", "Lava_Rock_Explode0001", true)]
+    [InlineData("Dock Coal Spear(Clone)", "Explosion", false)] // when it bursts: the host's
+    [InlineData("Rock Roller Bomb(Clone)", "Lava_Rock_Explode0001", false)] // as before
+    public void A_coal_spears_blast_is_its_own_animations(string name, string part, bool own) =>
+        Assert.Equal(own, ThrownCopies.OwnPart(name, part));
+
     // 0.7 looks (NOTES 2706): a late copy of the Last Judge's Flame Wave came from the pool unturned and faced the other
     // way (her game's wave at (0, 180, 180), the copy at (0, 0, 180))
     [Theory]

@@ -294,7 +294,7 @@ internal class DtlsServer {
                     // Enqueue failure means the transport is gone -> signal eviction.
                     if (connInfo.DatagramTransport.TryEnqueueReceivedData(
                             buffer, numReceived, cancellationToken,
-                            $"ProcessReceivedPacket(handshaking, endpoint={ipEndPoint})"
+                            "ProcessReceivedPacket(handshaking)"
                     )) {
                         return true;
                     }
@@ -305,7 +305,7 @@ internal class DtlsServer {
                 case ConnectionState.Connected:
                     if (!connInfo.DatagramTransport.TryEnqueueReceivedData(
                             buffer, numReceived, cancellationToken,
-                            $"ProcessReceivedPacket(connected, endpoint={ipEndPoint})"
+                            "ProcessReceivedPacket(connected)"  // (coop) no text built for every packet
                     )) {
                         Logger.Warn($"Failed to enqueue datagram for connected client {ipEndPoint}. Packet dropped.");
                     }

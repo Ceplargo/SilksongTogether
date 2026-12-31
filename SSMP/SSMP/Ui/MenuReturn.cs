@@ -17,6 +17,10 @@ internal static class MenuReturn {
     [MethodImpl(MethodImplOptions.NoInlining)] // quit_doors' twin switches it off with a patch (it then reads false)
     public static bool StopsDoors() => true;
 
+    /// <summary>(0.7.4) Whether the game goes on to the menu by itself from this room, without its Quit to Menu: the end
+    /// of a Steel Soul run, or an ending's credits (Lost Lace's scroll).</summary>
+    public static bool IsGamesEnd(string scene) => scene is "PermaDeath" or "End_Credits" or "End_Credits_Scroll";
+
     /// <summary>The save is done and the quit room is asked for next.</summary>
     public static void Begin(object game) => _leaving = game;
 

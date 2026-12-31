@@ -43,6 +43,11 @@ internal static class ThunkFollow {
     public static bool Sticks(string name, string fsm, string state) => state == "Thunk" && fsm == "Control" &&
         name.StartsWith("Carmelita Sickle", StringComparison.Ordinal) && Follows();
 
+    /// <summary>(0.7.4) Whether a copy given this state is put where the scene host's is first: the state stops it (no body
+    /// any more) and breaks it at once when its ray finds no terrain. Told a lag late, a pin still stood short of the wall
+    /// the host's had stuck in.</summary>
+    public static bool LooksForWall(bool rayBreaksIt, bool stands) => rayBreaksIt && stands && Follows();
+
     /// <summary>The switch the twin skips (a skipped bool method returns false): each copy thunks at its own touch again.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

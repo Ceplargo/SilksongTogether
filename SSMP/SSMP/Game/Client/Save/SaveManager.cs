@@ -143,11 +143,6 @@ internal class SaveManager {
     /// </summary>
     internal static int JoinDeathsKept;
 
-    /// <summary>
-    /// (coop) The hook that skips the game's own save in a friend's game (<see cref="SaveGameUnlessFriend"/>).
-    /// </summary>
-    private Hook? _saveGameHook;
-
     /// <summary>(coop, 0.3.21) The hook that sends this game's semi-persistent resets (<see cref="ResetSemiEverywhere"/>).
     /// </summary>
     private Hook? _resetSemiHook;
@@ -213,7 +208,9 @@ internal class SaveManager {
 
     /// <summary>(0.7.1 hits) A friend's loadout: when a change of it goes out, and the kept one the join brought.</summary>
     private readonly LoadoutWatch _loadout = new();
-    private byte[]? _keptLoadout;
+
+    /// <summary>(0.7.4) The crest slots just paid for, for the spent locket's own update (OpenSlots.Paid), or null.</summary>
+    private string? _paidSlots;
 
     /// <summary>(0.7.1 hits) The host's game has everything the server sent it before this number (LoadoutHolds).</summary>
     public static event Action<int>? LoadoutSettled;
@@ -242,6 +239,8 @@ internal class SaveManager {
     /// </summary>
     public void Initialize() {
         _netClient.ConnectEvent += OnConnect;
+        OpenSlots.Register();
+        JoinAwards.Register();
 
         foreach (var field in typeof(PlayerData).GetFields()) {
             var fieldName = field.Name;
@@ -276,7 +275,8 @@ internal class SaveManager {
         SceneManager.activeSceneChanged += OnSceneChanged;
 
         // (coop) First, so a one-of-a-kind action's marker is closed before the frame's changes are compared
-        ClaimHooks.Register();
+        ClaimHooks.Register(SendComplexChanges);
+        JournalKills.Register();
         FleaCampSeats.Register();
         // (coop, 0.6) the room's scene host rolls each Black Thread World enemy's thread, the others read it
         ThreadedRolls.Register(
@@ -286,17 +286,6 @@ internal class SaveManager {
         MonoBehaviourUtil.Instance.OnUpdateEvent += ThreadedRolls.OnUpdate;
         // (coop, 0.3.22) after ClaimHooks, so its hand-in hook is the outer one: a refused hand-in opens no marker
         DeliveryCarrier.Register();
-        try {
-            _saveGameHook ??= new Hook(
-                typeof(global::GameManager).GetMethod(
-                    nameof(global::GameManager.SaveGame), BindingFlags.NonPublic | BindingFlags.Instance, null,
-                    [typeof(int), typeof(Action<bool>), typeof(bool), typeof(AutoSaveName)], null
-                )!,
-                SaveGameUnlessFriend
-            );
-        } catch (Exception e) {
-            Logger.Error($"Could not hook the game's save, a friend's game saves into its own folder as before:\n{e}");
-        }
         try {
             _resetSemiHook ??= new Hook(
                 typeof(global::GameManager).GetMethod(nameof(global::GameManager.ResetSemiPersistentItems))!,
@@ -332,12 +321,11 @@ internal class SaveManager {
 
         MonoBehaviourUtil.Instance.OnUpdateEvent -= ClaimHooks.OnUpdate;
         ClaimHooks.Deregister();
+        JournalKills.Deregister();
         FleaCampSeats.Deregister();
         MonoBehaviourUtil.Instance.OnUpdateEvent -= ThreadedRolls.OnUpdate;
         ThreadedRolls.Deregister();
         DeliveryCarrier.Deregister();
-        _saveGameHook?.Dispose();
-        _saveGameHook = null;
         _resetSemiHook?.Dispose();
         _resetSemiHook = null;
         _fsmBoolWriteHook?.Dispose();
@@ -445,7 +433,9 @@ internal class SaveManager {
     /// (0.7.1 hits, NOTES 3144) A friend's changed loadout, whole. The host's is in its own save (never Joined).
     /// </summary>
     private void SendLoadoutChange() {
-        if (_netClient.IsConnected && Loadout.Keeps() && _loadout.Change(PlayerData.instance, Loadout.Read) is { } worn) {
+        if (_netClient.IsConnected && Loadout.Keeps() &&
+            _loadout.Change(PlayerData.instance, Loadout.Read, Time.unscaledTimeAsDouble,
+                global::GameManager.instance.GameState == GameState.PAUSED, Loadout.Mark) is { } worn) {
             CheckSendSaveUpdate(Loadout.FieldName, () => EncodeSaveDataValue(Loadout.FieldName, worn));
         }
     }
@@ -454,10 +444,13 @@ internal class SaveManager {
     /// Send the changes in the item container since it was last read, as a change list.
     /// </summary>
     /// <param name="name">The name of the container field.</param>
-    private void SendComplexChanges(string name) {
+    /// <param name="claim">(0.7.4) The marker they carry, or null for the open action's (ClaimHooks.MarkerFor).</param>
+    private void SendComplexChanges(string name, string? claim = null) {
         if (_lastComplex == null || !_lastComplex.TryGetValue(name, out var last)) {
             return;
         }
+
+        if (name == OpenSlots.Crests) _paidSlots = null;
 
         // (coop, optimization) nothing changed since the last read: no new projection and no compare, which made about
         // 2 MB of garbage a second per game with full lists (test PC job 102); a change takes the full read below
@@ -475,12 +468,18 @@ internal class SaveManager {
         }
 
         Logger.Debug($"Item container ({name}) changed: {changes.Count} changes");
+        if (name == OpenSlots.Crests && OpenSlots.Paid(last, current, OpenSlots.LockedSlots, OpenSlots.Family) is { Length: > 0 } paid) {
+            _paidSlots = paid;
+        }
+
+        var spent = changes.Exists(c => c.Entry == OpenSlots.Locket && c.Value < 0);
         // The containers are Additive in save-data.json: shared ones travel as changes, per-player ones as new
         // values, because the server's copy of a player's container may start empty
         CheckSendSaveUpdate(
             name,
             () => EncodeSaveDataValue(name, ProjectionOps.Encode(true, ProjectionOps.Diff(last, current, spec, absolute: true))),
-            () => EncodeSaveDataValue(name, ProjectionOps.Encode(false, changes))
+            () => EncodeSaveDataValue(name, ProjectionOps.Encode(false, changes)),
+            name == OpenSlots.Crests || spent ? _paidSlots : claim
         );
     }
 
@@ -498,8 +497,14 @@ internal class SaveManager {
 
         var (snapshot, changes) = ProjectionOps.Decode(data);
         _netClient.UpdateManager.InOneUpdate(() => {
-            SendComplexChanges(name);
-            if (name == Server.Save.ServerSaveData.Collectables) SendLoadoutChange(); // the slot a spent locket opened goes along
+            if (name is OpenSlots.Crests or Server.Save.ServerSaveData.Collectables) {
+                // a spent locket and the slot it opened go together, the slot first: it names what was paid for
+                SendComplexChanges(OpenSlots.Crests);
+                SendComplexChanges(Server.Save.ServerSaveData.Collectables);
+                SendLoadoutChange();
+            } else {
+                SendComplexChanges(name);
+            }
         });
         ComplexFieldApplier.Apply(name, snapshot, changes);
         if (_lastComplex != null) {
@@ -1119,7 +1124,9 @@ internal class SaveManager {
     /// <param name="encodeFunc">Function to encode the value of the variable to a byte array.</param>
     /// <param name="deltaEncodeFunc">Function to encode the delta value of the variable of the type is applicable.
     /// </param>
-    private void CheckSendSaveUpdate(string name, Func<byte[]> encodeFunc, Func<byte[]>? deltaEncodeFunc = null) {
+    private void CheckSendSaveUpdate(
+        string name, Func<byte[]> encodeFunc, Func<byte[]>? deltaEncodeFunc = null, string? claim = null
+    ) {
         // If we are not connected or the 'permadeathMode' is 2, meaning we have broken/lost Steel Soul
         if (!_netClient.IsConnected || PlayerData.instance.GetInt("permadeathMode") == 2) {
             return;
@@ -1166,33 +1173,10 @@ internal class SaveManager {
         }
 
         SendSaveUpdate(
-            index, toUseEncodeFunc.Invoke(), ClaimHooks.MarkerFor(name, varProps.Kind == SaveKind.Item, null),
+            index, toUseEncodeFunc.Invoke(), claim ?? ClaimHooks.MarkerFor(name, varProps.Kind == SaveKind.Item, null),
             toUseEncodeFunc == deltaEncodeFunc,
             SaveSyncRules.HoldsEvery(name, toUseEncodeFunc == deltaEncodeFunc)
         );
-    }
-
-    /// <summary>
-    /// (coop) The game's own save, skipped in a friend's game while it plays in the host's world, and answered as saved so
-    /// the game's flows that wait for it go on. The friend's progress lives in the host's save (its own values in the
-    /// host's mod save); the game saves by itself at a bench and when a quest ends, and a friend's game in co-op is on
-    /// profile 0, so it wrote user.dat (slot 0), its restore point and shared.dat into the friend's own save folder.
-    /// </summary>
-    private void SaveGameUnlessFriend(
-        Action<global::GameManager, int, Action<bool>, bool, AutoSaveName> orig,
-        global::GameManager self,
-        int saveSlot,
-        Action<bool> callback,
-        bool withAutoSave,
-        AutoSaveName autoSaveName
-    ) {
-        if (_netClient.IsConnected && !IsHostingServer && SkipsFriendSaves()) {
-            Logger.Info("Skipped the game's own save: this game plays in the host's world");
-            callback?.Invoke(true);
-            return;
-        }
-
-        orig(self, saveSlot, callback, withAutoSave, autoSaveName);
     }
 
     /// <summary>
@@ -1206,10 +1190,6 @@ internal class SaveManager {
     /// switches it off with a patch: each game applies whatever arrives, and two writes at once end crossed).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool OrdersWrites() => true;
-
-    /// <summary>(coop) Whether a friend's game skips its own saves while in the host's world.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
-    private static bool SkipsFriendSaves() => true;
 
     /// <summary>(coop, 0.7.2.1) Whether a join taken while playing leaves the slot of the save played before it.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // friend_saves' twin switches it off with a patch
@@ -1928,14 +1908,14 @@ internal class SaveManager {
         // (0.3.22) One value that can't be applied is skipped, not the whole join (SaveSyncRules.ApplyEach)
         // and logged as an error: CoopQA's error log keeps only Error and Fatal, so a Warn would pass every check unseen
         // (0.3.23 K8) the snapshot's values are a load: their refreshes are a load's (SaveChanges.Refreshes)
-        _keptLoadout = null;
+        _loadout.Joining();
         try {
             if (Loadout.Keeps()) Loadout.StartFresh();
         } catch (Exception e) {
             Logger.Error($"Could not clear the loadout before the join's values:\n{e}");
         }
 
-        _joining = true;
+        _joining = JoinAwards.Joining = true;
         JoinDeathsKept = 0;
         try {
             SaveSyncRules.ApplyEach(
@@ -1953,13 +1933,13 @@ internal class SaveManager {
                 }
             }
         } finally {
-            _joining = false;
+            _joining = JoinAwards.Joining = false;
             _arrivedDeaths.Clear();
         }
 
         // (0.7.1 hits) last: the crests' unlocks above make their slots new. If it can't be put on, nothing is sent over it
         try {
-            if (_keptLoadout != null && Loadout.Keeps()) Loadout.PutOn(_keptLoadout);
+            if (_loadout.Kept is { } kept && Loadout.Keeps()) Loadout.PutOn(kept);
             Loadout.WearsNewest();
             _loadout.Joined(PlayerData.instance, Loadout.Read());
         } catch (Exception e) {
@@ -2014,8 +1994,14 @@ internal class SaveManager {
 
             Logger.Info($"Received save update ({index}, {name})");
 
+            // (coop, 0.7.4) the host's Steel Soul mode, with the join alone (ServerManager.AddMode)
+            if (name == Server.Save.ServerSaveData.SteelSoulVarName) {
+                pd.permadeathMode = (GlobalEnums.PermadeathModes) (int) DecodeSaveDataValue(name, encodedValue);
+                return;
+            }
+
             if (name == Loadout.FieldName) {
-                if (_joining) _keptLoadout = (byte[]?) DecodeSaveDataValue(name, encodedValue);
+                _loadout.Arrived((byte[]?) DecodeSaveDataValue(name, encodedValue));
                 return;
             }
 

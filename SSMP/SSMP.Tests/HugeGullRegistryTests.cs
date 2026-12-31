@@ -41,12 +41,4 @@ public class HugeGullRegistryTests {
     public void A_called_gull_is_built_in_every_game() {
         Assert.Equal("Bay Gull Small Summon Variant", EntitySpawnRules.PrefabName(EntityType.BayGullSummoned));
     }
-
-    [Fact]
-    public void Her_globs_follow_the_scene_hosts() {
-        Assert.True(FlungThrows.Has("Bay Gull Huge"));
-        Assert.True(FlungThrows.ThrownBy("Bay Gull Huge", "Bay Gull Huge"));
-        Assert.True(FlungThrows.IsFlungObject("Bay Gull Huge", "Bay Gull Glob(Clone)"));
-        Assert.False(FlungThrows.IsFlungObject("Bay Gull Huge", "Bay Gull Small Summon Variant(Clone)"));
-    }
 }

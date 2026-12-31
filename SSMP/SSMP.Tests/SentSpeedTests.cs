@@ -47,11 +47,10 @@ public class SentSpeedTests {
     public void One_its_body_flew_until_it_stopped_sends_no_speed() {
         // 2026-12-21: a wisp fireball bursts where it hits the floor, its body's speed zeroed; sent on its last move, the
         // other games' burst slid on by up to 2.1 units with its hurt box on
-        Assert.True(SentSpeed.BodyStops("Wisp Fireball(Clone)", flew: true, flies: false));
-        Assert.True(SentSpeed.BodyStops("Wisp Fireball Light(Clone)", flew: true, flies: false)); // his flame wave's
-        Assert.False(SentSpeed.BodyStops("Wisp Fireball(Clone)", flew: true, flies: true));   // still in flight
-        Assert.False(SentSpeed.BodyStops("Wisp Fireball(Clone)", flew: false, flies: false)); // its move is its speed
-        Assert.False(SentSpeed.BodyStops("Pinstress Dart(Clone)", flew: true, flies: false)); // others: a later version
+        // 0.7.4: a Slab Fly's glob stuck at a wall slid 2.5, a stake 1.9; every followed thing now, a boss's too
+        Assert.True(SentSpeed.BodyStops(flew: true, flies: false));
+        Assert.False(SentSpeed.BodyStops(flew: true, flies: true));   // still in flight
+        Assert.False(SentSpeed.BodyStops(flew: false, flies: false)); // its move is its speed
     }
 
     [Fact]

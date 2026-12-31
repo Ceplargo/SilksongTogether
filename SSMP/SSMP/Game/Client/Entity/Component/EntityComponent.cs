@@ -163,5 +163,9 @@ internal enum EntityComponentType : ushort {
     DanceBeat,
 
     /// <summary>(coop, 0.7.3) Another game's copy hurt that game's player (<see cref="HeroHits"/>).</summary>
-    HeroHit
+    HeroHit,
+
+    /// <summary>(coop, 0.7.4) The scene host's enemy is a new one under the number of the one that died (true), or
+    /// another game asks for that (false) (<see cref="CrewRebuild"/>).</summary>
+    Anew
 }

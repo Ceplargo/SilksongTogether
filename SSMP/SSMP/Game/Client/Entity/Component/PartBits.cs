@@ -16,6 +16,16 @@ internal static class PartBits {
     public const int Max = 256;
 
     /// <summary>
+    /// (0.7.4) Whether a child of a thrown thing is one game's own look and no part: the effect a Black-Threaded enemy's
+    /// game hangs under what it throws (BlackThreadState.HandleDamagerSpawn). Only the scene host's enemy is threaded there,
+    /// so its list was longer, and each copy's hurt box read the bit of a piece of that effect, always on: a globe that had
+    /// broken went on hurting in the other games until its pool took it back, 2 s.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] // a twin skips it
+    public static bool OwnLook(string name) =>
+        name.StartsWith("Black Thread Projectile Effect", System.StringComparison.Ordinal);
+
+    /// <summary>
     /// The bits of the parts that are on, eight a byte, the first part lowest.
     /// </summary>
     public static byte[] Pack(IReadOnlyList<bool> on) {

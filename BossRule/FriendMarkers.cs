@@ -96,7 +96,7 @@ internal class FriendMarkers : MonoBehaviour {
         _placed.Clear();
         foreach (var player in players) {
             if (!_markers.TryGetValue(player.Id, out var marker)) marker = _markers[player.Id] = NewMarker(player.Username);
-            var at = Toward(player, marker, game!.sceneName);
+            var at = GhostSights.Unseen(player.Id) || GhostSights.OnCamera(player.Id) ? null : Toward(player, marker, game!.sceneName);
             if (at == null) marker.Object.SetActive(false);
             else Point(marker, player.Username, at.Value, _placed);
         }

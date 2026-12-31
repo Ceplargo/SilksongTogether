@@ -29,4 +29,16 @@ public class DropTakesTests {
         Assert.True(takes.Take("Tut_01b", "moss_berry_fruit"));
         Assert.False(takes.Take("Tut_01b", "moss_berry_fruit"));
     }
+
+    // (0.7.4) Bone_04's two Pilgrims 01, and one of them killed again on a later visit
+    [Fact]
+    public void A_body_s_item_counts_once_for_each_kill() {
+        var takes = new DropTakes();
+        Assert.True(takes.Take("", BodyRule.Id("Bone_04", 5, "12")));
+        Assert.False(takes.Take("", BodyRule.Id("Bone_04", 5, "12")));
+        Assert.True(takes.Take("", BodyRule.Id("Bone_04", 5, "13")));
+        Assert.True(takes.Take("", BodyRule.Id("Bone_04", 6, "12")));
+        Assert.True(BodyRule.Is(BodyRule.Id("Bone_04", 5, "12")));
+        Assert.False(BodyRule.Is("Rock Roller_item_Rock Rollers"));
+    }
 }

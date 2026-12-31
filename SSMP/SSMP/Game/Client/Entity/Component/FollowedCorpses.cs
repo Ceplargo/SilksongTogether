@@ -12,11 +12,54 @@ namespace SSMP.Game.Client.Entity.Component;
 /// </summary>
 internal static class FollowedCorpses {
     /// <summary>Whether a corpse of this name follows the scene host's.</summary>
-    public static bool Has(string corpse) => corpse.Replace("(Clone)", "").Trim() is "Corpse Dock Bomber" or "Corpse Slab Fly BabyExploder";
+    public static bool Has(string corpse) => corpse.Replace("(Clone)", "").Trim() is "Corpse Dock Bomber" or "Corpse Slab Fly BabyExploder" ||
+                                             Ends(corpse);
+
+    /// <summary>
+    /// (0.7.4, NOTES 4133) The two corpses named like their enemy that end its story themselves: the Watcher at the Edge's
+    /// drops the Grey Memento, Tormented Trobbio's says his farewell, ends the wish, gives the item and frees the camera.
+    /// A copy dropped them (Entity.KeepsCorpse), so the other players saw neither body nor item. Each game's faces its own
+    /// player and is thrown that way, so they follow the scene host's: else one can land and the other fall into the pit.
+    /// </summary>
+    public static bool Ends(string corpse) =>
+        corpse.Replace("(Clone)", "").Trim() is "Corpse Coral Warrior Grey" or "Corpse Tormented Trobbio" && KeepsEnds();
+
+    /// <summary>
+    /// (0.7.4, NOTES 4133) Whether such a corpse is held where the scene host's last lay: its speed there is none. The
+    /// follow predicts a fall for any body with gravity, so the Watcher's bobbed 0.3 units in the other games as it lay,
+    /// and pushed the memento under it through the floor in 2 s.
+    /// </summary>
+    public static bool LiesStill(string corpse, float vx, float vy) =>
+        Ends(corpse) && vx * vx + vy * vy < ThrownPrediction.Stopped * ThrownPrediction.Stopped;
+
+    /// <summary>
+    /// (0.7.4, NOTES 4133) Whether Tormented Trobbio's body is on its own from here: he has landed (the
+    /// state's name says more than it does: nobody can talk to him there). What follows holds each game's own player: given the scene host's states, the other player's last words closed as
+    /// the host's did, and the state that gives the inventory back was passed over.
+    /// </summary>
+    public static bool GoesAlone(string corpse, string state) =>
+        corpse.StartsWith("Corpse Tormented Trobbio", StringComparison.Ordinal) && state == "Interactable";
+
+    /// <summary>The switch the twin skips: a copy drops both, as before.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool KeepsEnds() => true;
+
+    /// <summary>
+    /// (0.7.4, NOTES 4133) Whether a copy of this enemy gets its corpse as it is made: a Coral Big Jellyfish's lets five
+    /// Coral Swimmers out, each an entity of its own. A copy of one still asleep made itself a new corpse as it woke, after
+    /// the copy's own entities had been taken out of it, so the other player had five more that nobody else saw.
+    /// </summary>
+    public static bool LetsEnemiesOut(string enemy) =>
+        enemy.StartsWith("Coral Big Jellyfish", StringComparison.Ordinal) && TakesThemOut();
+
+    /// <summary>The switch the probe's red skips.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool TakesThemOut() => true;
 
     /// <summary>Whether an enemy needs a thrown component for its corpse alone: it spawns nothing itself.</summary>
     public static bool NeedsThrown(string enemy) => enemy.StartsWith("Slab Fly Small Fresh") ||
-                                                    enemy.StartsWith("Bay Pirate Bomber");
+                                                    enemy.StartsWith("Bay Pirate Bomber") ||
+                                                    enemy.StartsWith("Coral Warrior Grey");
 
     /// <summary>
     /// (0.7.3) The piece of a corpse that follows the scene host's, by its path under the corpse, or null. A dead pirate

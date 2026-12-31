@@ -38,7 +38,7 @@ namespace SSMP.Game.Server;
 /// Class that manages the server state (similar to ClientManager). For example the current scene of
 /// each player, to prevent sending redundant traffic.
 /// </summary>
-internal abstract class ServerManager : IServerManager {
+internal abstract partial class ServerManager : IServerManager {
     #region Internal server manager variables and properties
 
     /// <summary>
@@ -488,21 +488,32 @@ internal abstract class ServerManager : IServerManager {
     /// <summary>
     /// Stops the currently running server.
     /// </summary>
-    public void Stop() {
+    /// <param name="reason">(coop, 0.7.4) What the players are told.</param>
+    public void Stop(DisconnectReason reason = DisconnectReason.Shutdown) {
         lock (_serverStateLock) {
-            StopInternal();
+            StopInternal(reason);
         }
     }
 
     /// <summary>
     /// Internal stop logic without locking (called from Start and Stop).
     /// </summary>
-    private void StopInternal() {
+    private void StopInternal(DisconnectReason reason = DisconnectReason.Shutdown) {
         if (!_netServer.IsStarted) return;
+
+        try {
+            if (_playerData.Values.FirstOrDefault(player => player.AuthKey == ServerSaveData.HostAuthKey) is { } host) {
+                host.SaidGoodbye = true;  // (coop, 0.7.4) the server stops by the host's own quit
+            }
+
+            ServerStoppingEvent?.Invoke();
+        } catch (Exception e) {
+            Logger.Error($"Exception thrown while invoking ServerStopping event:\n{e}");
+        }
 
         // Before shutting down, send TCP packets to all clients indicating
         // that the server is shutting down
-        _netServer.SetDataForAllClients(updateManager => { updateManager.SetDisconnect(DisconnectReason.Shutdown); });
+        _netServer.SetDataForAllClients(updateManager => { updateManager.SetDisconnect(reason); });
 
         _netServer.Stop();
 
@@ -584,6 +595,7 @@ internal abstract class ServerManager : IServerManager {
     private void OnClientEnterScene(ServerPlayerData playerData) {
         var enterSceneList = new List<ClientPlayerEnterScene>();
         var alreadyPlayersInScene = false;
+        var othersDead = new List<bool>();
 
         foreach (var (key, otherPlayerData) in _playerData) {
             // Skip source player
@@ -591,18 +603,25 @@ internal abstract class ServerManager : IServerManager {
                 continue;
             }
 
+            if (otherPlayerData.CurrentScene == playerData.CurrentScene) othersDead.Add(otherPlayerData.Dead);
+
             // Send the packet to all clients on the new scene
             // to indicate that this client has entered their scene
             if (otherPlayerData.CurrentScene.Equals(playerData.CurrentScene)) {
-                Logger.Debug($"Sending EnterScene data to {key}");
+                // (coop, 0.7.4) nobody hears that one dead for good is in their room (ServerManager.Dead.cs)
+                if (!playerData.Dead) {
+                    Logger.Debug($"Sending EnterScene data to {key}");
 
-                _netServer.GetUpdateManagerForClient(key)?.AddPlayerEnterSceneData(
-                    playerData.Id,
-                    playerData.CurrentScene,
-                    playerData.Position ?? Vector2.Zero,
-                    playerData.Scale,
-                    playerData.AnimationId
-                );
+                    _netServer.GetUpdateManagerForClient(key)?.AddPlayerEnterSceneData(
+                        playerData.Id,
+                        playerData.CurrentScene,
+                        playerData.Position ?? Vector2.Zero,
+                        playerData.Scale,
+                        playerData.AnimationId
+                    );
+                }
+
+                if (otherPlayerData.Dead) continue;
 
                 Logger.Debug($"Sending that {key} is already in scene to {playerData.Id}");
 
@@ -707,7 +726,7 @@ internal abstract class ServerManager : IServerManager {
 
             var isReturningPreviousHost = playerData.LastHostedScene == playerData.CurrentScene;
             var shouldDemoteCurrentHost = alreadyPlayersInScene && isReturningPreviousHost;
-            makeEnteringPlayerHost = !alreadyPlayersInScene || isReturningPreviousHost;
+            makeEnteringPlayerHost = RoomRunner.Enters(playerData.Dead, isReturningPreviousHost, othersDead);
 
             if (shouldDemoteCurrentHost) {
                 var epoch = GetNextSceneHostEpoch(playerData.CurrentScene);
@@ -788,6 +807,8 @@ internal abstract class ServerManager : IServerManager {
             Logger.Warn($"Received PlayerUpdate data, but player with ID {id} is not in mapping");
             return;
         }
+
+        if (playerData.Dead) return;  // (coop, 0.7.4) nobody sees one dead for good
 
         if (playerUpdate.UpdateTypes.Contains(PlayerUpdateType.Position)) {
             playerData.Position = playerUpdate.Position;
@@ -897,6 +918,8 @@ internal abstract class ServerManager : IServerManager {
             Logger.Warn($"Received PlayerMapUpdate data, but player with ID {id} is not in mapping");
             return;
         }
+
+        if (playerData.Dead) return;  // (coop, 0.7.4)
 
         playerData.HasMapIcon = playerMapUpdate.HasIcon;
 
@@ -1078,6 +1101,13 @@ internal abstract class ServerManager : IServerManager {
             _entityData[serverEntityKey] = entityData;
         }
 
+        // (coop, 0.7.4) an airship's pirate made anew under the number of the one that died: nothing of that one is kept,
+        // its states' numbers neither, as the new one counts from 0 again (CrewRebuild)
+        if (playerData.IsSceneHost && entityUpdate.UpdateTypes.Contains(EntityUpdateType.Data) &&
+            entityUpdate.GenericData.Any(data => data.Type == EntityComponentType.Anew)) {
+            _entityData[serverEntityKey] = entityData = new ServerEntityData();
+        }
+
         if (entityUpdate.UpdateTypes.Contains(EntityUpdateType.Active)) {
             SendDataInSameScene(
                 id,
@@ -1143,15 +1173,15 @@ internal abstract class ServerManager : IServerManager {
                 } else {
                     // A late resend must not become the snapshot a new arrival receives.
                     if (updateData.Type == EntityComponentType.ChildAnimation) {
-                        var incoming = new Packet(updateData.Packet.ToArray());
-                        var previous = new Packet(existingData.Packet.ToArray());
+                        var incoming = updateData.Packet.Peek();
+                        var previous = existingData.Packet.Peek();
                         if (EntityParenting.IsOldChildAnimation(incoming.ReadUInt(), incoming.ReadUShort(),
                                 previous.ReadUInt(), previous.ReadUShort())) return;
                     }
                     // (coop, 0.5 enemies A) nor a child-state snapshot (the Coral Judge's shield up through her rest)
                     if (updateData.Type == EntityComponentType.ChildrenActivation) {
-                        var incoming = new Packet(updateData.Packet.ToArray());
-                        var previous = new Packet(existingData.Packet.ToArray());
+                        var incoming = updateData.Packet.Peek();
+                        var previous = existingData.Packet.Peek();
                         if (ChildActivation.IsOld(incoming.ReadUInt(), incoming.ReadUShort(),
                                 previous.ReadUInt(), previous.ReadUShort())) return;
                     }
@@ -1159,32 +1189,50 @@ internal abstract class ServerManager : IServerManager {
                     // by its epoch, so an old scene host's resend after the new host's state is not kept either
                     if (updateData.Type is EntityComponentType.Rotation or EntityComponentType.Collider
                             or EntityComponentType.ChildPlaces or EntityComponentType.ZPosition &&
-                        TurnStamp.Older(new Packet(updateData.Packet.ToArray()),
-                            new Packet(existingData.Packet.ToArray()))) return;
+                        TurnStamp.Older(updateData.Packet.Peek(),
+                            existingData.Packet.Peek())) return;
                     // (coop, 0.7 hits) nor a box snapshot (a resent "on" after the newer "off")
                     if (updateData.Type == EntityComponentType.DamageHero) {
-                        var incoming = new Packet(updateData.Packet.ToArray());
-                        var previous = new Packet(existingData.Packet.ToArray());
+                        var incoming = updateData.Packet.Peek();
+                        var previous = existingData.Packet.Peek();
                         if (DamageOrder.IsOld(incoming.ReadUInt(), incoming.ReadUShort(),
                                 previous.ReadUInt(), previous.ReadUShort())) return;
                     }
-                    existingData.Packet = new Packet(updateData.Packet.ToArray());
+                    var kept = updateData.Packet.Copy();
+                    // (coop, 0.7.4) two changes that crossed both count in the kept health, as in the games
+                    if (updateData.Type == EntityComponentType.Health) kept = JoinHealth(existingData.Packet, kept);
+                    existingData.Packet = kept;
                     existingData.SenderId = updateData.SenderId;
                 }
             }
 
             if (filteredGenericData.Count > 0) {
                 foreach (var updateData in filteredGenericData) {
-                    if (updateData.Type > EntityComponentType.Death) {
+                    if (updateData.Type is > EntityComponentType.Death and not EntityComponentType.Anew) {
                         ReplaceExistingDataWithSameType(updateData);
                     }
                 }
             }
 
+            // the kept health with this change on it (HealthManagerComponent.SendHealth's fields)
+            static Packet JoinHealth(Packet kept, Packet change) {
+                var last = new Packet(kept.ToArray());
+                last.ReadInt();
+                var (hp, keptEpoch) = (last.ReadInt(), last.ReadUInt());
+                var (previous, next, epoch) = (change.ReadInt(), change.ReadInt(), change.ReadUInt());
+                var joined = new Packet();
+                joined.Write(hp);
+                joined.Write(StoredHealth.After(hp, keptEpoch, previous, next, epoch));
+                joined.Write(System.Math.Max(keptEpoch, epoch));
+                joined.Write(change.ReadFloat());
+                joined.Write(change.ReadInt());
+                return new Packet(joined.ToArray());
+            }
+
             // Helper to inspect an entity health packet and check if it represents a health increase.
             // Returns: True if the update heals the entity; otherwise false.
             static bool IsHealingHealthUpdate(EntityNetworkData updateData) {
-                var packet = new Packet(updateData.Packet.ToArray());
+                var packet = updateData.Packet.Peek();
                 var previousHp = packet.ReadInt();
                 var newHp = packet.ReadInt();
                 return newHp > previousHp;
@@ -1226,6 +1274,7 @@ internal abstract class ServerManager : IServerManager {
         }
 
         Logger.Info($"Received PlayerDisconnect data from ({id}, {playerData.Username})");
+        playerData.SaidGoodbye = true;
 
         ProcessPlayerDisconnect(id);
     }
@@ -1275,31 +1324,18 @@ internal abstract class ServerManager : IServerManager {
 
         var username = playerData.Username;
 
-        // Keep track of whether the scene that the player has left is now empty
+        // Keep track of whether the scene that the player has left is now empty, (coop, 0.7.4) of living players
         var isSceneNowEmpty = true;
         var scenePlayers = new List<KeyValuePair<ushort, ServerPlayerData>>();
         foreach (var pair in _playerData) {
             if (pair.Key != id && pair.Value.CurrentScene == sceneName) {
-                isSceneNowEmpty = false;
+                isSceneNowEmpty = isSceneNowEmpty && pair.Value.Dead && RoomRunner.PassesOver();
                 scenePlayers.Add(pair);
             }
         }
 
         if (FullSynchronisation && playerData.IsSceneHost && scenePlayers.Count > 0) {
-            var epoch = GetNextSceneHostEpoch(sceneName);
-            var newHostPair = scenePlayers[0];
-            newHostPair.Value.IsSceneHost = true;
-            playerData.IsSceneHost = false;
-
-            Logger.Info(
-                $"Player {id} left scene. Host transferred to {newHostPair.Key} in scene {sceneName} (epoch {epoch})"
-            );
-
-            foreach (var pair in scenePlayers) {
-                var updateManager = _netServer.GetUpdateManagerForClient(pair.Key);
-                bool isNewHost = (pair.Key == newHostPair.Key);
-                updateManager?.SetSceneHostTransfer(sceneName, epoch, demote: !isNewHost);
-            }
+            PassRoomOn(playerData, sceneName);
         }
 
         foreach (var pair in scenePlayers) {
@@ -1308,7 +1344,7 @@ internal abstract class ServerManager : IServerManager {
             updateManager?.EndMoveRepeats(id);
             if (disconnected) {
                 updateManager?.AddPlayerDisconnectData(id, username, timeout);
-            } else {
+            } else if (!playerData.Dead) {
                 updateManager?.AddPlayerLeaveSceneData(id, sceneName);
             }
         }
@@ -1320,11 +1356,7 @@ internal abstract class ServerManager : IServerManager {
 
             // If the scene is now empty, we can remove all data from stored entities in that scene
             if (isSceneNowEmpty) {
-                foreach (var keyDataPair in _entityData) {
-                    if (keyDataPair.Key.Scene == sceneName) {
-                        _entityData.TryRemove(keyDataPair.Key, out _);
-                    }
-                }
+                ForgetEntities(sceneName);
             }
         }
 
@@ -1821,10 +1853,14 @@ internal abstract class ServerManager : IServerManager {
             AppliedNumbers(clientInfo.AuthKey).Joined();
         }
 
+        var dead = false;
         if (FullSynchronisation) {
             // Obtain the save data for the connecting client and add it to the server info
             lock (ServerSaveData) {
                 serverInfo.CurrentSave = ServerSaveData.GetCurrentSaveData(clientInfo.AuthKey);
+                ServerSaveData.Names[clientInfo.AuthKey] = clientInfo.Username;
+                AddMode(serverInfo.CurrentSave);
+                dead = SteelSoul && ServerSaveData.Dead.Contains(clientInfo.AuthKey);
                 _joinSaves[netServerClient.Id] = new Dictionary<ushort, byte[]>(serverInfo.CurrentSave.SaveData);
             }
         }
@@ -1836,7 +1872,7 @@ internal abstract class ServerManager : IServerManager {
             clientInfo.Username,
             clientInfo.AuthKey,
             _authorizedList
-        ) { Dress = dress };
+        ) { Dress = dress, Dead = dead };
         _playerData[netServerClient.Id] = playerData;
 
         try {
@@ -2150,7 +2186,10 @@ internal abstract class ServerManager : IServerManager {
             }
         }
 
-        var number = ApplySaveUpdate(id, playerData.Username, playerData.AuthKey, playerData.IsSceneHost, packet);
+        // (coop, 0.7.4) one dead for good only watches: nothing their game does on its own changes the save
+        var number = playerData.Dead
+            ? 0
+            : ApplySaveUpdate(id, playerData.Username, playerData.AuthKey, playerData.IsSceneHost, packet);
         // (coop, 0.4 World A) the writer's answer: its write's place in the order, or 0 (SaveOrder)
         _netServer.GetUpdateManagerForClient(id)?.SetSaveUpdate(packet.SaveDataIndex, [], number: number, own: true);
     }
@@ -2284,7 +2323,8 @@ internal abstract class ServerManager : IServerManager {
         // that player's game gets the server's value back, marked with the action (decision "The lock")
         if (packet.Claim.Length > 0 && RefusesSecondClaims() && ActionClaims.PutsBack(shared, pdVarName)) {
             lock (ServerSaveData) {
-                if (!_actionClaims.Claim(packet.Claim, authKey, DateTime.UtcNow.Ticks / (double) TimeSpan.TicksPerSecond)) {
+                if (!_actionClaims.Claim(packet.Claim, authKey, DateTime.UtcNow.Ticks / (double) TimeSpan.TicksPerSecond,
+                        KeepsDoneQuests() ? ServerSaveData.StoredQuests() : null)) {
                     Logger.Info(
                         $"Refused save update {packet.SaveDataIndex} from ({id}, {username}): {packet.Claim} is another player's"
                     );
@@ -2295,6 +2335,14 @@ internal abstract class ServerManager : IServerManager {
                     if (shared && pdVarName == ServerSaveData.Collectables &&
                         ServerSaveData.CarriedApart(out var collectables) && collectables == packet.SaveDataIndex) {
                         serverValue = ServerSaveData.JoinedCollectables(GetPlayerSaveData(authKey));
+                    }
+
+                    // (coop, 0.7.4) a kill or a pickup's take goes back alone: the whole container could take a change still on
+                    // its way with it
+                    if (ActionClaims.GoesAlone(packet.Claim) && EncodeUtil.DecodeSaveDataValue(pdVarName!, packet.Value) is byte[] change) {
+                        serverValue = ProjectionOps.Opposite(change) is { } opposite
+                            ? EncodeUtil.EncodeSaveDataValue(opposite, pdVarName!)
+                            : serverValue;
                     }
 
                     if (serverValue != null) {
@@ -2442,6 +2490,12 @@ internal abstract class ServerManager : IServerManager {
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
     private static bool RefusesSecondClaims() => true;
+
+    /// <summary>
+    /// (0.7.4) Whether a done quest stays its first finisher's, not for a minute only (ActionClaims.Claim).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a check's twin switches it off with a patch
+    private static bool KeepsDoneQuests() => true;
 
     /// <summary>
     /// (0.7.2 joins) Whether a shared value sent whole is older than the last one stored from the same player: part is

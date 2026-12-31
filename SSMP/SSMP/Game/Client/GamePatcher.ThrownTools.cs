@@ -12,6 +12,7 @@ namespace SSMP.Game.Client;
 internal partial class GamePatcher {
     private void RegisterThrownToolHooks() {
         ThrownTool.CameTogether = () => {
+            Entity.Component.ThrownComponent.CameIn();
             if (ToolsOut.Tells()) MonoBehaviourUtil.Instance.StartCoroutine(SendToolsOut());
         };
         AddHook(typeof(HeroController), "ThrowTool", (Action<HeroController, bool> orig, HeroController self, bool auto) => {

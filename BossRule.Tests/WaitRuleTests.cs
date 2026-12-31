@@ -94,4 +94,13 @@ public class WaitRuleTests {
     [Fact]
     public void An_ordinary_arena_starts_once_every_hero_in_the_room_is_in() =>
         Assert.True(WaitRule.EvaluateRoom(new[] { (P(1, "Ann", true, true), true), (P(2, "Bob", true, true), true) }).Allowed);
+
+    // (0.7.4, NOTES 4430) the Pirate Captain lies in his room until the last player has closed the crest's message
+    [Theory]
+    [InlineData("Final Intro NPC", "CATCH", true, true)]
+    [InlineData("Final Intro NPC", "CATCH", false, false)]  // his fight, and one after a death to him
+    [InlineData("Final Intro NPC", "FINISHED", true, false)]
+    [InlineData("Start Range", "CATCH", true, false)]
+    public void The_beaten_captain_does_not_open_his_fight_again(string owner, string start, bool crest, bool stays) =>
+        Assert.Equal(stays, WaitRule.StaysBeaten(owner, start, crest));
 }

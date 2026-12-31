@@ -59,4 +59,13 @@ public class MenuReturnTests {
         Assert.True(MenuReturn.Leaving(last));
         Assert.False(MenuReturn.Leaving(new object()));
     }
+
+    [Theory] // (0.7.4) from these the game goes on to the main menu by itself, without Quit to Menu
+    [InlineData("PermaDeath", true)]
+    [InlineData("End_Credits", true)]
+    [InlineData("End_Credits_Scroll", true)]
+    [InlineData("Cinematic_Ending_E", false)] // the ending's last values are still on their way
+    [InlineData("Abyss_Cocoon", false)]
+    [InlineData("Menu_Title", false)]
+    public void The_games_end_is_known(string scene, bool end) => Assert.Equal(end, MenuReturn.IsGamesEnd(scene));
 }

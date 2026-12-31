@@ -41,6 +41,13 @@ internal static class TrapdoorFollow {
         if (TrapdoorWords.Parse(word) is not { } w) return;
         var door = Find(w.Path);
         if (door == null || !door.isActiveAndEnabled) return;
+        // (0.7.4) an arena's hatch, shut for the fight on here: the word is a player's who came into the room just now
+        if (door.GetComponentInParent<BattleScene>() is { } arena && StartGate.BattleStarted(arena) &&
+            !StartGate.BattleCompleted(arena) && LeavesFightsShut()) {
+            Debug.Log($"[BossRule] Trapdoor left shut, its fight is on: {w.Path}");
+            return;
+        }
+
         Debug.Log($"[BossRule] Trapdoor opened by the room: {w.Path}");
         _echoing = true;
         try {
@@ -49,6 +56,13 @@ internal static class TrapdoorFollow {
             _echoing = false;
         }
     }
+
+    /// <summary>
+    /// Whether the hatch of an arena whose fight is on stays shut on another game's word; its own script opens it as the
+    /// fight ends. Not inlined: arena_hatch's twin skips it, and Arborium_07's hatch opens in the host's fight.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool LeavesFightsShut() => true;
 
     private static Trapdoor? Find(string path) {
         for (var i = 0; i < SceneManager.sceneCount; i++) {

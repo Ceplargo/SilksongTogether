@@ -121,6 +121,38 @@ public class CutsceneRunTests {
         Assert.True(other.Follows(0, "Intro Land", "Shoot Down"));
     }
 
+    // (0.7.4, NOTES 4104) the game that ran her left while this one's player waited for her landing: this game runs her now,
+    // where the other had her, so she breaks out and falls again here
+    private static CutsceneRun Taken(bool started, params string[] entered) {
+        var run = new CutsceneRun(new[] { "Look Back" }, null, new[] { "Intro Land" }, takenOver: new[] { "Break Out", "Shoot Down" });
+        if (started) run.Entered("Look Back", followed: false);
+        foreach (var state in entered) run.Entered(state, followed: false);
+        return run;
+    }
+
+    [Theory]
+    [InlineData("Break Out", "Break Out")]
+    [InlineData("Shoot Down", "Break Out")]
+    [InlineData("Dialogue", null)]  // still to come: this game plays them itself
+    [InlineData("Set Respawn", null)]  // she landed
+    public void A_game_that_takes_her_over_as_she_breaks_out_plays_it_again(string current, string? again) {
+        var run = Taken(true, current);
+        Assert.Null(run.TakesOver(false, current));
+        Assert.Equal(again, run.TakesOver(true, current));
+        Assert.Null(run.TakesOver(true, current));  // once a takeover
+    }
+
+    [Fact]
+    public void A_game_that_ran_her_all_along_or_never_began_plays_nothing_again() {
+        var ran = Taken(true);
+        Assert.Null(ran.TakesOver(true, "Look Back"));
+        Assert.Null(ran.TakesOver(true, "Shoot Down"));
+        Assert.Null(Taken(false).TakesOver(true, "Shoot Down"));
+        var plain = Sinner();
+        plain.Entered("Look Back", followed: false);
+        Assert.Null(plain.TakesOver(true, "Shoot Down"));  // an entry with no taken_over
+    }
+
     [Fact]
     public void Her_landing_moves_no_game_that_reached_it_and_no_other_game_tells_it() {
         var leader = Sinner();
@@ -181,6 +213,22 @@ public class CutsceneRunTests {
         run.HeroTaken = true;
         Assert.True(run.GivesBack(runsBoss: true));
         Assert.True(follower.GivesBack(runsBoss: true));
+    }
+
+    // (0.7.4, NOTES 4430) the Pirate Captain's shrine: the game that ran him left the room with its own message closed
+    [Fact]
+    public void A_scene_begun_anew_by_a_takeover_goes_back_to_the_message_still_to_be_closed() {
+        var run = new CutsceneRun(new[] { "Jump Up" }, new[] { "To Memory", "Reload Scene" });
+        Assert.False(run.BackToMessage("Idle"));  // not started
+        run.Entered("Jump Up", followed: true);
+        run.Entered("Bind", followed: true);
+        Assert.False(run.BackToMessage("Idle"));  // cut off before its message
+        run.Entered(CutsceneRun.Message, followed: false);
+        Assert.False(run.BackToMessage(CutsceneRun.Message));  // still in it: no takeover
+        Assert.False(run.BackToMessage("Init"));  // the boss's own machine is not up yet
+        Assert.True(run.BackToMessage("Idle"));
+        run.Entered(CutsceneRun.MessageClosed, followed: false);
+        Assert.False(run.BackToMessage("Idle"));  // closed: this player is on their way
     }
 
     // a lost state's resend can come in after a newer one: it never moves the follower back (the shrine's End after its

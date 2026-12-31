@@ -19,6 +19,11 @@ internal static class LaceLiftRule {
     /// <summary>Whether this game's lift, unlocked in another game while its player was in the room, still waits locked.</summary>
     public static bool OpensHere(bool unlocked, string state) => unlocked && state == "Lock Inspect Idle";
 
+    /// <summary>(0.7.4) Whether the room's gates, opened in another game by its player's first talk at the lectern, are still
+    /// shut here: the lectern waits, its quest is begun, the floor gate never moved.</summary>
+    public static bool GatesOpenHere(bool questBegun, string state, string floor) =>
+        questBegun && state == "Lock Inspect Idle" && floor == "Closed";
+
     /// <summary>Whether this game's player can be taken in now: the lift waits for its press, and nothing else holds them.</summary>
     public static bool Rides(string state, bool atLift, bool onGround, bool takesInput) =>
         state == "Idle Unlocked" && atLift && onGround && takesInput;

@@ -40,6 +40,12 @@ internal static class PlainSpawns {
     internal static bool FlingSentWhole(bool registryMatch, bool othersBuild) =>
         registryMatch && (othersBuild || !FlingsLookAlikes());
 
+    /// <summary>(0.7.4) Whether the other games build a flung object of this name: its entry's type is one they can, and it is
+    /// that enemy itself. The Lightbearer is, for the Scrollkeeper's buddy, and its globe matched it: neither the globe nor its
+    /// fling was sent, unseen while FlungThrows' table made the other games' globes.</summary>
+    internal static bool OthersBuild(EntityType type, string name, bool canSpawn) =>
+        canSpawn && EntitySpawnRules.SpawnsObject(type, name.EndsWith("(Clone)") ? name : name + "(Clone)", letOut: true);
+
     /// <summary>The fix's switch. Not inlined: the enemy sweep's twin skips it (Library_04's Lightbearer).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool FlingsLookAlikes() => true;

@@ -49,5 +49,10 @@ public enum DisconnectReason {
     /// <summary>
     /// When the client needs to reconnect due to their save data being updated/copied.
     /// </summary>
-    SaveCopy
+    SaveCopy,
+
+    /// <summary>
+    /// (coop, 0.7.4) When the host left to join another game; everyone's progress is saved.
+    /// </summary>
+    HostJoins
 }

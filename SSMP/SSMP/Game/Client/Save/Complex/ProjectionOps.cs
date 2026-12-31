@@ -56,9 +56,26 @@ internal static class ProjectionOps {
                 // Every Add member is a count: two players taking the same 12 items at once must leave 0, not -12
                 MergeRule.Add => System.Math.Max(0, snapshot ? change.Value : current + change.Value),
                 MergeRule.Max => System.Math.Max(current, change.Value),
+                MergeRule.Or => current | change.Value,
                 _ => change.Value
             };
         }
+    }
+
+    /// <summary>
+    /// (0.7.4) The values that differ from before to after, in the order to write them: tools are hidden last. An unlock
+    /// makes its tool's entry new, and puts a better tool where the old one, now hidden, is worn (ToolItem.Unlock).
+    /// </summary>
+    public static List<EntryChange> Writes(Projection before, Projection after) =>
+        after.SelectMany(entry => entry.Value
+            .Where(member => Get(before.GetValueOrDefault(entry.Key), member.Key) != member.Value)
+            .Select(member => new EntryChange(entry.Key, member.Key, member.Value)))
+            .OrderBy(change => change.Member == ComplexFieldSpecs.Hidden).ToList();
+
+    /// <summary>(0.7.4) An encoded update's changes the other way round, encoded; null for one of new values.</summary>
+    public static byte[]? Opposite(byte[] update) {
+        var (absolute, changes) = Decode(update);
+        return absolute ? null : Encode(false, changes.ConvertAll(c => new EntryChange(c.Entry, c.Member, -c.Value)));
     }
 
     /// <summary>

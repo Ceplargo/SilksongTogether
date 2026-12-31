@@ -92,13 +92,13 @@ internal class BindInterrupt : Bind {
         // Remove camera control and haze
         bindBell.DestroyComponentsInChildren<CameraControlAnimationEvents>();
         bindBell.DestroyGameObjectInChildren("haze2 (1)");
+        Tools.BaseAttackTool.FixRemoteTool(bindBell);  // (coop, 0.7.4) its burst hurt the enemy in both games
 
         // Add hitbox if appropriate
         if (ServerSettings.IsPvpEnabled && ShouldDoDamage) {
             var damager = bindBell.FindGameObjectInChildren("damager");
             if (damager != null) {
                 AddDamageHeroComponent(damager, ServerSettings.WardingBellDamage);
-                FixRemoteAttack(damager);
             } else {
                 Logger.Warn("Unable to add damager to warding bell burst");
             }

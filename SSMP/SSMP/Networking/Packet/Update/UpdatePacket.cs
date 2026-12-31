@@ -22,20 +22,30 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
     public ushort Ack { get; set; }
 
     /// <summary>
-    /// An array containing booleans that indicate whether sequence number (Ack - x) is also acknowledged
-    /// for the x-th value in the array.
+    /// Whether each sequence number before <see cref="Ack"/> came too: bit x is number (Ack - 1 - x). (coop) One number as on
+    /// the wire, where an array of 64 was made for every packet.
     /// </summary>
-    public bool[] AckField { get; private set; } = new bool[ConnectionManager.AckSize];
+    public ulong AckField { get; set; }
 
     /// <summary>
     /// Resend packet data indexed by sequence number it originates from.
     /// </summary>
-    private readonly Dictionary<ushort, Dictionary<TPacketId, IPacketData>> _resendPacketData = new();
+    private Dictionary<ushort, Dictionary<TPacketId, IPacketData>> _resendPacketData = NoResends;
 
     /// <summary>
     /// Resend addon packet data indexed by sequence number it originates from.
     /// </summary>
-    private readonly Dictionary<ushort, Dictionary<byte, AddonPacketData>> _resendAddonPacketData = new();
+    private Dictionary<ushort, Dictionary<byte, AddonPacketData>> _resendAddonPacketData = NoAddonResends;
+
+    // (coop) nearly every packet carries nothing again: those share these two, which are only read and stay empty
+    private static readonly Dictionary<ushort, Dictionary<TPacketId, IPacketData>> NoResends = new();
+    private static readonly Dictionary<ushort, Dictionary<byte, AddonPacketData>> NoAddonResends = new();
+
+    /// <summary>(coop) This packet's own two, before something is put in.</summary>
+    private void OwnResends() {
+        if (_resendPacketData == NoResends) _resendPacketData = new();
+        if (_resendAddonPacketData == NoAddonResends) _resendAddonPacketData = new();
+    }
 
     /// <summary>
     /// Write header info into the given packet (sequence number, acknowledgement number and ack field).
@@ -44,18 +54,7 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
     private void WriteHeaders(Packet packet) {
         packet.Write(Sequence);
         packet.Write(Ack);
-
-        ulong ackFieldInt = 0;
-        ulong currentFieldValue = 1;
-        for (var i = 0; i < ConnectionManager.AckSize; i++) {
-            if (AckField[i]) {
-                ackFieldInt |= currentFieldValue;
-            }
-
-            currentFieldValue *= 2;
-        }
-
-        packet.Write(ackFieldInt);
+        packet.Write(AckField);
     }
 
     /// <summary>
@@ -65,20 +64,7 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
     private void ReadHeaders(Packet packet) {
         Sequence = packet.ReadUShort();
         Ack = packet.ReadUShort();
-
-        // Reuse the AckField array if it's already allocated with the correct size.
-        // This avoids allocating a new bool array on every single received packet, greatly reducing GC pressure.
-        if (AckField.Length != ConnectionManager.AckSize) {
-            AckField = new bool[ConnectionManager.AckSize];
-        }
-
-        var ackFieldInt = packet.ReadULong();
-        ulong currentFieldValue = 1;
-        for (var i = 0; i < ConnectionManager.AckSize; i++) {
-            AckField[i] = (ackFieldInt & currentFieldValue) != 0;
-
-            currentFieldValue *= 2;
-        }
+        AckField = packet.ReadULong();
     }
 
     /// <inheritdoc />
@@ -175,6 +161,7 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
                 ReadPacketData(packet, packetData);
 
                 // Input the data into the resend dictionary keyed by its sequence number
+                OwnResends();
                 _resendPacketData[seq] = packetData;
             }
 
@@ -190,6 +177,7 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
                 ReadAddonDataDict(packet, addonDataDict);
 
                 // Input the dictionary into the resend dictionary keyed by its sequence number
+                OwnResends();
                 _resendAddonPacketData[seq] = addonDataDict;
             }
         } catch (Exception e) {
@@ -280,6 +268,7 @@ internal abstract class UpdatePacket<TPacketId> : BasePacket<TPacketId> where TP
             reliablePacketData[packetId] = (IPacketData) list;
         }
 
+        OwnResends();
         _resendPacketData[lostPacket.Sequence] = WithoutOldThrows(reliablePacketData, lostPacket.Sequence, oldThrows);
 
         // Retrieve the lost addon data

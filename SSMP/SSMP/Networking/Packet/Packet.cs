@@ -104,6 +104,32 @@ internal class Packet : IPacket {
     }
 
     /// <summary>
+    /// (coop) Its bytes copied once into a packet of its own, to be read from the start and kept: what made these bytes may
+    /// change or go.
+    /// </summary>
+    public Packet Copy() => new(ToArray(), 0, Length);
+
+    /// <summary>
+    /// (coop) These bytes to look at from the start, without moving this packet's own reader. For the call at hand only: a
+    /// received packet's are the datagram's, not copied.
+    /// </summary>
+    public Packet Peek() => _buffer != null ? Copy() : new Packet(_readableBuffer, _offset, Length);
+
+    /// <summary>(coop) An empty packet to write, with room for that many bytes before it has to grow.</summary>
+    public Packet(int room) : this() => _buffer!.Capacity = room;
+
+    /// <summary>(coop) The byte at that place, from the start.</summary>
+    public byte At(int place) => _buffer != null ? _buffer[place] : _readableBuffer[_offset + place];
+
+    /// <summary>(coop) Another packet's bytes, straight across.</summary>
+    public void Write(Packet other) {
+        if (_buffer == null) throw new InvalidOperationException("Cannot write to Read-Only Packet");
+        if (_buffer.Capacity < _buffer.Count + other.Length) _buffer.Capacity = _buffer.Count + other.Length;
+        for (var i = 0; i < other.Length; i++) _buffer.Add(other.At(i));
+        Length = _buffer.Count;
+    }
+
+    /// <summary>
     /// Gets the packet's content in array form.
     /// </summary>
     /// <returns>A byte array representing the packet content.</returns>

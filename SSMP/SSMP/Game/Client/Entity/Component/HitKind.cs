@@ -15,15 +15,30 @@ internal static class HitKind {
 
     private const int Seen = 1 << 24;
 
+    private const int ToolBit = 26;  // after Tick's
+
     /// <summary>
     /// (0.7.1 hits) A drop a damage tick made (HealthManager.ApplyTagDamage: poison, burning): no hit, so it plays as None
     /// does, but the scene host's game sends its enemy the events a tick sends (HealthManagerComponent.SendsTicks).
     /// </summary>
     public const int Tick = 1 << 25;
 
-    /// <summary>A hit's kind: each part a byte (the game's enum values).</summary>
-    public static int Pack(int attack, int element, int effects) =>
-        Seen | attack & 0xFF | (element & 0xFF) << 8 | (effects & 0xFF) << 16;
+    /// <summary>A hit's kind: each part a byte (the game's enum values), and the tool's three damage flags.</summary>
+    public static int Pack(int attack, int element, int effects, int tool = 0) =>
+        Seen | attack & 0xFF | (element & 0xFF) << 8 | (effects & 0xFF) << 16 | (tool & 7) << ToolBit;
+
+    /// <summary>
+    /// (0.7.4) The hit's ToolDamageFlags (Shredding, Spearing, Searing): what an enemy it kills leaves for the Huntress
+    /// (HealthManager.DieDropFling). 0 for a hit of no such tool, a tick and a drop no hit made.
+    /// </summary>
+    public static int Tool(int kind) => kind >> ToolBit & 7;
+
+    /// <summary>
+    /// (0.7.4) Every game readies what a tool's kill leaves by the hit it was sent, not by its own hits alone. Not inlined:
+    /// morsels' twin skips it, and the drop comes out in the killer's game only, or nowhere.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static bool CarriesTool() => true;
 
     public static bool IsHit(int kind) => (kind & Seen) != 0;
 

@@ -631,7 +631,7 @@ internal class ReliableEntityUpdate : BaseEntityUpdate, IPoolable {
 
         if (UpdateTypes.Contains(EntityUpdateType.Data)) {
             if (GenericData.Count > byte.MaxValue) {
-                Logger.Error("Length of entity network data instances exceeded max value of byte");
+                Logger.Error($"Length of entity network data instances exceeded max value of byte: entity {Id}, {GenericData.Count}; the rest is lost");
             }
 
             var length = (byte) System.Math.Min(GenericData.Count, byte.MaxValue);
@@ -750,7 +750,7 @@ internal class EntityNetworkData : IPoolable {
         clone.Type = Type;
         clone.SenderId = SenderId;
         clone.Packet.Clear();
-        clone.Packet.Write(Packet.ToArray());
+        clone.Packet.Write(Packet);
         return clone;
     }
 
@@ -767,17 +767,15 @@ internal class EntityNetworkData : IPoolable {
         packet.Write((ushort) Type);
         packet.Write(SenderId);
 
-        var data = Packet.ToArray();
-
-        if (data.Length > ushort.MaxValue) {
+        if (Packet.Length > ushort.MaxValue) {
             Logger.Error("Length of entity network data exceeded max value of ushort");
         }
 
-        var length = (ushort) System.Math.Min(data.Length, ushort.MaxValue);
+        var length = (ushort) System.Math.Min(Packet.Length, ushort.MaxValue);
 
         packet.Write(length);
         for (var i = 0; i < length; i++) {
-            packet.Write(data[i]);
+            packet.Write(Packet.At(i));
         }
     }
 

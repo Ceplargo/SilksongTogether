@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using MonoMod.RuntimeDetour;
+using SSMP.Game.Client.Save;
 using SSMP.Networking.Client;
 using SSMP.Networking.Packet.Data;
 using SSMP.Util;
@@ -788,7 +790,10 @@ internal class HealthManagerComponent : EntityComponent {
         }
 
         _hostCorpse = null;
-        InvokeOrig();
+        var left = self.queuedDropItem;  // (0.7.4) before the death gives it out (QueueToolDrop)
+        // (coop, 0.7.4) this death's number, for every game that counts it as a kill
+        var death = JournalKills.NewDeath();
+        JournalKills.During(self.gameObject, death, InvokeOrig);
 
         var data = ObjectPool<EntityNetworkData>.Get();
         data.Type = EntityComponentType.Death;
@@ -822,6 +827,8 @@ internal class HealthManagerComponent : EntityComponent {
         // A scripted death can mark it dead while its native animation still runs.
         data.Packet.Write(SpecialDeath.UsesRegularPath(self.isDead, self.hasSpecialDeath, overrideSpecialDeath,
             _followsScriptedDeath));
+        data.Packet.Write(death);
+        data.Packet.Write((byte) (left.isQueued && left.dropItem ? left.dropItem.fromDamageType : ToolDamageFlags.None));
 
         _hostCorpse = null;
 
@@ -1033,6 +1040,13 @@ internal class HealthManagerComponent : EntityComponent {
                 }
 
                 var regularDeath = data.Packet.ReadBool();
+                var death = data.Packet.ReadUInt();
+                var tool = data.Packet.ReadByte();
+
+                // (coop, 0.7.4) a body the host's game kills again after its death (NOTES 4155): the copy is gone
+                if (_healthManager.Client == null) {
+                    break;
+                }
 
                 // Set a boolean to indicate that the client health manager is allowed to execute the Die method
                 _allowDeath = true;
@@ -1044,10 +1058,11 @@ internal class HealthManagerComponent : EntityComponent {
                 var client = _healthManager.Client;
                 var special = client.hasSpecialDeath;
                 client.hasSpecialDeath = !regularDeath;
+                QueueToolDrop(client, tool);
                 // (coop) its death leaves out the hit sounds this game's own killing hit just played (KillSounds)
                 if (SkipsKillRepeats()) KillSounds.Seen.BeginDeath(client.GetInstanceID(), Time.unscaledTimeAsDouble);
                 try {
-                    client.Die(attackDirection, attackType, ignoreEvasion);
+                    JournalKills.During(client.gameObject, death, () => client.Die(attackDirection, attackType, ignoreEvasion));
                 } finally {
                     KillSounds.Seen.EndDeath();
                 }
@@ -1231,7 +1246,9 @@ internal class HealthManagerComponent : EntityComponent {
             }
 
             var before = GetCurrentHp();
-            ApplyHp(currentHp + change, triggerHostDeath: true);
+            // (coop, 0.7.4) read again: the hit or tick just played may have made its script add health
+            if (!isControlled && HitsMoveScripts()) currentHp = before;
+            ApplyHp(currentHp + change, triggerHostDeath: true, kind);
             if (isControlled) ShowBlueHeal(change);
             if (merges) {
                 _lastHp = lastSent + change;
@@ -1245,6 +1262,21 @@ internal class HealthManagerComponent : EntityComponent {
                              $"last sent {lastSent} to {_lastHp}, controlled {isControlled}, stun {stun}, kind {kind}");
             }
         }
+    }
+
+    /// <summary>
+    /// (coop, 0.7.4) What a tool's killing hit leaves (the Huntress's morsels) is readied by the hit itself in the game it
+    /// landed in: another player's kill readied nothing in the scene host's game, and the scene host's kill nothing in the
+    /// others. The scene host's game readies it by the kind of the hit it was sent, and a copy by what the scene host's death
+    /// says it left, just before each dies; the game's own tests (the wish taken, dontDropMeat, a memory) stay.
+    /// </summary>
+    private static void QueueToolDrop(HealthManager enemy, int tool) {
+        if (enemy.isDead || !HitKind.CarriesTool()) return;
+        enemy.queuedDropItem.Reset();
+        enemy.DieDropFling((ToolDamageFlags) tool, false);
+        if (tool == 0) return;
+        var left = enemy.queuedDropItem;
+        Logger.Info($"(coop) {enemy.name} leaves for tool {tool}: {(left.isQueued ? $"{left.amount} {left.dropItem.name}" : "nothing")}");
     }
 
     /// <summary>(coop, 0.7.3) A blue enemy's copy leaves its healing to the scene host's game (BlueHeal).</summary>
@@ -1280,7 +1312,7 @@ internal class HealthManagerComponent : EntityComponent {
             Cries.Add(body, new Cry { X = at.x, Y = at.y, SpeedX = speed.x, SpeedY = speed.y });
         }
 
-        if (!DeathCry.SharesPieces() || !corpse.TryGetComponent<Corpse>(out _)) return;
+        if (!DeathCry.SharesPieces() || BodyOf(corpse.transform) != corpse.transform) return;
         var broken = Breaks.GetOrCreateValue(corpse.transform);
         broken.Death = new Cry { X = at.x, Y = at.y, SpeedX = speed.x, SpeedY = speed.y };
         // one that breaks as it dies threw them in this frame, before its message: from where the scene host's died, and
@@ -1310,11 +1342,13 @@ internal class HealthManagerComponent : EntityComponent {
     private delegate void FlingHook(FlingUtils.ChildrenConfig config, Transform from, Vector3 offset, MinMaxFloat? depths);
 
     /// <summary>(coop, 0.7.3) The corpse whose FlingChildrenOnStart throws just now: it names the pieces' own holder as the
-    /// throw's place, which has left the corpse by then (a Clam Air's shell).</summary>
+    /// throw's place, which has left the corpse by then (a Clam Air's shell). (0.7.4) The script may sit on that holder (a
+    /// Song Reed's, with the Fine Pin): its GetParentParent is what the holder hung on, a pooled corpse's too.</summary>
     private static Transform? _breaking;
 
     private static void OnFlingOnStart(Action<FlingChildrenOnStart> orig, FlingChildrenOnStart self) {
-        _breaking = self.transform;
+        var hung = self.GetParentParent();
+        _breaking = hung != null ? hung : self.transform;
         try {
             orig(self);
         } finally {
@@ -1322,13 +1356,20 @@ internal class HealthManagerComponent : EntityComponent {
         }
     }
 
+    /// <summary>(coop, 0.7.4) The corpse a part hangs on, or null: either of the game's two kinds, a Corpse or an
+    /// ActiveCorpse (no kind of the other).</summary>
+    private static Transform? BodyOf(Transform? part) {
+        while (part != null && !part.TryGetComponent<Corpse>(out _) && !part.TryGetComponent<ActiveCorpse>(out _)) part = part.parent;
+        return part;
+    }
+
     /// <summary>(coop, 0.7.3) A corpse of any kind (CorpseChunker, CorpseRegular, FlingChildrenOnStart) throws its pieces: by
     /// its death's message once that is known, else kept for it (ShareCries).</summary>
     private static void OnCorpseBreaks(FlingHook orig, FlingUtils.ChildrenConfig config, Transform from, Vector3 offset,
         MinMaxFloat? depths) {
         _thrown = (config.Parent, Time.frameCount);
-        var corpse = _breaking != null ? _breaking : from;
-        if (corpse == null || !DeathCry.SharesPieces() || !corpse.TryGetComponent<Corpse>(out _)) {
+        var corpse = DeathCry.SharesPieces() ? BodyOf(_breaking != null ? _breaking : from) : null;
+        if (corpse == null) {
             orig(config, from!, offset, depths);
             return;
         }
@@ -1344,6 +1385,10 @@ internal class HealthManagerComponent : EntityComponent {
         UnityEngine.Random.InitState(DeathCry.Pick(death.X, death.Y, death.SpeedX, death.SpeedY, DeathCry.Pieces));
         try {
             orig(config, from, offset, depths);
+            // (0.7.4) each piece's starting turn too: it drew its own as it was switched on, before the message was known
+            foreach (var spin in config.Parent.GetComponentsInChildren<SpinSelf>()) {
+                if (spin.RandomiseOnEnable) spin.transform.SetLocalRotation2D(UnityEngine.Random.Range(0, 360));
+            }
         } finally {
             UnityEngine.Random.state = own;
         }
@@ -1390,7 +1435,8 @@ internal class HealthManagerComponent : EntityComponent {
     /// </summary>
     private static void PlayMissedHits(HealthManager healthManager) {
         var due = MissedHits.For(healthManager.GetInstanceID()).DueHits(Time.unscaledTime, GamePatcher.OnlyLandedHits());
-        for (var i = 0; i < due.Count && PlaysMissedHits() && healthManager.hp > 0; i++) {
+        for (var i = 0; i < due.Count && PlaysMissedHits() && MissedHits.Plays(healthManager.hp,
+                 healthManager.hasSpecialDeath && HitsMoveScripts(), healthManager.isDead); i++) {
             // (coop) the drop's own kind of hit (HitKind); none for a drop no hit made: it showed no hit where it came
             var (attack, element, effects) = HitKind.Unpack(due[i].Kind);
             var played = HitKind.Plays();
@@ -1446,10 +1492,18 @@ internal class HealthManagerComponent : EntityComponent {
                 Logger.Error($"(coop) a replayed landed hit on {healthManager.name} failed: {e}");
             } finally {
                 HitPieces.Before = null;
-                healthManager.hp = hp;
+                healthManager.hp = HitsMoveScripts() ? MissedHits.Left(hp, healthManager.hp) : hp;
             }
         }
     }
+
+    /// <summary>
+    /// (coop, 0.7.4) Whether another player's hit moves the enemy's script as the player's own does: it plays at 0 health
+    /// too where the enemy stays there, and the health the script adds on it stays (MissedHits.Plays, Left). Not inlined:
+    /// phase_hits' twin skips it, and Grand Mother Silk's phases wait for a hit of the player who runs the room.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool HitsMoveScripts() => true;
 
     /// <summary>(coop, 0.7 hits) MissedHitSource's stand-in: one hidden object kept across rooms, placed at the enemy, so
     /// the hit's effects come from its middle. It counts as another player's source (GamePatcher.IsRemotePlayerSource),
@@ -1520,7 +1574,9 @@ internal class HealthManagerComponent : EntityComponent {
                   c._hostId == manager.GetInstanceID() && !c.IsControlled;
         if (!own) return null;
         var replaced = (c._pendingKind, c._pendingKindFrame);
-        c._pendingKind = HitKind.Pack((int) hit.AttackType, (int) hit.NailElement, (int) hit.HitEffectsType);
+        // (0.7.4) with the tool's flags, unless its source breaks items: the game drops nothing for its kills
+        var tool = hit.Source != null && hit.Source.GetComponent<BreakItemsOnContact>() ? ToolDamageFlags.None : hit.ToolDamageFlags;
+        c._pendingKind = HitKind.Pack((int) hit.AttackType, (int) hit.NailElement, (int) hit.HitEffectsType, (int) tool);
         c._pendingKindFrame = Time.frameCount;
         return replaced;
     }
@@ -1690,8 +1746,8 @@ internal class HealthManagerComponent : EntityComponent {
         _healthManager.Host.InvincibleFromDirection = 0;
     }
 
-    private void ApplyHp(int newHp, bool triggerHostDeath) {
-        var wasAlive = GetCurrentHp() > 0;
+    private void ApplyHp(int newHp, bool triggerHostDeath, int kind = HitKind.None) {
+        var before = GetCurrentHp();
 
         _lastHp = newHp;
 
@@ -1703,10 +1759,22 @@ internal class HealthManagerComponent : EntityComponent {
             _healthManager.Client.hp = newHp;
         }
 
-        if (triggerHostDeath && !IsControlled && wasAlive && newHp <= 0 && _healthManager.Host != null) {
+        if (triggerHostDeath && !IsControlled && newHp <= 0 && _healthManager.Host != null &&
+            MissedHits.Dies(before, newHp, before <= 0 && WaitsToDie(_healthManager.Host))) {
+            if (before <= 0) Logger.Info($"(coop) a hit at {before} asks for {_healthManager.Host.name}'s death again");
+            QueueToolDrop(_healthManager.Host, HitKind.Tool(kind));
             _healthManager.Host.Die(null, AttackTypes.Generic, true);
         }
     }
+
+    /// <summary>(coop, 0.7.4) Whether an enemy left standing at 0 has a script whose present state itself waits for its
+    /// death (ZERO HP), as HealthManager.Die sends it. Not inlined: a twin skips it, and Lost Lace emptied in her cross
+    /// slash by the other players then stands at 0 until the player who runs the room hits her.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool WaitsToDie(HealthManager enemy) =>
+        enemy.hasSpecialDeath && !enemy.isDead &&
+        (enemy.zeroHPEventOverride ? enemy.zeroHPEventOverride : enemy.gameObject).GetComponents<PlayMakerFSM>().Any(f =>
+            f.enabled && f.Fsm.ActiveState is { } state && state.Transitions.Any(t => t.EventName == "ZERO HP"));
 
     /// <inheritdoc />
     public override void Destroy() {

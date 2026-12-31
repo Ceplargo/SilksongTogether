@@ -21,6 +21,12 @@ public class HitRangesTests {
     }
 
     [Fact]
+    public void The_sleeping_Pinstress_is_near_enough_to_hit_for_any_player() {
+        Assert.True(HitRanges.IsSleepers("CanHit Range"));
+        Assert.False(HitRanges.IsSleepers("Can Hit Range"));  // a lever's
+    }
+
+    [Fact]
     public void Only_a_breakable_walls_count_is_a_hit_range() {
         Assert.True(HitRanges.IsWalls("breakable_wall_v2"));
         // the Pale Nails and the map poles count by the same action
